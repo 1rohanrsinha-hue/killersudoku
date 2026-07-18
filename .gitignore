@@ -1,0 +1,64 @@
+# ── Dart / Pub ────────────────────────────────────────────────────────────────
+.dart_tool/
+.pub-cache/
+.pub/
+**/.dart_tool/
+**/.pub-cache/
+**/.pub/
+**/doc/api/
+
+# ── Flutter build outputs ─────────────────────────────────────────────────────
+**/build/
+/coverage/
+**/coverage/
+app.*.symbols
+app.*.map.json
+
+# Flutter internal generated files (non-source)
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/ios/Flutter/.last_build_id
+
+# ── iOS ───────────────────────────────────────────────────────────────────────
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/App.framework/
+**/ios/Flutter/Flutter.framework/
+**/ios/Flutter/Flutter.podspec
+**/ios/Runner/GeneratedPluginRegistrant.*
+**/ios/**/*.xcworkspace/xcuserdata/
+**/ios/**/*.xcodeproj/xcuserdata/
+**/ios/**/*.xcodeproj/project.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
+
+# ── Android ───────────────────────────────────────────────────────────────────
+**/android/.gradle/
+**/android/local.properties
+**/android/key.properties
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+
+# ── IDEs ──────────────────────────────────────────────────────────────────────
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# ── Claude Code session data ──────────────────────────────────────────────────
+.claude/
+
+# ── macOS / system ────────────────────────────────────────────────────────────
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+*.class
+*.log
+*.pyc
+*.swp
