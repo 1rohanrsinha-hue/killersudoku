@@ -1,0 +1,219 @@
+# CLAUDE.md — Killer Sudoku App
+
+Project context for Claude Code. This file is auto-loaded each session. It defines what we are building, the scope boundary, conventions, and the correctness invariants. Read it fully before scaffolding or writing code.
+
+This is a **brand-new, SEPARATE app** from Splendid Sudoku (classic Sudoku, shipped separately under the same publisher). Splendid is DONE and must **NOT** be reopened, referenced as live state, or treated as a dependency. Killer reuses code from Splendid by **copy-adapt into this repo** — never by a shared package that Splendid depends on. See "Reuse policy" below.
+
+---
+
+## What this is
+
+A cross-platform **Killer Sudoku** game for **iOS and Android**, free-to-play and **ad-supported**, with an optional one-time **"Remove Ads"** in-app purchase. Built from Amit's spec sheet (`Killer_Sudoku_App.docx`). The deliverable is two shipped apps (App Store + Google Play).
+
+**Build stack:** Flutter (single codebase, both stores). State serializes cleanly — including cage definitions alongside grid state — for auto-save now and cloud sync later.
+
+**Scope is Part 1 (MVP) only.** Everything in Part 2 of the spec is explicitly out of scope — see the bottom of this file. Do not build Part 2 features unless told to. If a request seems to pull in Part 2 work, flag it and confirm before proceeding.
+
+**Repo structure** (mirrors Splendid's container layout): a single git repo at `sudoku-killer/` containing:
+- `engine/` — pure-Dart package (the Killer engine: solver, generator, cage logic, combination helper). No Flutter. Built and tested headless FIRST.
+- `app/` — the Flutter app, depends on the engine via `engine: path: ../engine`.
+- `docs/` — design notes and (later) shipped-work history.
+
+Bundle IDs: Android `com.sarus.killer_app`, iOS `com.sarus.killerApp`. Same `com.sarus` org namespace as Splendid.
+
+---
+
+## The single most important correctness rule
+
+**Every generated puzzle, in either grid size, must have exactly ONE unique solution.** Non-negotiable. This is the thing the app is judged correct or broken on.
+
+**The uniqueness check MUST be Killer-aware** — it must apply cage-sum and no-repeat-within-cage constraints, not just classic Sudoku row/column/box rules. **A classic Sudoku solver produces FALSE results here** and must never be used for uniqueness verification. When reviewing the uniqueness checker, **verify by absence** that it never delegates to a classic (non-cage) propagator. The generator must confirm exactly one solution before serving any puzzle; reject and regenerate on failure.
+
+---
+
+## Killer-specific correctness invariants (canonical — these are what make it Killer, not classic)
+
+These are load-bearing. A violation of any of them compiles cleanly, passes a shallow test, and ships broken. Treat them as the correctness spine.
+
+1. **Uniqueness AND grading stand on the SAME Killer-aware solver.** One instrumented solver serves both jobs: uniqueness = branch-and-count (short-circuit at 2 solutions); grading = pure-logic, no branching, record the hardest technique fired. Build the solver first; both wrap it. See `docs/SOLVER_DESIGN.md`.
+
+2. **Combinations are COMPUTED, never hardcoded.** The combination helper (and the solver's cage layer) must derive the possible digit set from cage **size + sum + eliminated candidates** at runtime. Hardcoded combination tables break on 6×6 and on any future variant, and are a spec red line. When reviewing, verify no lookup table of "sum → digits" exists.
+
+3. **Difficulty is technique-based, never clue count.** Grade by running the pure-logic technique solver and recording the **hardest technique required**; that determines the tier. Not clue count, not cage-size distribution, not randomness. (Clue-count proxies are a known Splendid deviation — do NOT carry that pattern over as the primary grader here; Killer's whole difficulty story is the technique ladder.)
+
+4. **The engine is grid-size PARAMETERIZED, never hardcoded to 9×9.** Region sum is 45 (9×9) or 21 (6×6); boxes are 3×3 (9×9) or 2×3 (6×6). Cage logic, the Rule of 45, combination math, and conflict detection all read geometry from a config, never a literal. 6×6 implements Beginner→Hard only (never Expert); 9×9 implements all five tiers.
+
+5. **Cage definitions serialize alongside grid state.** Auto-save/resume must restore cages, not just cell values — a Killer save without its cages is meaningless. Architect the serialization so cages ride with the board from day one (this also unblocks Daily Challenge / seeded puzzles / shared puzzles later).
+
+6. **Generation is seeded/deterministic-capable from day one.** The generator must support a seed so a specific puzzle reproduces exactly — needed for bug repro now, Daily Challenge later. Not retrofittable cheaply; build it in.
+
+7. **Cage rendering is a polygon-PERIMETER problem, not per-cell borders.** A naive per-cell border approach doubles internal lines and misaligns corners. Prototype this EARLY, on the smallest target screen, with a 5-cell cage that spans boxes. Reserve layout space for cage-sum labels from the start — retrofitting them around digits and pencil marks produces cramped, illegible grids.
+
+8. **Generation is expensive — pre-cache off the main thread.** Killer generation (partition → uniqueness-check → re-partition on failure → grade) is significantly more costly than classic hole-digging. The player must never see a spinner on "New Game." Pre-generate a pool per size/difficulty on a background isolate. This architecture is load-bearing from day one (it transfers from Splendid, which already hit a generation-perf wall).
+
+---
+
+## Reuse policy (Splendid → Killer)
+
+Killer reuses ~70–80% of Splendid's engine substrate and app shell, but **by copy-adapt into THIS repo, never by a shared package Splendid depends on.** Reopening a launching app to extract a shared core is a risk we explicitly declined. If both apps later prove to share ongoing churn, extract a shared core THEN — after both ship.
+
+Three distinct copy mechanisms, each reviewed differently:
+
+- **Copy-and-generalize** (solver substrate: singles/pairs/chains, candidate model, unit iteration). Comes over, then edited to add the **cage as a fourth unit type** alongside row/col/box. Watch for techniques that hardcoded exactly three units instead of iterating a unit list — those need real restructuring, not a mechanical add.
+- **Copy-as-scaffold, gut the internals** (uniqueness checker, generator). The search *skeleton* transfers (propagate → branch on min-candidate → recurse → count, short-circuit at 2); the propagation *inside* it is replaced with the Killer-aware core. **DANGER:** a copied uniqueness checker that still calls classic propagation looks done and ships false results. Verify by absence.
+- **Copy-clean** (app shell: ad seam, auth, persistence, settings, stats, board-render scaffolding). Namespace/entity edits only. This is UI-layer and comes LAST, after the engine.
+
+Build order: (1) scaffold [done]. (2) THIS CLAUDE.md. (3) solver design on paper → `docs/SOLVER_DESIGN.md`. (4) engine build: Killer-aware solver → cage generator → difficulty grader → combination helper (all headless, tested). (5) cage-render prototype. (6) port the app shell, wire the engine in.
+
+A transfer **manifest** (file-by-file: copy / write-fresh / verify-by-absence, keyed to Splendid's actual engine layout) is produced in the planning session before any copying, and each copied file lands as its own reviewed commit.
+
+---
+
+## Working discipline (load-bearing — read before touching anything)
+
+Inherited from Splendid's operating discipline, which ran that project clean. These are how every session operates — not defaults, not negotiable.
+
+### Two-session split (never merged)
+
+Two Claude sessions run this project and are never merged. A **PLANNING session (chat)** plans work, reviews diffs, writes Claude Code prompts, and approves. A **CLAUDE CODE session** executes file changes only. Code grounds in the real files and proposes a plan before writing any code, and waits for explicit approval — it does not start coding on its own. Rohan runs all flutter / dart / analyze / test / emulator / build commands himself in his terminal; Code never runs `flutter run` or `dart run`.
+
+### Git
+
+- **`git add` with explicit named paths only. NEVER `git add -A` and NEVER `git add .`**
+- **One git operation at a time, each individually approved.** Never blanket-approve ("yes, don't ask again"). Rohan always picks the specific option, never a wildcard.
+- **Verify staging with `git status --short`** before committing.
+- **`app/ios/Runner.xcodeproj/project.pbxproj` stays permanently UNSTAGED.** It carries local-only signing-team and deployment-target changes. Real and necessary, but never staged and never committed.
+- **Push to `origin` at the end of each clean feature.**
+
+### Before every commit
+
+- **`flutter analyze` must be at 0** (and `dart analyze` for the engine package) — real output, actually run and read, never assumed.
+- **Run the test suite** when touching anything it covers. For the engine, run the whole suite when the solver, generator, or cage logic is touched. For the app, run `flutter test` when persistence/serialization is touched.
+- **NEVER run `dart format`.** It reflows committed short-style code into tall-style and churns whole files. Hand-indent instead.
+- **⚠️ A PUBSPEC CHANGE IS NOT COMPLETE UNTIL AN iOS BUILD HAS RUN.** `app/ios/Podfile.lock` is generated by `pod install`, which only runs during an **iOS** build — so a dependency commit gated only on `analyze` / `test` / `build apk` (all Android and Dart) leaves it silently stale and nothing catches it. **Touch `pubspec.yaml` → run an iOS build → commit the resulting `Podfile.lock` in the SAME commit.** (This bit Splendid for two days; do not repeat it.)
+
+### Device verification
+
+- **iOS: simulator for debug builds.** Physical-device *debug* builds crash on the iOS 26 JIT bug (a Flutter/Dart-VM tooling bug, not our code). **Profile mode for on-device testing** — release is AOT and shares the profile code path.
+- **Android must be TESTED, not assumed.** A feature working on the iOS simulator says nothing about Android. Run it on a real Android emulator/device. Splendid surfaced three Android-only bugs on its first real Android run, all latent for months.
+  - **Enforced edge-to-edge:** Flutter's default `targetSdk` is 36, and API 35+ force-enables edge-to-edge (draws behind system bars). Anything touching the system bars must be verified on an **API 35+ device/emulator** — a below-enforcement-line device (API ≤34) structurally cannot see that class of regression.
+  - **Fullscreen ads fire the Android lifecycle mid-ad:** rewarded/interstitial ads present in `google_mobile_ads`' own Android Activity, so the Flutter activity goes `paused` and `didChangeAppLifecycleState` fires mid-ad (Android only; iOS stays `resumed`). Any lifecycle handler reacting to `paused` (anti-cheat pause, autosave-on-background) must distinguish "an ad is up" from "the player left."
+
+### Documentation
+
+- **CLAUDE.md is updated as its own paired `docs(claude):` commit AFTER each code commit.** Code commit first, doc commit second.
+- **Status markers stay honest.** Simulator-verified is not device-verified; logic-reviewed is not verified; a green build is not a working app; a green `flutter analyze` is not evidence the app links (only `flutter test`, which imports `main.dart`, links the plugins). If something was not actually run, say so.
+- **Symbol-based references, NO line numbers** — line numbers rot. Cite the symbol and let grep resolve it.
+- **If a constraint matters, it goes in CLAUDE.md — not only in a session handoff.** Handoffs are ephemeral; this file is what survives. At the end of a session, anything that would change what the next session DOES belongs here.
+
+---
+
+## Engine build status (pure-Dart package in `engine/`)
+
+**NOT STARTED.** The `engine/` package is the `dart create` scaffold only (`lib/engine.dart`, `lib/src/engine_base.dart` — placeholder). No Killer code written yet.
+
+Build sequence (see `docs/SOLVER_DESIGN.md` for the paper design that governs the first four):
+1. **Grid config** — immutable geometry descriptor (box rows × cols → size, digits, box index/origin math, region sum). Parameterized for 6×6 (2×3 boxes, sum 21) and 9×9 (3×3 boxes, sum 45).
+2. **Board + cage model** — mutable state, cell peers, cage membership (the fourth unit type), cage sum/target. Cages serialize with the board.
+3. **Killer-aware solver** — the keystone. Constraint core (cell candidates ↔ cage combinations ↔ unit constraints, propagate to fixpoint) wrapped two ways: branch-and-count for uniqueness, pure-logic-laddered for grading.
+4. **Cage generator** — solved grid via randomized backtracking → partition into cages (grow from seeds, size 1–5, 2–4 sweet spot, no dup digits enforced against the solved grid, size distribution per difficulty) → compute sums → verify uniqueness → grade.
+5. **Combination helper** — computed from size + sum + eliminated candidates. Core feature, not optional.
+
+All headless, unit-tested, no Flutter, before the app layer goes on top.
+
+---
+
+## Flutter app build status (`app/`)
+
+**Scaffold only.** `flutter create` output, iOS+Android only (linux/macos/windows/web pruned to match Splendid). Engine wired as a path dependency is NOT yet done. No Killer UI written.
+
+App-shell work (ad seam, auth if pulled in, persistence, settings, stats, board renderer, number pad, cage rendering) is the LAST phase — copy-adapt from Splendid after the engine is complete and tested.
+
+---
+
+## ⚠️ Open items for Amit (track — do not assume resolved)
+
+- **PUBLISHING ENTITY — CONTRADICTION, needs Amit's confirmation.** The Killer spec names the publisher as **"Splendid Films Incorporated, trade name Splendid Media"** — a *different* legal entity from Splendid Sudoku's **"The Golden Girl, LLC"**. Rohan's current read is that it is the **same entity** as Splendid's publisher (which is why the `com.sarus` bundle namespace was reused). **These cannot both be current — one is stale.** This is Amit's to resolve, and it affects: store accounts (same vs new Apple/Play org), DUNS, app-ads.txt host, AdMob account. **Do NOT assume Killer inherits Splendid's store accounts until confirmed.** Bundle IDs are `com.sarus.*` on the same-entity assumption; if that's wrong, renaming is painful (touches `project.pbxproj`), so confirm early.
+- **Store accounts / verification** — whatever Splendid's launch is gated on (org verification, company website going live for app-ads.txt hosting) likely applies here too, but only if it's the same entity. Front-load engine work (entity-agnostic) while this resolves.
+- **Audience** — Killer's mathematical demands make it inherently adult/teen; positioning 13+ (general-audience, standard AdMob config) is both honest and simpler. Confirm with Amit before building the ad layer.
+- **Remove-Ads IAP price** — Splendid set $2.99. Confirm the same for Killer.
+
+---
+
+## Ad model (core — identical shape to Splendid, which is device-verified)
+
+Reused wholesale from Splendid (device-verified there). Formats at launch:
+- **Banner** — menu/home and results screens only. NEVER adjacent to the board or number pad (mis-taps, crowds cage-sum labels).
+- **Interstitial** — natural breakpoints only (after completing/abandoning a game). NEVER mid-puzzle. Frequency-capped (~1 per 2–3 min; none on first session/game).
+- **Rewarded (opt-in)** — extra hints, unlock the combination helper for a session, or "check my grid." The highest-value, least-intrusive format.
+
+**Remove-Ads IAP** — one-time, permanently disables banner + interstitial; rewarded remains opt-in. Securely validated (StoreKit 2 / Play Billing token verify) — a client-side boolean is trivially defeated. Restore Purchases required by Apple.
+
+Killer's longer, more cognitively loaded sessions make interruptions MORE costly than classic Sudoku — cap aggressively, lean on rewarded. If an ad fails to load, proceed silently — never surface an error. UMP consent + ATT integrated from the first build.
+
+---
+
+## Stats model (core)
+
+Per **difficulty level** AND separately per **grid size** (a 6×6 Hard time is not comparable to a 9×9 Hard time). Best completion time and success % per level+size.
+
+- A game counts as **started** on the first digit entered (not on opening the puzzle).
+- A game counts as **success** when completed correctly; abandoning or starting a new game without finishing counts against success %.
+- **Helper-assisted games (combination helper) COUNT toward best time** — the helper is core to Killer, so excluding helper-assisted games would exclude nearly everything. **Only explicit HINTS disqualify a record.** (Note: this is the OPPOSITE nuance from Splendid, where hints were later made non-disqualifying too — but here the combination helper is the thing that must stay eligible; explicit hints are the disqualifier. Confirm the exact hint/helper stats rule with Amit as it's built.)
+
+---
+
+## Testing rule (IMPORTANT — read before running any test)
+
+- **Engine tests:** run with **`dart run --enable-asserts test/<file>.dart`** in the **FOREGROUND only**. `--enable-asserts` is required — plain `dart run` strips asserts, silently passing assert-based tests that should fire.
+- **NEVER use `dart test`** for the engine — its harness stalls between tests on this machine (a harness bug, not a code bug). `dart run` on the test file executes the suite directly and reliably.
+- **Never background test processes / never poll output files in loops** — that spawns stray dart VMs that pin CPU and produce phantom "hangs." One blocking run at a time. If a run appears to hang: check `ps aux | grep -i dart | grep -v grep` and `pkill -9 dart`, or time the suspect call in isolation.
+- **Flutter smoke test** (`app/test/widget_test.dart`, once the app has real screens): `flutter test` works fine for widget tests; the `dart run` / no-`dart test` rule applies only to the engine package. The smoke test is the ONLY test that imports `main.dart`, so it is the only thing that actually **LINKS** the plugins — run it before every commit that touches dependencies, not just when its own subject changed. A green `flutter analyze` is not evidence the app links.
+
+---
+
+## Platform & technical baseline
+
+| Item | Requirement |
+|---|---|
+| iOS target | iOS 16+ |
+| Android minSdk | Inherited from Flutter default (24 / Android 7.0). A floor that lives only in a doc is not a floor — if a higher minSdk is wanted, write it into `build.gradle.kts`. |
+| Android target/compile SDK | 36 (Flutter default; API 36 required for new Play apps from Aug 31 2026 — confirm at build time). |
+| Orientation | Portrait primary (tablet/landscape is Part 2) |
+| Offline | Core gameplay fully playable offline. Ads simply don't load offline and must NEVER block or degrade play. |
+| Persistence | Local on-device: game state (incl. cages), settings, stats, Remove-Ads status |
+| Screen support | Scale cleanly from iPhone SE up to large phones, both 6×6 and 9×9, without cramping cage-sum labels |
+| Ad SDK | Google AdMob (mediation is Part 2) |
+| Consent | Google UMP (GDPR) + Apple ATT on iOS |
+| Analytics | Firebase Analytics + Crashlytics |
+| iOS build SDK | iOS & iPadOS 26 SDK or later (Apple enforcement since Apr 28 2026) |
+
+Killer-specific analytics worth capturing (informs generator tuning — the biggest product risk for a variant this technical): which cage configurations correlate with abandonment, and time-to-first-digit per difficulty.
+
+---
+
+## Conventions
+
+- Engine (generation/solving/validation/cage logic/combination math) is pure Dart, grid-size aware, and unit-tested independently of UI — especially the unique-solution guarantee and the technique grader.
+- Architect game state to **serialize cleanly, cages included** — enables auto-save (Part 1) and cloud sync (Part 2) without rework.
+- Keep ad and IAP code isolated behind interfaces so "Remove Ads" state and future mediation wire in easily (copy Splendid's `AdService` / `adsRemoved` / consent seam pattern).
+- Integrate UMP + ATT correctly from the first build; retrofitting is painful and risks rejection.
+- Compute combinations; never hardcode them. Grade by technique; never by clue count. (Restated here because they are the two easiest invariants to violate under time pressure.)
+
+---
+
+## OUT OF SCOPE (Part 2 — do not build unless explicitly asked)
+
+Recognized and deferred, not started: Daily Killer Challenge and streaks, extended stats, achievements, difficulty progression; themes/dark mode/cage-tint palettes, expanded sound/haptics, cage-completion animation, customizable input layout; account & cloud sync, cross-device continuity; interactive tutorial, technique hints ("why", not just "what"), combination reference cheat-sheet; leaderboards, head-to-head races, shareable result cards; Killer variants (Killer-X, Greater-Than, zero-cage), classic Sudoku mode, 6×6 packs; ad mediation and A/B testing; VoiceOver/TalkBack (cage announcements), localization, deeper analytics.
+
+If any of these come up, confirm with Rohan before building — deliberately deferred to protect the MVP timeline.
+
+---
+
+## Decisions
+
+1. **Separate standalone app, new repo.** NOT part of Splendid Sudoku. Splendid is DONE and not reopened.
+2. **Reuse by copy-adapt into this repo, NOT a shared package.** Extract a shared core later (after both ship) only if ongoing churn justifies it.
+3. **Engine built FIRST, headless, pure-Dart, fully unit-tested** — no Flutter/UI until the engine is complete, exactly as Splendid's engine was built.
+4. **Difficulty is technique-based** (hardest technique reached via the pure-logic solver), not clue count — Killer's core difficulty story, and a deliberate departure from Splendid's clue-count difficulty proxies.
+5. **Publishing entity is UNCONFIRMED** (see Open items for Amit) — bundle IDs use `com.sarus.*` on the same-entity assumption, pending Amit.
