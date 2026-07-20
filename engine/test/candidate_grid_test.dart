@@ -334,12 +334,26 @@ void main() {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Documents the known, deliberate limitation: this layer applies no-repeat
-  // only, never cage SUMS. On a real Killer puzzle (no givens) it therefore
-  // deduces nothing on its own. The combination engine is what makes the first
-  // eliminations — see SOLVER_DESIGN.md §1.2 layer 2 and rung 1.
+  // LAYERING, NOT A GAP — and these assertions are permanent.
+  //
+  // This layer applies cage NO-REPEAT only, never cage SUMS. Sum reasoning
+  // lives in rung 1 (`CageMaskElimination`), which is a Technique: it acts
+  // when the grader calls apply(), and it never touches CandidateGrid's
+  // constructor. So these assertions stay TRUE now that rung 1 exists.
+  //
+  // The separation is REQUIRED, not incidental. Difficulty is graded by the
+  // hardest technique a puzzle demands (invariant #3), so the grader must be
+  // able to SEE rung 1 fire. If the combination engine narrowed candidates
+  // silently at construction, that signal would be lost and every puzzle would
+  // look easier than it is.
+  //
+  // The {8,9} narrowing is asserted in `killer_techniques_test.dart` —
+  // `narrows a locked cage on a givens-free grid` — where rung 1 is actually
+  // applied. An earlier version of this comment predicted these tests would
+  // flip when the combination engine landed. That was wrong: it mistook a
+  // deliberate layer boundary for a missing feature.
   // ─────────────────────────────────────────────────────────────────────────
-  group('known limitation: no sum logic in this layer', () {
+  group('layering: no sum logic in this layer', () {
     test('a locked 2-cell cage summing to 17 is NOT narrowed to {8,9}', () {
       final cfg = GridConfig.classic9();
       final p = KillerPuzzle(
@@ -348,9 +362,9 @@ void main() {
         board: Board.empty(cfg),
       );
       final g = CandidateGrid(p);
-      // A full Killer solver would leave only {8,9} here. This layer cannot —
-      // it never looks at the cage's sum. When the combination engine lands,
-      // THIS is the test that should start failing and be rewritten.
+      // This layer never looks at the cage's sum, so nothing narrows here.
+      // Applying rung 1 to this same grid yields {8,9} — see
+      // killer_techniques_test.dart.
       expect(g.candidates(0, 0), {1, 2, 3, 4, 5, 6, 7, 8, 9});
     });
 

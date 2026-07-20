@@ -14,3 +14,4 @@ export 'src/candidate_grid.dart';
 export 'src/killer_solver.dart';
 export 'src/technique.dart';
 export 'src/inherited_techniques.dart';
+export 'src/killer_techniques.dart';

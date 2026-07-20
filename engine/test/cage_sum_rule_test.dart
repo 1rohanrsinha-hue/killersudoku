@@ -298,9 +298,23 @@ void main() {
   // is complete, and completion runs the exact check. The cost is wasted
   // search, not a false solution.
   //
-  // Rung 1 / step 6 (the combination engine, computing exact digit-sets from
-  // size + sum) is what closes this. WHEN IT LANDS, THIS TEST SHOULD FLIP —
-  // rewrite it to expect `isFalse` rather than deleting it.
+  // ⚠️ RUNG 1 DOES NOT CLOSE THIS, and an earlier version of this comment was
+  // wrong to say it would. `CageCombinations` computes exact digit-sets, but
+  // rung 1 consumes them through `CandidateGrid` on the GRADING path.
+  // CageSumRule is consumed by `KillerSolver` on the UNIQUENESS path, which
+  // uses Board + mutate-in-place and touches neither CandidateGrid nor any
+  // Technique. The two subsystems never meet, so the gap persists.
+  //
+  // It closes only if CageSumRule is deliberately routed through
+  // CageCombinations — exact subset-sum feasibility instead of interval
+  // bounds. That is a PERF DECISION, not an automatic consequence: enumeration
+  // would run inside the solver's inner loop, and the measured numbers
+  // (exhaustive 9x9 uniqueness proof <1ms) say bounds are currently
+  // sufficient. Revisit only if generation proves slow AND profiling points
+  // here.
+  //
+  // So this test does NOT flip on rung 1. It flips if and when that routing
+  // decision is taken — rewrite it then, do not delete it.
   // ─────────────────────────────────────────────────────────────────────────
   group('documented gap: bounds accept some unreachable states', () {
     test('in-range but no pair of available digits actually sums to it', () {
