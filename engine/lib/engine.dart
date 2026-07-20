@@ -6,6 +6,7 @@ library;
 export 'src/grid_config.dart';
 export 'src/board.dart';
 export 'src/cage.dart';
+export 'src/cage_sum_rule.dart';
 export 'src/unit.dart';
 export 'src/killer_puzzle.dart';
 export 'src/candidate_grid.dart';
