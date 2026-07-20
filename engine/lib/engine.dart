@@ -5,3 +5,5 @@ library;
 
 export 'src/grid_config.dart';
 export 'src/board.dart';
+export 'src/cage.dart';
+export 'src/killer_puzzle.dart';
