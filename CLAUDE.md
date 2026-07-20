@@ -110,14 +110,25 @@ Two Claude sessions run this project and are never merged. A **PLANNING session 
 
 ## Engine build status (pure-Dart package in `engine/`)
 
-**NOT STARTED.** The `engine/` package is the `dart create` scaffold only (`lib/engine.dart`, `lib/src/engine_base.dart` — placeholder). No Killer code written yet.
+**IN PROGRESS — steps 1–3 of 8 complete.** Package renamed `engine` → **`killer_engine`** and the `dart create` scaffold cleared. All code is headless pure Dart with unit tests; nothing depends on Flutter.
 
-Build sequence (see `docs/SOLVER_DESIGN.md` for the paper design that governs the first four):
-1. **Grid config** — immutable geometry descriptor (box rows × cols → size, digits, box index/origin math, region sum). Parameterized for 6×6 (2×3 boxes, sum 21) and 9×9 (3×3 boxes, sum 45).
-2. **Board + cage model** — mutable state, cell peers, cage membership (the fourth unit type), cage sum/target. Cages serialize with the board.
-3. **Killer-aware solver** — the keystone. Constraint core (cell candidates ↔ cage combinations ↔ unit constraints, propagate to fixpoint) wrapped two ways: branch-and-count for uniqueness, pure-logic-laddered for grading.
-4. **Cage generator** — solved grid via randomized backtracking → partition into cages (grow from seeds, size 1–5, 2–4 sweet spot, no dup digits enforced against the solved grid, size distribution per difficulty) → compute sums → verify uniqueness → grade.
-5. **Combination helper** — computed from size + sum + eliminated candidates. Core feature, not optional.
+Step numbering below is **`docs/TRANSFER_MANIFEST.md`'s build sequence** (8 steps), which is the authoritative ordering — not the older 5-item list this section used to carry. `docs/SOLVER_DESIGN.md` is the paper design governing steps 3–6.
+
+**Done:**
+1. **Grid config** (`GridConfig`) — immutable geometry: box shape → size, digits, box index/origin math, `regionSum`, plus region enumeration (`cellsInRow`/`cellsInCol`/`cellsInBox`, `rows()`/`cols()`/`boxes()`, flat `regions()`) for the Rule of 45. Parameterized 6×6 / 9×9. — `0e248a7`
+2. **Board + cage model + serialization** — `Board` (classic row/col/box only; `peersOf` deliberately cage-free), `Cage` (immutable, canonical cell order, sum bounds derived from `config.digits`), `KillerPuzzle` (cages + board + nullable solution, `cageOf`, `coversAllCells` / `isCompletePartition` generator gates), and versioned JSON `toJson`/`fromJson` (`schemaVersion`, `boxRows`/`boxCols` not `size`). **Only `KillerPuzzle` serializes — `Board` has no `toJson`, so a cageless save is not expressible** (invariant #5 enforced by the type system). Deserialization validates via `FormatException`, never asserts (release AOT strips asserts). — `c0fdddf`, `86acee5`
+3. **Unit abstraction + candidate core** — `Unit`/`UnitKind` (row, column, box, cage) as the pure no-repeat abstraction, with `KillerPuzzle.allUnits` / `unitsOf` / **`unitPeersOf`** (the Killer-aware peer set; `Board.peersOf` is the classic one and the names are kept distinct on purpose). `CandidateGrid` is the propagation core: `Set<int>` per cell, `place`/`eliminate` walking `unitPeersOf` so all four unit kinds propagate. — `1c2c61c`, `e16d249`
+
+**Current front — step 4: Killer-aware `countSolutions` (the keystone).** Branch-and-count uniqueness with cage constraints applied, short-circuiting at 2 solutions. **Tests first, then port** (`TRANSFER_MANIFEST.md` calls this out explicitly): known-unique, known-multi-solution, and classically-ambiguous-but-Killer-unique cases — that last class is what a classic-propagator-in-disguise fails. This is the file where the false-uniqueness trap lives.
+
+**Not started:** step 5 (inherited technique rungs rewired to the unit list), step 6 (fresh Killer rungs 1/3/5 + the tunable rung→tier table), step 7 (generator — solved grid + cage partitioning), step 8 (`puzzle_service` pool/isolate wiring).
+
+⚠️ **Status honesty — what step 3 does NOT mean.** `CandidateGrid` applies the cage's **no-repeat** constraint only; it has no sum or combination logic. A real Killer puzzle has **no givens**, so on a freshly generated puzzle every cell starts with every digit and the candidate core alone deduces **nothing**. It becomes productive only once the combination engine (rung 1, step 6) seeds the first eliminations. A green engine suite today is evidence that propagation is wired correctly through all four unit kinds — it is **not** evidence the engine can solve Killer. `candidate_grid_test.dart` pins this deliberately: a locked 2-cell cage summing to 17 is asserted **not** to narrow to {8,9}, and that test is meant to start failing when the combination engine lands.
+
+### Engine implementation notes (deliberate deviations & known targets)
+
+- **Placed cells seed as SINGLETONS (`{value}`), not `{}`.** A deliberate departure from Splendid's `difficulty.dart` `_initCandidates`, which seeded placed cells as the empty set. Rationale: it makes "candidates == {value}" a real invariant, and lets `hasContradiction` key off empty-set-means-impossible rather than overloading empty to also mean "already placed." Anyone diffing against Splendid will notice this — it is intentional.
+- **`CandidateGrid.copy()` is redundant by construction** — it runs the full constructor (re-seeding and re-propagating from the board) and then overwrites every candidate set. Correct, but it does the work twice. It will sit in step 4's branch-and-count hot path, so it is a **known profile-then-fix target**, deliberately not optimized speculatively. Measure before rewriting.
 
 All headless, unit-tested, no Flutter, before the app layer goes on top.
 
