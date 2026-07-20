@@ -36,9 +36,9 @@ The practical consequence for implementation: wherever the solver iterates units
 
 The model has three layers that propagate against each other until a fixpoint (no layer can make further progress):
 
-1. **Cell candidates** — per cell, the set of still-possible digits. Represented as a **bitmask** (int; bit *d* set = digit *d* possible). Fast set ops, and generation runs this thousands of times.
+1. **Cell candidates** — per cell, the set of still-possible digits. Represented as a **`Set<int>`** (the proven representation inherited from Splendid's `difficulty.dart`). A **bitmask** (`int`; bit *d* = digit *d* possible) is the later perf option if generation-time grading proves a bottleneck — see `TRANSFER_MANIFEST.md`'s representation decision, which governs. The design below is identical either way; only the concrete type differs.
 
-2. **Cage combinations** — per cage, the set of digit-sets that could fill it. Each combination is a set of digits (no repeats), so each is itself a **bitmask**; a cage holds a **list of combination masks**. Computed (never hardcoded — invariant #2) from cage size + sum + eliminated candidates: enumerate combinations of the digit range that (a) have the right size, (b) sum to the target, (c) respect min/max bounds. From the surviving combinations, derive the **cage mask** = OR of all surviving combination masks (the union of digits appearing in any surviving combination).
+2. **Cage combinations** — per cage, the set of digit-sets that could fill it. Each combination is a set of digits (no repeats), so each is itself a **`Set<int>`** (or bitmask, per the representation decision); a cage holds a **list of combination sets**. Computed (never hardcoded — invariant #2) from cage size + sum + eliminated candidates: enumerate combinations of the digit range that (a) have the right size, (b) sum to the target, (c) respect min/max bounds. From the surviving combinations, derive the **cage mask** = union of all surviving combination sets (the digits appearing in any surviving combination).
 
 3. **Unit constraints** — row/col/box/cage no-repeat, applied as ordinary peer elimination.
 
@@ -130,7 +130,7 @@ The spec names difficulty calibration as the biggest product risk for a variant 
 For the file-by-file copy/write-fresh plan, see the transfer manifest (produced separately against Splendid's actual engine layout). At the design level:
 
 - **Fresh (no classic analog):** the combination engine (rung 1), the cage↔cell feedback loop (§1.3), the Rule-of-45 region math (rungs 3, 5), the cage partitioner (generation), and — if/when needed — the bipartite matching (§3).
-- **Inherited + extend (copy-and-generalize):** singles/pairs/triples/chains (rungs 2, 4, 6), the candidate bitmask model, the unit-iteration loop — all retargeted to include the cage as a fourth unit type.
+- **Inherited + extend (copy-and-generalize):** singles/pairs/triples/chains (rungs 2, 4, 6), the candidate model (`Set<int>`, from `difficulty.dart`), and the unit iteration — all retargeted to include the cage as a fourth unit type. Note: Splendid has no shared unit list; the techniques hand-roll three inline sweeps each, so "add a fourth unit" is really "extract a unit list first" — see the manifest.
 - **Copy-as-scaffold, gut internals:** the uniqueness search skeleton (branch/recurse/count) and the solved-grid backtracking — shape transfers, propagation inside is replaced with the Killer-aware core.
 
 The one trap worth restating: the uniqueness *checker* looks inherited but its propagation must be fresh. Copy the shape, swap the engine, verify by absence that no classic propagator is reachable from it.
@@ -139,8 +139,8 @@ The one trap worth restating: the uniqueness *checker* looks inherited but its p
 
 ## 7. Representation summary (lock these before coding)
 
-- **Cell candidates:** `int` bitmask per cell, bit *d* = digit *d* possible.
-- **Cage combination:** `int` bitmask (a set of digits).
+- **Cell candidates:** `Set<int>` per cell (bitmask is the later perf option — manifest governs).
+- **Cage combination:** `Set<int>` (a set of digits).
 - **Cage combination set:** list of combination masks; **cage mask** = OR over the list.
 - **Combination survival:** digit-presence filter now (§3); assignability/matching later if needed.
 - **Grading output:** highest rung index fired → tier via the tunable table (§5).
