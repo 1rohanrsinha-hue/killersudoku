@@ -4,3 +4,4 @@
 library;
 
 export 'src/grid_config.dart';
+export 'src/board.dart';
