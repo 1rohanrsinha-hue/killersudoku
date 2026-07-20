@@ -1,8 +1,6 @@
-/// Support for doing something awesome.
+/// The Killer Sudoku engine.
 ///
-/// More dartdocs go here.
+/// Pure Dart, no Flutter. Grid-size parameterized (6x6 and 9x9).
 library;
 
-export 'src/engine_base.dart';
-
-// TODO: Export any libraries intended for clients of this package.
+// Exports land here as the engine is built (see docs/TRANSFER_MANIFEST.md).

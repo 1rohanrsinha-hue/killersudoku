@@ -1,5 +1,5 @@
-name: engine
-description: A starting point for Dart libraries or applications.
+name: killer_engine
+description: Pure-Dart Killer Sudoku engine — solver, generator, cage logic, combination math. No Flutter.
 version: 1.0.0
 # repository: https://github.com/my_org/my_repo
 
