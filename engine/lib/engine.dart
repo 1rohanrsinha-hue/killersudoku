@@ -10,3 +10,4 @@ export 'src/cage_sum_rule.dart';
 export 'src/unit.dart';
 export 'src/killer_puzzle.dart';
 export 'src/candidate_grid.dart';
+export 'src/killer_solver.dart';
