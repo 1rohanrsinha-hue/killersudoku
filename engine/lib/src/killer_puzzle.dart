@@ -1,6 +1,7 @@
 import 'board.dart';
 import 'cage.dart';
 import 'grid_config.dart';
+import 'unit.dart';
 
 /// A Killer Sudoku puzzle: geometry, cages, the player's board, and (once
 /// generated) the solution.
@@ -78,6 +79,96 @@ class KillerPuzzle {
     assert(row >= 0 && row < config.size);
     assert(col >= 0 && col < config.size);
     return _cageIndex[row * config.size + col];
+  }
+
+  // ── Units ────────────────────────────────────────────────────────────────
+  // The no-repeat abstraction shared by the distinct-digit techniques. See
+  // unit.dart for what does and does NOT belong on it — geometry-dependent
+  // techniques (pointing pairs, box-line, Rule of 45) query GridConfig
+  // directly and must not be routed through this list.
+
+  late final List<Unit> _allUnits = _buildUnits();
+
+  List<Unit> _buildUnits() {
+    final units = <Unit>[];
+    final rows = config.rows();
+    for (int i = 0; i < rows.length; i++) {
+      units.add(Unit(UnitKind.row, i, rows[i]));
+    }
+    final cols = config.cols();
+    for (int i = 0; i < cols.length; i++) {
+      units.add(Unit(UnitKind.column, i, cols[i]));
+    }
+    final boxes = config.boxes();
+    for (int i = 0; i < boxes.length; i++) {
+      units.add(Unit(UnitKind.box, i, boxes[i]));
+    }
+    // Cage units derive from the same `cages` list that backs _cageIndex, so
+    // membership has one canonical source and cannot drift.
+    for (int i = 0; i < cages.length; i++) {
+      units.add(Unit(UnitKind.cage, i, cages[i].cells));
+    }
+    return List.unmodifiable(units);
+  }
+
+  /// Every unit in the puzzle: rows, then columns, then boxes, then cages.
+  List<Unit> get allUnits => _allUnits;
+
+  late final List<List<Unit>> _unitsOfCell = _buildUnitsOfCell();
+
+  List<List<Unit>> _buildUnitsOfCell() {
+    final perCell = List.generate(config.totalCells, (_) => <Unit>[]);
+    for (final unit in _allUnits) {
+      for (final (r, c) in unit.cells) {
+        perCell[r * config.size + c].add(unit);
+      }
+    }
+    return List.unmodifiable(
+      perCell.map(List<Unit>.unmodifiable).toList(),
+    );
+  }
+
+  /// The units containing ([row], [col]) — its row, column and box, plus its
+  /// cage if it has one. Four units for a caged cell, three for an uncaged one.
+  List<Unit> unitsOf(int row, int col) {
+    assert(row >= 0 && row < config.size);
+    assert(col >= 0 && col < config.size);
+    return _unitsOfCell[row * config.size + col];
+  }
+
+  late final List<Set<(int, int)>> _unitPeers = _buildUnitPeers();
+
+  List<Set<(int, int)>> _buildUnitPeers() {
+    final peers = List.generate(config.totalCells, (_) => <(int, int)>{});
+    for (int r = 0; r < config.size; r++) {
+      for (int c = 0; c < config.size; c++) {
+        final set = peers[r * config.size + c];
+        for (final unit in unitsOf(r, c)) {
+          set.addAll(unit.cells);
+        }
+        set.remove((r, c));
+      }
+    }
+    return List.unmodifiable(
+      peers.map(Set<(int, int)>.unmodifiable).toList(),
+    );
+  }
+
+  /// Every cell sharing a unit with ([row], [col]) — row, column, box AND
+  /// cage mates.
+  ///
+  /// ⚠️ This is the KILLER-AWARE peer set. `Board.peersOf` is the CLASSIC one
+  /// (row/column/box only) and deliberately knows nothing about cages. The
+  /// names are kept distinct because silently calling the classic version from
+  /// Killer propagation is the false-result trap CLAUDE.md invariant #1 exists
+  /// to prevent — the code would compile and quietly ignore every cage.
+  ///
+  /// Killer propagation must use this. Classic solved-grid generation
+  /// (pipeline step 1, which has no cages) uses `Board.peersOf`.
+  Set<(int, int)> unitPeersOf(int row, int col) {
+    assert(row >= 0 && row < config.size);
+    assert(col >= 0 && col < config.size);
+    return _unitPeers[row * config.size + col];
   }
 
   /// True when every cell belongs to some cage.
