@@ -8,3 +8,4 @@ export 'src/board.dart';
 export 'src/cage.dart';
 export 'src/unit.dart';
 export 'src/killer_puzzle.dart';
+export 'src/candidate_grid.dart';
