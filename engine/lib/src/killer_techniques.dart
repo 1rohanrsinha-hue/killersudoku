@@ -10,6 +10,7 @@ library;
 
 import 'cage_combinations.dart';
 import 'candidate_grid.dart';
+import 'region_sum.dart';
 import 'technique.dart';
 
 /// Rung 1 — narrow every cell of a cage to the digits some surviving
@@ -88,6 +89,69 @@ class CageMaskElimination implements Technique {
       // reaches the same fixpoint a full sweep would — this is contract
       // consistency, not correctness.
       if (changed) return true;
+    }
+
+    return false;
+  }
+}
+
+/// Rung 3 — the Rule of 45 over a single region.
+///
+/// Sweeps every row, column and box (target = `regionSum`), and PLACES the
+/// value the region sum forces when exactly one cell is unaccounted for — an
+/// innie (inside the region) or an outie (spilled outside by a straddling
+/// cage). The arithmetic lives in [RegionSum]; this Technique feeds it regions
+/// and applies the result.
+///
+/// ⚠️ GEOMETRY-DEPENDENT, so it reads `GridConfig`'s region enumeration
+/// directly and never touches `allUnits` — a flat cell-set cannot answer
+/// "which cages fall wholly inside this region". Same reason as [PointingPair].
+///
+/// It PLACES (the deduced value is exact), so it inherits the `isEmpty`
+/// placement guard — the singleton-seeding consequence. Like rung 1 it works on
+/// a GIVENS-FREE grid: the deduction is from cage sums, not from candidate
+/// narrowing, so it can fire at move zero.
+///
+/// Innie is tried before outie per region. That ordering is load-bearing for
+/// grading credit and for test fixtures: a single-in-cell straddler produces
+/// BOTH a valid innie (its in-cell) and an outie, and innie-first means the
+/// in-cell is placed rather than the spill — so an outie-only fixture needs a
+/// straddler with two in-cells.
+class RuleOf45SingleRegion implements Technique {
+  const RuleOf45SingleRegion();
+
+  static const RegionSum _region = RegionSum();
+
+  @override
+  String get name => 'rule of 45';
+
+  @override
+  bool apply(CandidateGrid grid) {
+    final config = grid.config;
+    final cages = grid.puzzle.cages;
+    final target = config.regionSum;
+
+    for (final region in config.regions()) {
+      final cells = region.toSet();
+
+      final deduction = _region.innie(cages, grid.board, cells, target) ??
+          _region.outie(cages, grid.board, cells, target);
+      if (deduction == null) continue;
+
+      final (r, c) = deduction.cell;
+
+      // isEmpty guard. Innie always returns an empty cell, so this bites only
+      // for an outie whose spilled cell is already placed — placing again
+      // would be wrong, and re-placing at all breaks the grader's fixpoint.
+      if (!grid.board.isEmpty(r, c)) continue;
+
+      // Defensive: for a consistent puzzle the deduced value is always still a
+      // candidate. If it is not, the region is inconsistent — skip rather than
+      // place an illegal value.
+      if (!grid.candidates(r, c).contains(deduction.value)) continue;
+
+      grid.place(r, c, deduction.value);
+      return true;
     }
 
     return false;
