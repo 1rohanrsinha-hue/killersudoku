@@ -157,3 +157,87 @@ class RuleOf45SingleRegion implements Technique {
     return false;
   }
 }
+
+/// Rung 5 — the Rule of 45 over a union of adjacent parallel regions.
+///
+/// Where rung 3 asks the sum question of a single row/column/box, this asks it
+/// of 2–3 ADJACENT PARALLEL lines combined. A cage that straddles two rows is a
+/// straddler to each row alone (rung 3 cannot spend its sum) but is CONTAINED in
+/// their union — so combining regions exposes deductions rung 3 structurally
+/// cannot reach.
+///
+/// ## Reuses [RegionSum] unchanged — no new arithmetic, no new precondition
+///
+/// The union of `k` disjoint full lines sums to exactly `k × regionSum`, an
+/// arithmetic identity independent of any cage, so the target is always the
+/// true total. [RegionSum.innie]/[RegionSum.outie] then apply as-is: their
+/// existing `unknownCount != 1` check IS the soundness condition. There is NO
+/// separate "a constituent region must be fully covered" precondition — that
+/// is stronger than soundness needs and would decline valid deductions (a union
+/// where every cage straddles the boundary but exactly one cell is uncovered is
+/// perfectly deducible). Soundness lives entirely in `RegionSum`.
+///
+/// ## The enumeration is capped, deliberately and visibly
+///
+/// Only unions of [_minRegions]–[_maxRegions] ADJACENT PARALLEL lines are tried.
+/// Adjacency is not just a cap — it is the RIGHT set: a size-≤5 orthogonally
+/// connected cage can only straddle consecutive lines, so a non-adjacent union
+/// can never contain a cage a smaller union does not. Three classes are
+/// deliberately left out and are documented here rather than silently missed:
+///   1. `k ≥ 4` — a 4–5 cell cage can span 4–5 lines; those unions are not formed
+///      (the `k=4-only deduction is NOT found` test pins this boundary);
+///   2. NON-ADJACENT unions — near-zero deduction value, real search cost;
+///   3. MIXED-ORIENTATION unions (row ∪ box) — overlapping cells break the clean
+///      `k × regionSum` total; the overlap accounting is deferred.
+///
+/// ## Same rung shape as [RuleOf45SingleRegion]
+///
+/// Reads `GridConfig`'s line enumeration directly, never `allUnits`. PLACES the
+/// forced value (inheriting the `isEmpty` guard), innie before outie, works on a
+/// givens-free grid, no branching.
+class RuleOf45MultiRegion implements Technique {
+  const RuleOf45MultiRegion();
+
+  static const RegionSum _region = RegionSum();
+
+  /// Smallest and largest number of parallel lines combined. The cap; see the
+  /// class doc for what falls outside it.
+  static const int _minRegions = 2;
+  static const int _maxRegions = 3;
+
+  @override
+  String get name => 'rule of 45 (multi-region)';
+
+  @override
+  bool apply(CandidateGrid grid) {
+    final config = grid.config;
+    final cages = grid.puzzle.cages;
+
+    for (final lines in [config.rows(), config.cols()]) {
+      for (int k = _minRegions; k <= _maxRegions; k++) {
+        final target = k * config.regionSum;
+
+        // Adjacent windows of k consecutive lines: [start, start + k).
+        for (int start = 0; start + k <= config.size; start++) {
+          final cells = <(int, int)>{};
+          for (int i = 0; i < k; i++) {
+            cells.addAll(lines[start + i]);
+          }
+
+          final deduction = _region.innie(cages, grid.board, cells, target) ??
+              _region.outie(cages, grid.board, cells, target);
+          if (deduction == null) continue;
+
+          final (r, c) = deduction.cell;
+          if (!grid.board.isEmpty(r, c)) continue;
+          if (!grid.candidates(r, c).contains(deduction.value)) continue;
+
+          grid.place(r, c, deduction.value);
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+}
