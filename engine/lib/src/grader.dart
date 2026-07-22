@@ -70,6 +70,26 @@ class Grader {
   Grader({List<(int, Technique)>? ladder})
       : ladder = ladder ?? defaultLadder;
 
+  /// Every rung this grader can REPORT as the hardest one required.
+  ///
+  /// Derived from THIS instance's [ladder], never a hardcoded list, so an
+  /// ablated or extended ladder answers truthfully — which is what a test
+  /// proving a rung is REQUIRED (rather than merely fired) depends on.
+  ///
+  /// The generator's unsatisfiable-tier pre-check intersects this with
+  /// `TierTable.rungsFor`: empty means the requested tier cannot be produced
+  /// by the ladder that exists, and the request must fail fast instead of
+  /// looping. With the default ladder this is `{0, 1, 2, 3, 4, 5}` — rung 6
+  /// is absent, which is precisely why 9×9 Expert cannot be generated yet.
+  ///
+  /// **Rung 0 is always present, and it is NOT a ladder entry** — no technique
+  /// carries rung 0. It is here because [grade] can genuinely return
+  /// `Solved(0, ...)`: an already-complete puzzle satisfies `isSolved` before
+  /// any technique is consulted, leaving the running max at 0. This set is
+  /// "what can be reported", not "what is implemented as a technique", and
+  /// omitting 0 would make it lie about the grader's own output.
+  Set<int> get implementedRungs => {0, for (final (rung, _) in ladder) rung};
+
   /// Grades [puzzle] without mutating it (the work runs on a copy).
   GradeResult grade(KillerPuzzle puzzle) {
     final grid = CandidateGrid(puzzle);

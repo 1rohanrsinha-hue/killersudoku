@@ -166,6 +166,81 @@ void main() {
     });
   });
 
+  // ═════════════════════════════════════════════════════════════════════════
+  // implementedRungs — which rungs this grader can REPORT. Added for the
+  // generator's unsatisfiable-tier pre-check (Commit R2), which intersects it
+  // with TierTable.rungsFor and throws when the result is empty.
+  //
+  // Derived from the INSTANCE's ladder, never a hardcoded list: an ablated
+  // ladder must report truthfully, which is what Commit S's ablation test
+  // depends on.
+  //
+  // RUNG 0 is always present, and NOT because it is a ladder entry — it never
+  // is. It is present because `grade` can genuinely emit Solved(0, ...) when
+  // the puzzle is already complete and no technique ever fires. Omitting it
+  // would make the query lie about what this grader can report. That
+  // reachability is not taken on faith; it is asserted below.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('implementedRungs', () {
+    // A technique that never fires — ladder shape is all these tests need.
+    _Stub inert(String name) => _Stub(name, (0, 0), 1, (_) => false);
+
+    test('the default ladder reports rungs 0-5', () {
+      expect(Grader().implementedRungs, {0, 1, 2, 3, 4, 5});
+    });
+
+    test('rung 6 is ABSENT — this is why 9x9 Expert is unsatisfiable', () {
+      expect(Grader().implementedRungs, isNot(contains(6)),
+          reason: 'chains/advanced are deferred; the tier-table slot is ready '
+              'but nothing fires there');
+    });
+
+    test('derives from the INSTANCE ladder, not a constant', () {
+      // The load-bearing one. A two-rung ablated ladder reports exactly its
+      // own rungs plus 0 — proving in a single assertion both that the query
+      // follows the ladder it was given AND that 0 is present without being a
+      // ladder entry.
+      final ablated = Grader(ladder: [
+        (2, inert('low')),
+        (5, inert('high')),
+      ]);
+      expect(ablated.implementedRungs, {0, 2, 5});
+    });
+
+    test('an empty ladder still reports {0}', () {
+      // The degenerate case, and the sharpest statement of where 0 comes
+      // from: with no techniques at all, 0 is the only reportable rung.
+      expect(Grader(ladder: const []).implementedRungs, {0});
+    });
+
+    test('tracks defaultLadder rather than restating it', () {
+      // Derived, not duplicated: adding a rung to defaultLadder must show up
+      // here automatically. Computed from the ladder itself, so this cannot
+      // drift from the source.
+      expect(
+        Grader().implementedRungs,
+        {0, ...Grader.defaultLadder.map((entry) => entry.$1)},
+      );
+    });
+
+    test('grade CAN emit rung 0 — so including it is not a lie', () {
+      // Closes the gap that would otherwise make rung-0's inclusion an
+      // unverified claim. An ALREADY-COMPLETE board is solved before any
+      // technique is consulted, so the running max is still 0 when grade
+      // returns. If a future change made Solved(0, ...) unreachable, this
+      // fails and the inclusion above must be revisited.
+      final puzzle = KillerPuzzle(
+        config: _six,
+        cages: const [],
+        board: Board.fromList(_six, _solved6),
+      );
+      final result = Grader().grade(puzzle);
+      expect(result, isA<Solved>());
+      expect((result as Solved).hardestRung, 0,
+          reason: 'no technique fired — the board arrived solved');
+    });
+  });
+
   // Real hard-rung grading (a puzzle that REQUIRES rung 3+ to solve) is
   // validated in step 7 against GENERATED puzzles, which are unique by
   // construction. A hand-authored no-givens hard fixture is the generator's

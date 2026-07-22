@@ -39,6 +39,33 @@ class TierTable {
     return base.index <= cap.index ? base : cap;
   }
 
+  /// Every rung that grades to [difficulty] under [config] — the inverse of
+  /// [tierFor].
+  ///
+  /// Computed by INVERTING [tierFor] rather than by reading the underlying
+  /// map: the 6×6 cap lives inside [tierFor], so a second reader of the raw
+  /// map would have to re-implement the clamp and could drift from the forward
+  /// mapping. Going through [tierFor] means there is exactly one code path and
+  /// the two directions cannot disagree.
+  ///
+  /// The generator's unsatisfiable-tier pre-check intersects this with
+  /// `Grader.implementedRungs`: an empty result means no rung the grader can
+  /// report would produce the requested tier, so the request must fail fast
+  /// rather than loop. That is how 9×9 Expert (needs rung 6, unbuilt) and 6×6
+  /// Expert (nothing survives the Hard clamp) both surface, by one mechanism.
+  ///
+  /// ⚠️ DOMAIN — this is the exact inverse of [tierFor] **over [_byRung]'s key
+  /// set**, not over all ints. [tierFor] is TOTAL thanks to its
+  /// `?? Difficulty.hard` fallback, so `tierFor(7, ...)` answers `hard`; but
+  /// this method can only enumerate keys, so `rungsFor(hard, ...)` will not
+  /// contain 7. Harmless where it is used — the grader only ever reports rungs
+  /// drawn from its own ladder, all of which are keys — but real, and worth
+  /// knowing before relying on a perfect round trip outside 0..6.
+  Set<int> rungsFor(Difficulty difficulty, GridConfig config) => {
+        for (final rung in _byRung.keys)
+          if (tierFor(rung, config) == difficulty) rung,
+      };
+
   /// The hardest tier a grid size can reach. 6×6 implements Beginner→Hard only,
   /// so rungs 5–6 clamp to Hard there; 9×9 is uncapped. This is the 6×6 Expert
   /// cap as a table entry rather than a special case in the grader.
