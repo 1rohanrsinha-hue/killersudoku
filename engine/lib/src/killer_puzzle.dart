@@ -180,7 +180,7 @@ class KillerPuzzle {
   /// True when the cage sums total what a full grid must total.
   ///
   /// Derived from [GridConfig.regionSum]: the whole grid is `size` regions of
-  /// `regionSum` each (441 on 9x9, 126 on 6x6). A partition covering every
+  /// `regionSum` each (405 on 9x9, 126 on 6x6). A partition covering every
   /// cell whose sums do not reach this total is malformed.
   bool get hasConsistentSumTotal =>
       totalCageSum == config.size * config.regionSum;
