@@ -18,3 +18,5 @@ export 'src/inherited_techniques.dart';
 export 'src/killer_techniques.dart';
 export 'src/tier_table.dart';
 export 'src/grader.dart';
+export 'src/cage_size_profile.dart';
+export 'src/cage_partitioner.dart';
