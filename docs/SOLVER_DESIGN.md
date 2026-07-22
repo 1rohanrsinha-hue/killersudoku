@@ -104,6 +104,12 @@ Same constraint core (§1), wrapped two ways.
 
 Propagate to fixpoint; if unsolved, **branch** on a minimum-candidate cell and recurse. Count solutions, **short-circuiting the instant a second full solution is found** — return "not unique" immediately, no need to count further. Branching (guessing) is allowed here because only the *count* matters, not human-solvability. This is the generation gate: partition → run uniqueness → if count ≠ 1, re-partition and retry.
 
+> **⚠️ AS BUILT (Commits H and R2) — two corrections to the paragraph above.**
+>
+> **1. There is no "propagate to fixpoint" step.** `KillerSolver` carries no candidate model at all: step 4 deliberately chose a `Board` with mutate-in-place-and-undo over a propagating candidate grid, because branch-and-count wants cheap undo and per-node candidate copies were the expensive path. It selects the branching cell by TRIAL-PLACING each digit and counting the legal ones (`_mostConstrained` — an MRV heuristic through the same `_isLegalPlacement` gate), which narrows the branching factor but never propagates. The measured perf at Commit H said bounds-only pruning was sufficient, so the propagation this paragraph assumes was never needed. Related to but distinct from §4.3's note: that one records that the two solvers do not share a core; this one retracts the propagation claim specifically.
+>
+> **2. The generation gate is TWO gates, in a mandated order.** `KillerGenerator` runs partition → **uniqueness** → **grading** → tier match → re-partition on any rejection. Uniqueness first is a CORRECTNESS ordering, not a performance choice: `Grader`'s verdict is only defined on inputs pure deduction can complete, and on a non-unique puzzle it returns `Stalled` regardless of what the cages say. The sentence above describes only the uniqueness half, which is correct for a section about uniqueness mode — but "the generation gate" is now the pair.
+
 ### 4.2 Grading mode — pure-logic, no branching
 
 Run the ladder (§2) top-down, applying **only deductive techniques, never branching.** Record the highest rung fired.
