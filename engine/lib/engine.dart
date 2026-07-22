@@ -16,3 +16,5 @@ export 'src/killer_solver.dart';
 export 'src/technique.dart';
 export 'src/inherited_techniques.dart';
 export 'src/killer_techniques.dart';
+export 'src/tier_table.dart';
+export 'src/grader.dart';
