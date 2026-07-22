@@ -183,6 +183,62 @@ void profileGroup() {
       }
     });
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // EXPERT — 9x9 only, and it must EXIST even though rung 6 does not.
+    //
+    // Why this row is here: the generator's unsatisfiable-tier pre-check is
+    // DERIVED, so the moment a rung-6 ladder entry exists, 9x9 Expert stops
+    // being unsatisfiable and the loop proceeds to look up a cage-size
+    // profile. Without an Expert row that lookup threw ArgumentError — which
+    // made the fenced claim "it unlocks itself when rung 6 lands, no
+    // special-case edit" simply FALSE. Cage-size bias is independent of
+    // whether a technique rung is built, so the profile belongs here now.
+    //
+    // 6x6 Expert stays ABSENT on purpose: tierFor clamps every 6x6 rung to at
+    // most Hard, so no 6x6 puzzle can ever grade Expert and a profile for it
+    // would describe a partition that can never be accepted.
+    // ═══════════════════════════════════════════════════════════════════════
+    test('9x9 Expert has a profile — the rung-6 unlock depends on it', () {
+      final p = CageSizeProfile.forDifficulty(
+          Difficulty.expert, GridConfig.classic9());
+      expect(p.weights, isNotEmpty);
+      expect(p.weights.any((w) => w > 0), isTrue);
+      expect(p.weights.last, greaterThan(0), reason: 'no trailing zero');
+      expect(p.maxSize, inInclusiveRange(1, 5));
+      expect(p.maxSingletons, 0, reason: 'Expert tolerates no singletons');
+    });
+
+    test('9x9 Expert skews at least as large as Hard', () {
+      // Direction-of-bias check, not a magic number: bigger cages admit more
+      // combinations, starve rung 1, and push the solve deeper — which is
+      // what the hardest tier needs. Expert must not be SOFTER than Hard.
+      final cfg = GridConfig.classic9();
+      double mean(Difficulty d) {
+        final p = CageSizeProfile.forDifficulty(d, cfg);
+        var weighted = 0;
+        var total = 0;
+        for (var i = 0; i < p.weights.length; i++) {
+          weighted += (i + 1) * p.weights[i];
+          total += p.weights[i];
+        }
+        return weighted / total;
+      }
+
+      expect(mean(Difficulty.expert),
+          greaterThanOrEqualTo(mean(Difficulty.hard)));
+    });
+
+    test('6x6 Expert still THROWS — no 6x6 puzzle can grade Expert', () {
+      // The asymmetry is deliberate. The generator's pre-check rejects 6x6
+      // Expert before the profile is ever consulted, so this throw is a
+      // backstop rather than a path anything reaches — but it must not
+      // silently hand back a Hard profile, which would be a downgrade.
+      expect(
+          () => CageSizeProfile.forDifficulty(
+              Difficulty.expert, GridConfig.six()),
+          throwsA(isA<ArgumentError>()));
+    });
+
     test('6x6 caps cage size at 4', () {
       // DERIVED, not transferred. On 6x6 the digits are 1..6, so a 5-cell
       // cage covers 5 of 6 digits: its digit set is the full range minus one

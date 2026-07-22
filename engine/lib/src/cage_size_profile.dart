@@ -130,6 +130,20 @@ class CageSizeProfile {
     // Sizes 2-5, centred on 4. Mean ~3.8: few locked cages, so the solve has
     // to reach the Rule of 45.
     Difficulty.hard: CageSizeProfile(weights: [0, 1, 4, 5, 3], maxSingletons: 0),
+    // Sizes 2-5, mean ~3.9 — deliberately JUST above Hard, not dramatically
+    // larger. Expert's difficulty comes from rung 6 (chains) reasoning, not
+    // from cage geometry; skewing much bigger here would encode "Expert =
+    // huge cages", which is the profile-DECIDES inversion this class exists
+    // to avoid.
+    //
+    // ⚠️ PRESENT BUT NOT YET EXERCISED BY REAL GENERATION. 9x9 Expert stays
+    // unsatisfiable until rung 6 is built, so this row is currently proven
+    // only by the profile-shape tests and the rung-6-injection path — never
+    // by a generated Expert puzzle. It is groundwork for that unlock, not
+    // dead code: without it the generator's pre-check would pass the moment
+    // rung 6 landed and then crash on a missing profile.
+    Difficulty.expert:
+        CageSizeProfile(weights: [0, 1, 3, 5, 4], maxSingletons: 0),
   };
 
   // ── 6x6 — digits 1..6 — RE-DERIVED, not scaled from the table above ──────
