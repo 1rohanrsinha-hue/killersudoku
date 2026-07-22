@@ -241,11 +241,163 @@ void main() {
     });
   });
 
-  // Real hard-rung grading (a puzzle that REQUIRES rung 3+ to solve) is
-  // validated in step 7 against GENERATED puzzles, which are unique by
-  // construction. A hand-authored no-givens hard fixture is the generator's
-  // job: givens tight enough to force uniqueness turn the target cell into a
-  // single (the hard rung never fires); sparse enough to force Rule of 45 and
-  // uniqueness gets fragile. The running-max LOGIC is proven by the stub test
-  // above; this real-puzzle exercise moves to step 7.
+  // ═════════════════════════════════════════════════════════════════════════
+  // S-a — REAL HARD-RUNG GRADING, PROVEN BY ABLATION.
+  //
+  // This group discharges the obligation the comment that stood here used to
+  // defer ("real hard-rung grading is owed"). Until now the grader's ability
+  // to require and credit a hard rung was proven only by the _Stub ladder in
+  // the running-max group above — stubs prove the CONTROL FLOW, not that any
+  // real technique is ever genuinely needed. A hand-authored no-givens hard
+  // fixture is not the answer either, and that was measured, not guessed:
+  // givens tight enough to force uniqueness turn the target cell into a naked
+  // single (so the hard rung never fires), and sparse enough to force the
+  // Rule of 45 and uniqueness goes fragile. Both hand-built attempts failed
+  // the countSolutions == 1 gate. A GENERATED puzzle is unique by
+  // construction, which is why this test had to wait for Commit R2.
+  //
+  // THE SUBJECT IS THE GRADER, not the generator — which is why this lives
+  // here and not in killer_generator_test.dart. The generator is only the
+  // fixture supplier.
+  //
+  // ── Why the ablation is DETERMINISTICALLY Stalled, not merely likely ─────
+  //
+  // `grade` is break-and-restart: on any success it records the rung and
+  // restarts the ladder from the cheapest end. So a hard rung can only ever
+  // fire at a moment when every cheaper rung is exhausted. Remove that rung
+  // and the fixpoint reaches exactly that state with nothing left to fire —
+  // no progress, not solved — which is the definition of Stalled. The hard
+  // rung was therefore REQUIRED, not merely fired: no cheaper route to the
+  // solution exists, because the ladder already tried every cheaper rung at
+  // that point and failed.
+  //
+  // ── Why BOTH the seed AND the attempt count are pinned ──────────────────
+  //
+  // The seed alone does not identify the puzzle. It identifies an RNG STREAM,
+  // and the puzzle is whatever that stream happens to produce after N
+  // rejected attempts. Any future change to SolvedGridBuilder's or
+  // CagePartitioner's draw order shifts the stream, and this fixture would
+  // silently become a DIFFERENT Hard puzzle at the same seed — one the
+  // ablation was never built around. It would very likely still pass (most
+  // Hard puzzles need rung 5), and that is exactly the danger: a green test
+  // grading something nobody chose. The attempt count is the tripwire ON the
+  // stream, and the cage count is a second, cheaper identity check. If either
+  // fires, re-derive the fixture deliberately — do not just update the number.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('a GENERATED hard puzzle REQUIRES its hard rung (ablation)', () {
+    // PINNED FIXTURE IDENTITY — measured, not chosen. These are the values
+    // the [discovery] print emitted for seed 7, and the identity test below
+    // is the tripwire on them. They are not tuning knobs: if one fires, the
+    // RNG stream moved and the fixture must be re-derived deliberately.
+    const int hardSeed = 7;
+    const int pinnedAttempts = 152;
+    const int pinnedCages = 11;
+
+    // The hard rung is DERIVED from the tier table, never chosen by hand:
+    // it is the rung that grades to Hard at this grid size AND that the
+    // grader can actually report. On 6x6 that intersection is exactly {5}
+    // (rung 6 would also clamp to Hard, but it is unbuilt), so the ablated
+    // rung is RuleOf45MultiRegion. Asserted below rather than assumed — if
+    // the table is recalibrated in Commit T, that assertion is where this
+    // group learns about it.
+    final hardRungs = const TierTable()
+        .rungsFor(Difficulty.hard, _six)
+        .intersection(Grader().implementedRungs);
+
+    // One generation, shared by the group — the fixture is deterministic, so
+    // regenerating per test would only cost time.
+    late final GeneratedPuzzle fixture;
+    late final int hardRung;
+
+    setUpAll(() {
+      // ORDER MATTERS: generate and PRINT before anything that can throw.
+      // The whole discovery mechanism depends on this line reaching stdout
+      // even when a later assertion fails — and a setUpAll that threw before
+      // printing would leave nothing to pin. `hardRungs.single` below is the
+      // only other throwing operation here, so it goes after.
+      fixture = KillerGenerator()
+          .generate(config: _six, difficulty: Difficulty.hard, seed: hardSeed);
+      print('[discovery] hard 6x6 seed $hardSeed: '
+          'attempts=${fixture.stats.attempts} '
+          'cages=${fixture.puzzle.cages.length} '
+          'hardestRung=${fixture.hardestRung} '
+          'solvedGrids=${fixture.stats.solvedGridsUsed}');
+
+      hardRung = hardRungs.single;
+    });
+
+    test('the ablated rung is DERIVED as {5}, not hand-picked', () {
+      expect(hardRungs, {5},
+          reason: 'Hard on 6x6 is rung 5 (multi-region innies/outies); rung 6 '
+              'clamps to Hard too but is unbuilt, so it is not reportable');
+    });
+
+    test('the fixture is UNIQUE — re-verified on the graded object itself',
+        () {
+      // Fixture discipline (see this file's header): the puzzle that gets
+      // graded is the puzzle that gets uniqueness-checked, never a same-shape
+      // copy. This is what a hand-authored hard fixture could not satisfy.
+      expect(_solver.countSolutions(fixture.puzzle), 1);
+    });
+
+    test('the FULL ladder solves it, at the hard rung as the running max', () {
+      final result = Grader().grade(fixture.puzzle);
+      expect(result, isA<Solved>());
+
+      final solved = result as Solved;
+      expect(solved.hardestRung, hardRung,
+          reason: 'a real puzzle, graded at rung $hardRung by real techniques '
+              '— no stubs involved');
+      expect(solved.board.toCellList(), fixture.solution.toCellList(),
+          reason: 'and it reached the right solution');
+    });
+
+    test('ABLATED: without rung 5 the same puzzle STALLS', () {
+      // The load-bearing assertion. Stalled means no rung progressed and the
+      // puzzle is unsolved — so rung 5 was REQUIRED, not merely fired.
+      final ablated = Grader(
+          ladder: Grader.defaultLadder
+              .where((entry) => entry.$1 != hardRung)
+              .toList());
+
+      expect(ablated.grade(fixture.puzzle), isA<Stalled>(),
+          reason: 'every cheaper rung is present and none of them can finish '
+              'this puzzle — that is what "the hard rung was required" means');
+    });
+
+    test('the ablation actually TOOK — the ladder really lost rung 5', () {
+      // Guards the guard. If `where` silently matched nothing, the test above
+      // would grade with the full ladder and pass while proving nothing.
+      // implementedRungs derives from the INSTANCE ladder (see the group
+      // above), so it answers truthfully here.
+      final ablated = Grader(
+          ladder: Grader.defaultLadder
+              .where((entry) => entry.$1 != hardRung)
+              .toList());
+
+      expect(ablated.implementedRungs, isNot(contains(hardRung)));
+      expect(Grader().implementedRungs, contains(hardRung),
+          reason: 'and the default ladder still has it');
+      expect(ablated.ladder.length, lessThan(Grader.defaultLadder.length));
+    });
+
+    test('rung 5 is what makes this puzzle Hard — the tier signal', () {
+      expect(const TierTable().tierFor(hardRung, _six), Difficulty.hard);
+      expect(fixture.difficulty, Difficulty.hard);
+    });
+
+    // THE TRIPWIRE. Asserts nothing about grading — it asserts that the
+    // puzzle every test above graded is the one this ablation was built
+    // around. If it fires, the RNG stream moved: re-derive the fixture
+    // deliberately (see the seed-AND-attempts rationale at the top of the
+    // group), never just refresh the numbers to match.
+    test('the fixture is the exact puzzle this ablation was built around', () {
+      expect(fixture.seed, hardSeed);
+      expect(fixture.stats.attempts, pinnedAttempts,
+          reason: 'the RNG stream shifted — this is a DIFFERENT puzzle now. '
+              'Re-derive the fixture deliberately; do not just update this.');
+      expect(fixture.puzzle.cages.length, pinnedCages,
+          reason: 'second identity check on the same stream');
+    });
+  });
 }
