@@ -115,6 +115,12 @@ Run the ladder (§2) top-down, applying **only deductive techniques, never branc
 
 Uniqueness mode = core + branching. Grading mode = core + the full ordered ladder, no branching. Build the constraint core once (§1); the two modes are thin wrappers. Grading is strictly more expensive than uniqueness (it must try every technique in order rather than just guessing), and it runs on every candidate puzzle that passes uniqueness — which is exactly why the pre-generation pool + background isolate is load-bearing from day one (CLAUDE.md invariant #8): the cost is burned ahead of when the player asks.
 
+> **⚠️ RECONCILIATION — this is NOT what was built (as of Commit O).** The "one instrumented solver read two ways" above was the design intent; the engine ships **two separate Killer-aware solvers that do not share a core**:
+> - **`KillerSolver`** (uniqueness) — branch-and-count over a `Board`, mutate-in-place with undo-on-backtrack (step 4, Commit H). Its legality gate applies no-repeat via `unitPeersOf` and sums via `CageSumRule`.
+> - **`Grader`** (grading) — the technique ladder over a `CandidateGrid`, pure logic, no branching (step 6, Commit O). Cage sums enter via rung 1 (`CageMaskElimination` / `CageCombinations`).
+>
+> The split was a deliberate step-4 choice: branch-and-count wants cheap mutate-in-place undo, while grading wants the persistent candidate model — a single shared core served neither well. **Both apply the same cage constraints, so their verdicts agree** (a puzzle `KillerSolver` finds unique, `Grader` grades against the same cage rules). The original text is kept above as the design intent; this note records the shipped reality. Also mirrored in `grader.dart`'s class doc and CLAUDE.md's engine-build-status.
+
 ---
 
 ## 5. Decision — rung-to-tier mapping is a tunable table
