@@ -110,7 +110,7 @@ Two Claude sessions run this project and are never merged. A **PLANNING session 
 
 ## Engine build status (pure-Dart package in `engine/`)
 
-**IN PROGRESS — steps 1–6 of 8 complete. The engine has a full solver core.** Package renamed `engine` → **`killer_engine`** and the `dart create` scaffold cleared. All code is headless pure Dart with unit tests; nothing depends on Flutter.
+**IN PROGRESS — steps 1–6 of 8 complete; step 7 UNDERWAY (P of P–T landed). The engine has a full solver core, but it cannot yet GENERATE a puzzle.** Package renamed `engine` → **`killer_engine`** and the `dart create` scaffold cleared. All code is headless pure Dart with unit tests; nothing depends on Flutter.
 
 Step numbering below is **`docs/TRANSFER_MANIFEST.md`'s build sequence** (8 steps), which is the authoritative ordering — not the older 5-item list this section used to carry. `docs/SOLVER_DESIGN.md` is the paper design governing steps 3–6.
 
@@ -128,11 +128,46 @@ Step numbering below is **`docs/TRANSFER_MANIFEST.md`'s build sequence** (8 step
 
 ✅ **THE ENGINE IS NO LONGER INERT — as of Commit L.** Until rung 1, every technique deduced **nothing** on a real puzzle: a generated Killer puzzle has no givens, so every cell starts with every digit and no single, pair or pointing pair can fire. Rung 1 narrows cage cells from **cage sums alone on an empty board**, which is what seeds everything above it. `killer_techniques_test.dart`'s `narrows a locked cage on a givens-free grid` asserts the before-state as well as the after, so it proves the narrowing is rung 1's doing and not something the constructor already did.
 
-**Current front — step 7: the generator.** Solved-grid generation (seeded randomized backtracking — the classic solver, still DEFERRED, lands here), cage partitioning (grow cages from seeds, size 1–5 with a 2–4 sweet spot, no dup digits against the solved grid, size distribution per difficulty), then the **generate → grade → verify-unique** loop: partition, run `KillerSolver.countSolutions` (must be exactly 1), grade via `Grader`, re-partition on failure. Seeded/deterministic from day one (invariant #6). This is where the two step-6 obligations below get discharged, where the tier boundaries get CALIBRATED against a real pool, and where the givens-free perf question gets its real test (Commit H's numbers are floors — the exhaustive proof there had a row of givens).
+**Current front — step 7: the generator.** Five commits, P–T. **P has landed; Q–T are ahead.** The engine still **cannot generate a puzzle**: `SolvedGridBuilder` produces a solved grid, but nothing partitions it into cages, and `KillerSolver.countSolutions` / `Grader.grade` are **not yet wired into any generation loop**. That wiring is Commit R and does not exist.
+
+| Commit | What | Status |
+|---|---|---|
+| **P** | `SolvedGridBuilder` — seeded randomized backtracking to a full valid classic grid, plus the classic-solver containment seams | ✅ landed |
+| **Q** | `CagePartitioner` + `CageSizeProfile` — seed-and-grow over the solved grid. The genuinely novel piece, no Splendid analog; highest review | ⬜ next |
+| **R** | `KillerGenerator` — the generate → verify-unique → grade loop | ⬜ |
+| **S** | The two step-6 obligations + the generation perf smoke | ⬜ |
+| **T** | Tier calibration against the generated pool | ⬜ |
+
+⚠️ **THE CLASSIC SOLVER NOW EXISTS — containment is ACTIVE, no longer true by deferral.** Through Commit O, "no classic propagation is reachable from the Killer paths" held because no classic solver had been written. `SolvedGridBuilder` ends that. It is cage-blind by design and correct for its one job (a solved grid predates any cage), and it is contained by four seams — strongest first:
+
+1. **Signature.** `SolvedGridBuilder.build` takes only a `GridConfig` and a `Random`, and the file imports only `board.dart` / `grid_config.dart`. It cannot *see* a `Cage`, so it cannot be handed one. Compiler-enforced — the primary guarantee.
+2. **No classic counter was ported.** Splendid's classic `countSolutions` was deliberately left behind; only `KillerSolver.countSolutions` exists, so there is nothing classic to call by accident.
+3. **Not exported** from `engine.dart`. Only the generator will import it, by naming `src/` explicitly — as `solved_grid_builder_test.dart` already must.
+4. **Classic primitives confined.** `Board.peersOf` / `Board.isValidPlacement` execute only in `board.dart` and `solved_grid_builder.dart`; every Killer path uses `KillerPuzzle.unitPeersOf` instead. The deliberately distinct naming is what makes that check decisive.
+
+**Re-run this containment check whenever the solver, generator or unit code is touched** (comment lines stripped, so only executable uses show):
+
+```
+grep -rn "countSolutions" engine/lib
+grep -rn "SolvedGridBuilder" engine/lib
+grep -rn "peersOf\|isValidPlacement" engine/lib | grep -v unitPeersOf | grep -vE ":\s*(///|//|\*)"
+grep -rn "unitPeersOf" engine/lib | grep -vE ":\s*(///|//|\*)"
+```
+
+**Still ahead in Q–T:** cage partitioning (grow cages from seeds, size 1–5 with a 2–4 sweet spot, no dup digits against the solved grid, size distribution per difficulty), then the **verify-unique → grade** loop: partition, run `KillerSolver.countSolutions` (must be exactly 1), grade via `Grader`, tier via `TierTable`, re-partition on failure. Seeded/deterministic from day one (invariant #6). This is where the two step-6 obligations below get discharged, where the tier boundaries get CALIBRATED against a real pool, and where the givens-free perf question gets its real test (Commit H's numbers are floors — the exhaustive proof there had a row of givens).
+
+📐 **Step-7 design decisions — APPROVED IN PLANNING, NOT YET BUILT.** Settled before Commit P; they bind Q–R when those are written. None of this is in the code yet.
+
+- **Gate order is CORRECTNESS, not a tuning knob.** Uniqueness runs BEFORE grading. `Grader`'s verdict is only defined on inputs pure deduction can complete — on a non-unique puzzle it returns `Stalled` no matter what the cages say. Uniqueness-first is the only order in which `Grader` runs on inputs its result means something. Measure the reverse for the perf record if useful; do not reorder the loop.
+- **The failure surface is bounded in TIME, not only in attempts.** `maxPartitionAttempts` (200) × `maxSolvedGrids` (5) is up to 1000 `countSolutions` calls, potentially minutes on a givens-free 9×9. A `maxGenerationDuration` must trip `GenerationFailure` regardless of attempt count, so step 8's isolate can never discover a pathological request by hanging. The attempt/reject histogram rides in the same payload — it says which knob to turn; the clock only guarantees we fail loud.
+- **A structurally unsatisfiable tier fails fast, before any attempt.** Derived as `TierTable.rungsFor(difficulty, config)` ∩ `Grader.implementedRungs`; empty → throw `UnsatisfiableDifficulty` with zero loop iterations. This is how **9×9 Expert** (needs rung 6, unbuilt) and **6×6 Expert** (clamped to Hard) both surface cleanly instead of looping forever. Being derived, the check starts passing on its own when rung 6 lands — no edit needed.
+- **Seed policy is a named strategy PARAMETER** on the partitioner (most-constrained default, reading-order fallback). Same reasoning as tier-mapping-as-data: the thing we expect to tune should be a parameter swap, not a refactor.
+- **The generator NEVER downgrades.** A `(seed, difficulty)` it cannot satisfy throws. It does not quietly return a weaker puzzle.
 
 📌 **Step-7 obligations carried from step 6:**
-- **Real hard-rung grading is owed.** The grader's ability to require and credit a hard rung is proven only by a stub ladder (`grader_test.dart`'s running-max test); no REAL puzzle forcing rung 3+ has been graded. The hand-built ablation fixture failed the `countSolutions == 1` gate twice — a no-givens hard 6×6 is the generator's job, not a unit test's (givens tight enough for uniqueness turn the target cell into a single so the hard rung never fires; sparse enough to force Rule of 45 and uniqueness gets fragile). Step 7 must add an explicit test grading a GENERATED hard puzzle, unique by construction.
-- **Tier boundaries are UNCALIBRATED.** `TierTable._byRung` is `SOLVER_DESIGN.md` §2's first-cut mapping, tunable only once step 7's generated pool exists. Rung 4 (medium vs hard) is the fuzziest boundary (§2 calls it "medium/hard").
+- **Real hard-rung grading is owed.** The grader's ability to require and credit a hard rung is proven only by a stub ladder (`grader_test.dart`'s running-max test); no REAL puzzle forcing rung 3+ has been graded. The hand-built ablation fixture failed the `countSolutions == 1` gate twice — a no-givens hard 6×6 is the generator's job, not a unit test's (givens tight enough for uniqueness turn the target cell into a single so the hard rung never fires; sparse enough to force Rule of 45 and uniqueness gets fragile). Step 7 must add an explicit test grading a GENERATED hard puzzle, unique by construction. **Commit S must pin the SEED *and* assert the attempt count** — otherwise a later change to the RNG stream silently produces a different puzzle at that seed and the ablation grades something it was never built around.
+- **Tier boundaries are UNCALIBRATED.** `TierTable._byRung` is `SOLVER_DESIGN.md` §2's first-cut mapping, tunable only once step 7's generated pool exists. Rung 4 (medium vs hard) is the fuzziest boundary (§2 calls it "medium/hard") — and it may not be settleable from a rung histogram at all, since the histogram says how many puzzles land on rung 4, not whether they *feel* Medium. If the pool proves too small or too slow to calibrate confidently, say so explicitly and carry the boundaries as uncalibrated-but-tunable; do not leave them silently unchanged.
+- **Beginner may be unreachable givens-free — decide from the pool, not in advance.** Step 7 generates with zero givens (`Board.empty`). If the pool shows Beginner unreachable that way, "a few Beginner-only givens" is the lever CLAUDE.md already anticipates — but it is **its own commit with its own review, NOT folded into T's calibration.**
 
 **Also deferred into or past step 7:** cage-line interactions (the locked-candidates generalization of `PointingPair`, now unblocked by rung 1 since combination analysis can answer "must `v` appear in this cage"); naked/hidden triples (rung 4 completeness); and rung 6 (chains + advanced — its `6 → expert` tier-table slot is ready, but until it exists 9×9 Expert cannot be generated, the Amit-tracked launch-scope item).
 
