@@ -81,7 +81,7 @@ void main() {
         // counter on the returned object.
         final g = _generator().generate(
             config: _six, difficulty: tier, seed: 7);
-        expect(_solver.countSolutions(g.puzzle), 1);
+        expect(_solver.countSolutions(g.puzzle), isA<UniqueSolution>());
       });
 
       test('$tier: the solution rides with the puzzle and is solved', () {
@@ -211,7 +211,7 @@ void main() {
       final g = _generator()
           .generate(config: _six, difficulty: Difficulty.medium, seed: 11);
 
-      expect(_solver.countSolutions(g.puzzle), 1,
+      expect(_solver.countSolutions(g.puzzle), isA<UniqueSolution>(),
           reason: 'with cages: unique');
 
       final cageless = KillerPuzzle(
@@ -219,8 +219,57 @@ void main() {
         cages: const [],
         board: Board.empty(_six),
       );
-      expect(_solver.countSolutions(cageless, limit: 2), 2,
+      expect(_solver.countSolutions(cageless), isA<MultipleSolutions>(),
           reason: 'without cages: ambiguous — so the cages are load-bearing');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // [discovery] BUDGET CALIBRATION (Commit S-c1a) — the sample that matters.
+  //
+  // killer_solver_test.dart measures STANDALONE fixtures. That is the wrong
+  // distribution to calibrate a safety net against: the tail lives in the
+  // ~1000 in-loop uniqueness calls a full generation budget makes, not in a
+  // handful of hand-built puzzles. GenerationStats.maxUniquenessNodes (new in
+  // S-c1a) is what exposes it — uniquenessTime is CUMULATIVE and cannot tell
+  // a hundred fast calls from one catastrophic one.
+  //
+  // These tests also assert `abandoned == 0`, which is how "the plumbing
+  // works" stays distinguishable from "the budget stayed silent".
+  // ═════════════════════════════════════════════════════════════════════════
+  group('[discovery] budget calibration', () {
+    test('worst single uniqueness call per 6x6 generation', () {
+      for (final tier in _tiers) {
+        final g = _generator()
+            .generate(config: _six, difficulty: tier, seed: 7);
+        print('[discovery] 6x6 $tier seed 7: attempts=${g.stats.attempts} '
+            'maxUniquenessNodes=${g.stats.maxUniquenessNodes}');
+        expect(g.stats.abandoned, 0,
+            reason: 'the standard budget must not fire during 6x6 generation');
+      }
+    });
+
+    test('worst single uniqueness call across the FULL exhausted budget', () {
+      // The widest sample available: 5 solved grids x 200 partitions = 1000
+      // attempts, every one of them uniqueness-checked. Reached via the
+      // Beginner request precisely BECAUSE it is documented to exhaust (see
+      // the documented-gap group above) — the exhaustion is the sample, not a
+      // failure being tolerated.
+      try {
+        _generator()
+            .generate(config: _six, difficulty: Difficulty.beginner, seed: 7);
+        fail('Beginner generated — see the documented-gap group; this '
+            'calibration test rides on that gap and must be revisited too.');
+      } on GenerationFailure catch (e) {
+        print('[discovery] 6x6 beginner seed 7 (budget exhausted): '
+            'attempts=${e.stats.attempts} '
+            'maxUniquenessNodes=${e.stats.maxUniquenessNodes} '
+            'abandoned=${e.stats.abandoned}');
+        expect(e.stats.maxUniquenessNodes, greaterThan(0),
+            reason: 'the field must actually be populated, not left at 0');
+        expect(e.stats.abandoned, 0,
+            reason: 'not one of ~1000 in-loop calls may trip the budget');
+      }
     });
   });
 
@@ -573,7 +622,7 @@ void main() {
     const perfSeed = 7;
 
     late final GeneratedPuzzle nine;
-    late final int standaloneCount;
+    late final SolutionCount standaloneCount;
     late final Duration standaloneUniqueness;
 
     setUpAll(() {
@@ -617,7 +666,13 @@ void main() {
           '${nine.stats.uniquenessTime.inMilliseconds} ms  '
           'grading: ${nine.stats.gradingTime.inMilliseconds} ms');
       print('[perf]   worst single countSolutions (standalone re-run): '
-          '${solo.elapsedMilliseconds} ms');
+          '${solo.elapsedMilliseconds} ms, '
+          '${standaloneCount.nodesVisited} nodes');
+      // Commit S-c1a: the in-loop worst call, which the standalone re-run
+      // could only put a FLOOR on. This is the field the group header above
+      // named as owed to a lib commit.
+      print('[perf]   worst single countSolutions (IN LOOP): '
+          '${nine.stats.maxUniquenessNodes} nodes');
     });
 
     test('the first real 9x9: empty board, cages partition the grid', () {
@@ -628,7 +683,7 @@ void main() {
     });
 
     test('it is UNIQUE — re-verified independently of the loop gate', () {
-      expect(standaloneCount, 1);
+      expect(standaloneCount, isA<UniqueSolution>());
     });
 
     test('it grades to EXACTLY Medium at 9x9', () {

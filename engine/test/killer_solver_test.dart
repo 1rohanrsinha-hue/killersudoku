@@ -206,7 +206,7 @@ void main() {
     });
   });
 
-  group('known-unique puzzles count exactly 1', () {
+  group('known-unique puzzles are UniqueSolution', () {
     test('6x6: one blanked row is forced by its columns', () {
       final blank = [for (int c = 0; c < 6; c++) (0, c)];
       final puzzle = KillerPuzzle(
@@ -214,7 +214,7 @@ void main() {
         cages: const [],
         board: _boardFrom(_six, _gridA6, blank: blank),
       );
-      expect(_solver.countSolutions(puzzle), 1);
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>());
     });
 
     test('9x9: one blanked row is forced by its columns', () {
@@ -224,10 +224,10 @@ void main() {
         cages: const [],
         board: _boardFrom(_nine, _solved9, blank: blank),
       );
-      expect(_solver.countSolutions(puzzle), 1);
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>());
     });
 
-    test('9x9: still 1 with cages consistent with the solution', () {
+    test('9x9: still unique with cages consistent with the solution', () {
       final blank = [for (int c = 0; c < 9; c++) (0, c)];
       final puzzle = KillerPuzzle(
         config: _nine,
@@ -237,27 +237,30 @@ void main() {
         ],
         board: _boardFrom(_nine, _solved9, blank: blank),
       );
-      expect(_solver.countSolutions(puzzle), 1);
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>());
     });
 
-    test('a fully solved board counts as 1', () {
+    test('a fully solved board is UniqueSolution', () {
       final puzzle = KillerPuzzle(
         config: _six,
         cages: [_separatingCage(), _nonSeparatingCage()],
         board: Board.fromList(_six, _gridA6),
       );
-      expect(_solver.countSolutions(puzzle), 1);
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>());
     });
   });
 
-  group('impossible puzzles count 0', () {
+  group('impossible puzzles are NoSolution', () {
     test('a duplicate in a row is rejected before searching', () {
       final board = Board.empty(_six)
         ..setValue(0, 0, 3)
         ..setValue(0, 4, 3);
       final puzzle =
           KillerPuzzle(config: _six, cages: const [], board: board);
-      expect(_solver.countSolutions(puzzle), 0);
+      final r = _solver.countSolutions(puzzle);
+      expect(r, isA<NoSolution>());
+      expect(r.nodesVisited, 0,
+          reason: '_isLegalState rejects it before the search starts');
     });
 
     test('a completed cage missing its target is rejected', () {
@@ -268,7 +271,7 @@ void main() {
         cages: [Cage(_six, [(0, 0), (1, 0)], 7)],
         board: board,
       );
-      expect(_solver.countSolutions(puzzle), 0);
+      expect(_solver.countSolutions(puzzle), isA<NoSolution>());
     });
 
     test('a cage whose target cannot be reached kills the search', () {
@@ -279,7 +282,7 @@ void main() {
         cages: [Cage(_six, [(0, 0), (1, 0)], 11)],
         board: _boardFrom(_six, _gridA6, blank: _swapped),
       );
-      expect(_solver.countSolutions(puzzle), 0);
+      expect(_solver.countSolutions(puzzle), isA<NoSolution>());
     });
   });
 
@@ -290,26 +293,26 @@ void main() {
   // has exactly two completions (A and B), which the first test proves by
   // counting them.
   //
-  // A classic propagator returns 2 for every case below.
-  // A no-repeat-only checker (cages as units, sums ignored) ALSO returns 2 for
-  // every case below — including the separating one, because {1,4} and {2,4}
-  // are both repeat-free.
-  // Only enforcing the cage SUM yields 1.
+  // A classic propagator returns MultipleSolutions for every case below.
+  // A no-repeat-only checker (cages as units, sums ignored) ALSO returns
+  // MultipleSolutions for every case below — including the separating one,
+  // because {1,4} and {2,4} are both repeat-free.
+  // Only enforcing the cage SUM yields UniqueSolution.
   // ═════════════════════════════════════════════════════════════════════════
   group('classically ambiguous, Killer-unique by SUM', () {
     Board ambiguousBoard() => _boardFrom(_six, _gridA6, blank: _swapped);
 
-    test('with no cages at all: exactly 2 — the ambiguity is real', () {
+    test('with no cages at all: MultipleSolutions — the ambiguity is real', () {
       final puzzle = KillerPuzzle(
         config: _six,
         cages: const [],
         board: ambiguousBoard(),
       );
-      expect(_solver.countSolutions(puzzle), 2,
+      expect(_solver.countSolutions(puzzle), isA<MultipleSolutions>(),
           reason: 'A and B are both classically valid completions');
     });
 
-    test('CONTROL — a cage that cannot separate leaves it at 2', () {
+    test('CONTROL — a cage that cannot separate leaves it ambiguous', () {
       // The cage holds both swapped cells, so the transposition preserves its
       // sum. Cage constraints are being applied; they just cannot help here.
       final puzzle = KillerPuzzle(
@@ -317,27 +320,28 @@ void main() {
         cages: [_nonSeparatingCage()],
         board: ambiguousBoard(),
       );
-      expect(_solver.countSolutions(puzzle), 2,
+      expect(_solver.countSolutions(puzzle), isA<MultipleSolutions>(),
           reason: 'a cage whose sum is swap-invariant cannot disambiguate');
     });
 
-    test('THE KEYSTONE — a separating cage sum collapses it to 1', () {
+    test('THE KEYSTONE — a separating cage sum collapses it to unique', () {
       final puzzle = KillerPuzzle(
         config: _six,
         cages: [_separatingCage()],
         board: ambiguousBoard(),
       );
-      expect(_solver.countSolutions(puzzle), 1,
-          reason: 'target 5 admits only A; a sum-blind checker would say 2');
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>(),
+          reason: 'target 5 admits only A; a sum-blind checker would say '
+              'MultipleSolutions');
     });
 
-    test('both cages together: still 1', () {
+    test('both cages together: still unique', () {
       final puzzle = KillerPuzzle(
         config: _six,
         cages: [_separatingCage(), _nonSeparatingCage()],
         board: ambiguousBoard(),
       );
-      expect(_solver.countSolutions(puzzle), 1);
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>());
     });
 
     test('the SUM VALUE selects the witness, not the mere presence of a cage',
@@ -352,46 +356,67 @@ void main() {
             board: ambiguousBoard(),
           );
 
-      expect(_solver.countSolutions(withTarget(5)), 1, reason: 'A only');
-      expect(_solver.countSolutions(withTarget(6)), 1, reason: 'B only');
-      expect(_solver.countSolutions(withTarget(7)), 0, reason: 'neither');
+      expect(_solver.countSolutions(withTarget(5)), isA<UniqueSolution>(),
+          reason: 'A only');
+      expect(_solver.countSolutions(withTarget(6)), isA<UniqueSolution>(),
+          reason: 'B only');
+      expect(_solver.countSolutions(withTarget(7)), isA<NoSolution>(),
+          reason: 'neither');
     });
   });
 
-  group('short-circuits at the limit', () {
+  // ═════════════════════════════════════════════════════════════════════════
+  // SHORT-CIRCUITING — rewritten in Commit S-c1a when `limit` was removed.
+  //
+  // ⚠️ WHAT WAS DELETED, AND WHY THE DELETION IS THE POINT. This group used
+  // to assert `limit 1 returns 1`, `limit 5 returns 5`, and `the default
+  // limit is 2`. `limit` had exactly one production caller (the generator,
+  // always passing 2) and it carried a live false-uniqueness surface in
+  // invariant #1's own file: `countSolutions(p, limit: 1)` returned the
+  // integer 1, which is what any caller reads as "unique", while proving only
+  // "at least one solution exists". That call is now unrepresentable, so the
+  // tests that pinned its behaviour are gone rather than migrated.
+  //
+  // What replaces them is stronger, not weaker: short-circuiting used to be
+  // INFERRED from the returned integer, and is now MEASURED directly via
+  // SolutionCount.nodesVisited.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('short-circuits, and reports what it cost', () {
     KillerPuzzle emptySix() => KillerPuzzle(
           config: _six,
           cages: const [],
           board: Board.empty(_six),
         );
 
-    test('an empty grid has many solutions but stops at 2', () {
-      expect(_solver.countSolutions(emptySix()), 2,
+    test('an empty grid has many solutions but stops at the second', () {
+      expect(_solver.countSolutions(emptySix()), isA<MultipleSolutions>(),
           reason: 'must stop the instant a second solution is found');
     });
 
-    test('the default limit is 2', () {
-      expect(_solver.countSolutions(emptySix()),
-          _solver.countSolutions(emptySix(), limit: 2));
+    test('the stop is REAL, measured in nodes — not inferred from a limit',
+        () {
+      // The derivation, so the bound is not a magic number: a 6x6 grid
+      // (2x3 boxes) has 28,200,960 valid completions, and an exhaustive
+      // search visits at least one leaf per solution. Visiting fewer than
+      // 100,000 nodes is therefore direct proof the search stopped early —
+      // with ~280x of margin, so ordinary drift cannot make this flaky.
+      final r = _solver.countSolutions(emptySix());
+      expect(r, isA<MultipleSolutions>());
+      expect(r.nodesVisited, lessThan(100000),
+          reason: 'an exhaustive count would visit millions of leaves');
     });
 
-    test('limit 1 returns 1', () {
-      expect(_solver.countSolutions(emptySix(), limit: 1), 1);
-    });
-
-    test('limit 5 returns 5 — never more than asked', () {
-      expect(_solver.countSolutions(emptySix(), limit: 5), 5);
-    });
-
-    test('a limit above the true count returns the true count', () {
-      // The rectangle puzzle really does have exactly 2 completions, so a
-      // generous limit still reports 2 rather than running away.
+    test('a puzzle with exactly two completions reports MultipleSolutions',
+        () {
+      // The rectangle puzzle really does have exactly 2 completions. It is
+      // the case the old `limit: 50` test covered: the search does not run
+      // away looking for a third.
       final puzzle = KillerPuzzle(
         config: _six,
         cages: const [],
         board: _boardFrom(_six, _gridA6, blank: _swapped),
       );
-      expect(_solver.countSolutions(puzzle, limit: 50), 2);
+      expect(_solver.countSolutions(puzzle), isA<MultipleSolutions>());
     });
   });
 
@@ -400,16 +425,18 @@ void main() {
     // and cell selection scans in reading order. There is no seed to thread —
     // seeding belongs to the generator (step 7, invariant #6). What matters
     // here is that repeated runs agree.
-    test('repeated runs give identical counts', () {
+    test('repeated runs give identical verdicts', () {
       final puzzle = KillerPuzzle(
         config: _six,
         cages: [_separatingCage()],
         board: _boardFrom(_six, _gridA6, blank: _swapped),
       );
-      final counts = [
+      final runs = [
         for (int i = 0; i < 5; i++) _solver.countSolutions(puzzle)
       ];
-      expect(counts, everyElement(1));
+      expect(runs, everyElement(isA<UniqueSolution>()));
+      expect(runs.map((r) => r.nodesVisited).toSet().length, 1,
+          reason: 'deterministic down to the node, not just the verdict');
     });
 
     test('two identically built puzzles agree', () {
@@ -418,7 +445,21 @@ void main() {
             cages: [_separatingCage(), _nonSeparatingCage()],
             board: _boardFrom(_six, _gridA6, blank: _swapped),
           );
-      expect(_solver.countSolutions(build()), _solver.countSolutions(build()));
+      final a = _solver.countSolutions(build());
+      final b = _solver.countSolutions(build());
+
+      // ⚠️ `expect(a, b)` — which is what this test used to be — does NOT
+      // work here and must not be restored. SolutionCount is a sealed class
+      // with IDENTITY equality, so two distinct instances never compare
+      // equal, and a mechanical migration would leave an assertion failing
+      // for a reason that has nothing to do with the solver.
+      //
+      // The tempting fix is to give SolutionCount `==`/`hashCode`. Do not:
+      // see the warning on the sealed class itself. Compare what actually
+      // carries meaning instead — the variant AND the cost.
+      expect(a.runtimeType, b.runtimeType);
+      expect(a.nodesVisited, b.nodesVisited);
+      expect(a, isA<UniqueSolution>());
     });
 
     test('counting does not mutate the puzzle board', () {
@@ -442,9 +483,16 @@ void main() {
         cages: const [],
         board: Board.empty(_six),
       );
-      expect(_solver.countSolutions(puzzle, limit: 3), 3);
-      expect(_solver.countSolutions(puzzle, limit: 3), 3,
-          reason: 'solution counter must reset per call');
+      final first = _solver.countSolutions(puzzle);
+      final second = _solver.countSolutions(puzzle);
+
+      // Stronger than the `limit: 3` twice it replaced: an identical NODE
+      // COUNT is what proves the tally reset, since a leaked counter would
+      // change the cost even when the verdict happened to match.
+      expect(first, isA<MultipleSolutions>());
+      expect(second.runtimeType, first.runtimeType);
+      expect(second.nodesVisited, first.nodesVisited,
+          reason: 'the tally must reset per call');
     });
   });
 
@@ -481,7 +529,7 @@ void main() {
       // can lean on this checker.
       print('[perf] givens-free 9x9, find-2: ${watch.elapsedMilliseconds} ms');
 
-      expect(count, 2);
+      expect(count, isA<MultipleSolutions>());
       expect(watch.elapsed, lessThan(const Duration(seconds: 60)),
           reason: 'canary: find-2 on a givens-free 9x9 should not be slow');
     });
@@ -506,9 +554,262 @@ void main() {
       print('[perf] 9x9 exhaustive uniqueness proof: '
           '${watch.elapsedMilliseconds} ms');
 
-      expect(count, 1);
+      expect(count, isA<UniqueSolution>());
       expect(watch.elapsed, lessThan(const Duration(seconds: 60)),
           reason: 'canary: exhaustive proof with cages should not be slow');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // THE VERDICT TYPE (Commit S-c1a) — assertion (a): SearchAbandoned is
+  // unmistakable for UniqueSolution AT THE TYPE LEVEL.
+  //
+  // Half of that property is compile-time and `package:test` structurally
+  // cannot assert it, so this group does not pretend to. What it does:
+  //   * pins that the four variants are mutually exclusive TYPES, so no
+  //     caller can read one as another;
+  //   * carries an EXHAUSTIVE switch with NO `default:` / `_` arm, which is
+  //     the compile-time force made visible — add a fifth variant and this
+  //     file stops compiling;
+  //   * pins the near-miss the type exists to prevent: one solution found
+  //     before the budget tripped is NOT uniqueness.
+  //
+  // The other half is a review grep, recorded in CLAUDE.md alongside the
+  // containment set:  grep -rn "default:" engine/lib   must stay comment-only.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('the verdict type is unmistakable', () {
+    // ⚠️ NO `default:` and no `_` arm, deliberately. This switch is
+    // exhaustive over a sealed hierarchy; that is what makes it a test.
+    String label(SolutionCount c) => switch (c) {
+          UniqueSolution() => 'UniqueSolution',
+          MultipleSolutions() => 'MultipleSolutions',
+          NoSolution() => 'NoSolution',
+          SearchAbandoned() => 'SearchAbandoned',
+        };
+
+    const samples = <String, SolutionCount>{
+      'UniqueSolution': UniqueSolution(7),
+      'MultipleSolutions': MultipleSolutions(7),
+      'NoSolution': NoSolution(7),
+      'SearchAbandoned': SearchAbandoned(7, 1),
+    };
+
+    test('every variant maps to itself and to nothing else', () {
+      samples.forEach((name, value) => expect(label(value), name));
+    });
+
+    test('the four variants are mutually exclusive types', () {
+      final matchers = <String, Matcher>{
+        'UniqueSolution': isA<UniqueSolution>(),
+        'MultipleSolutions': isA<MultipleSolutions>(),
+        'NoSolution': isA<NoSolution>(),
+        'SearchAbandoned': isA<SearchAbandoned>(),
+      };
+      samples.forEach((name, value) {
+        matchers.forEach((other, matcher) {
+          if (name == other) {
+            expect(value, matcher);
+          } else {
+            expect(value, isNot(matcher), reason: '$name must not be $other');
+          }
+        });
+      });
+    });
+
+    test('SearchAbandoned with ONE solution found is NOT a unique verdict',
+        () {
+      // The near-miss, stated as an assertion. An abandoned search that had
+      // already found one solution proves nothing: the second may sit in the
+      // subtree the budget stopped it from exploring. Under the old int API
+      // this case did not exist — the search simply ran on — and any future
+      // refactor that "helpfully" collapses it into UniqueSolution fails
+      // here.
+      const a = SearchAbandoned(10, 1);
+      expect(a, isNot(isA<UniqueSolution>()));
+      expect(a.solutionsFound, 1);
+    });
+
+    test('every verdict carries its cost', () {
+      samples.forEach((_, value) => expect(value.nodesVisited, 7));
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // THE NODE BUDGET (Commit S-c1a) — that it actually trips, that it is
+  // deterministic, and that a proven verdict beats it.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('the node budget', () {
+    // Four blank cells, one separating cage: unique, and the search needs at
+    // least four nodes to reach any leaf. That floor is what makes the tiny
+    // budgets below reliably trip rather than accidentally complete.
+    KillerPuzzle uniqueSix() => KillerPuzzle(
+          config: _six,
+          cages: [_separatingCage()],
+          board: _boardFrom(_six, _gridA6, blank: _swapped),
+        );
+
+    KillerPuzzle emptySix() => KillerPuzzle(
+          config: _six,
+          cages: const [],
+          board: Board.empty(_six),
+        );
+
+    test('a starved budget ABANDONS rather than answering', () {
+      const starved = KillerSolver(budget: SolverBudget(maxNodes: 3));
+      final r = starved.countSolutions(uniqueSix());
+      expect(r, isA<SearchAbandoned>());
+      expect(r.nodesVisited, 3,
+          reason: 'it tripped ON the budget, not on something else');
+      expect((r as SearchAbandoned).solutionsFound, lessThan(2),
+          reason: 'two would have short-circuited to MultipleSolutions');
+    });
+
+    test('CONTROL — the same fixture answers under an unlimited budget', () {
+      // Without this, the test above would pass just as well if the fixture
+      // were broken. It proves the BUDGET caused the abandonment.
+      const free = KillerSolver(budget: SolverBudget.unlimited);
+      expect(free.countSolutions(uniqueSix()), isA<UniqueSolution>());
+    });
+
+    test('an abandoned search NEVER reports Unique or None', () {
+      // THE SAFETY PROPERTY, and the reason this commit exists. Nothing is
+      // proven when the budget trips: a second solution may sit in the
+      // unexplored subtree, and so may a first.
+      for (final n in [1, 2, 3]) {
+        final r =
+            KillerSolver(budget: SolverBudget(maxNodes: n))
+                .countSolutions(uniqueSix());
+        expect(r, isA<SearchAbandoned>(), reason: 'maxNodes: $n');
+        expect(r, isNot(isA<UniqueSolution>()), reason: 'maxNodes: $n');
+        expect(r, isNot(isA<NoSolution>()), reason: 'maxNodes: $n');
+        expect(r.nodesVisited, n);
+      }
+    });
+
+    test('abandonment is REPRODUCIBLE — the whole argument for nodes', () {
+      // A WALL-CLOCK budget could not pass this test, and that is the point.
+      // The same call would abandon on a slow machine and complete on a fast
+      // one, which would make the GENERATOR machine-dependent: a partition
+      // abandoned here is accepted there, so a seeded request yields a
+      // different puzzle per machine (invariant #6) and grader_test.dart's
+      // seed-7 / 152-attempt ablation fixture is silently un-pinned.
+      const starved = KillerSolver(budget: SolverBudget(maxNodes: 3));
+      final runs = [
+        for (int i = 0; i < 5; i++) starved.countSolutions(uniqueSix())
+      ];
+      expect(runs, everyElement(isA<SearchAbandoned>()));
+      expect(runs.map((r) => r.nodesVisited).toSet(), {3});
+    });
+
+    test('two solutions found BEATS the budget — a proof survives it', () {
+      // Mirrors _count's ordering: `stop` (which includes "two found") is
+      // checked BEFORE `overBudget`, because a solution already found cannot
+      // be un-found by an unexplored subtree.
+      //
+      // Both budgets below are DERIVED from the fixture's own measured cost,
+      // not chosen: N is exactly what the unbounded search spent, so a budget
+      // of N completes and a budget of N-1 cannot.
+      const free = KillerSolver(budget: SolverBudget.unlimited);
+      final baseline = free.countSolutions(emptySix());
+      expect(baseline, isA<MultipleSolutions>());
+      final n = baseline.nodesVisited;
+
+      expect(
+          KillerSolver(budget: SolverBudget(maxNodes: n))
+              .countSolutions(emptySix()),
+          isA<MultipleSolutions>(),
+          reason: 'the second solution is found on the last permitted node');
+
+      final justShort = KillerSolver(budget: SolverBudget(maxNodes: n - 1))
+          .countSolutions(emptySix());
+      expect(justShort, isA<SearchAbandoned>(),
+          reason: 'one node fewer and nothing is proven');
+      expect(justShort.nodesVisited, n - 1);
+    });
+
+    test('unlimited is opt-in — the default carries the standard budget', () {
+      expect(const KillerSolver().budget, same(SolverBudget.standard));
+      expect(SolverBudget.standard.isUnlimited, isFalse,
+          reason: 'the default must be a real ceiling, not a no-op');
+      expect(SolverBudget.unlimited.isUnlimited, isTrue);
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // [discovery] BUDGET CALIBRATION (Commit S-c1a)
+  //
+  // The standard budget must be traceable to a MEASUREMENT, not a guess, and
+  // this is that measurement for the solver's own fixtures. The generator's
+  // in-loop tail — which is the distribution that actually matters — is
+  // measured in killer_generator_test.dart and grader_test.dart via
+  // GenerationStats.maxUniquenessNodes.
+  //
+  // These prints are deliberate output noise, same discipline as the perf
+  // smoke above. The chosen constant and its margin live in the S-c1a commit
+  // message.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('[discovery] budget calibration', () {
+    final fixtures = <String, KillerPuzzle>{
+      '6x6 empty (find-2)': KillerPuzzle(
+        config: _six,
+        cages: const [],
+        board: Board.empty(_six),
+      ),
+      '6x6 rectangle, separating cage (exhausts)': KillerPuzzle(
+        config: _six,
+        cages: [_separatingCage()],
+        board: _boardFrom(_six, _gridA6, blank: _swapped),
+      ),
+      '6x6 rectangle, no cages (exhausts, 2 solutions)': KillerPuzzle(
+        config: _six,
+        cages: const [],
+        board: _boardFrom(_six, _gridA6, blank: _swapped),
+      ),
+      '6x6 blanked row (exhausts)': KillerPuzzle(
+        config: _six,
+        cages: const [],
+        board: _boardFrom(_six, _gridA6,
+            blank: [for (int c = 0; c < 6; c++) (0, c)]),
+      ),
+      '9x9 blanked row (exhausts)': KillerPuzzle(
+        config: _nine,
+        cages: const [],
+        board: _boardFrom(_nine, _solved9,
+            blank: [for (int c = 0; c < 9; c++) (0, c)]),
+      ),
+      '9x9 givens-free, full partition (find-2)': KillerPuzzle(
+        config: _nine,
+        cages: _rowChunkCages(_nine, _solved9, 3),
+        board: Board.empty(_nine),
+      ),
+      '9x9 blanked row, full partition (exhausts)': KillerPuzzle(
+        config: _nine,
+        cages: _rowChunkCages(_nine, _solved9, 3),
+        board: _boardFrom(_nine, _solved9,
+            blank: [for (int c = 0; c < 9; c++) (0, c)]),
+      ),
+    };
+
+    test('node counts for every solver fixture', () {
+      const free = KillerSolver(budget: SolverBudget.unlimited);
+      for (final entry in fixtures.entries) {
+        final r = free.countSolutions(entry.value);
+        print('[discovery] ${entry.key}: ${r.nodesVisited} nodes '
+            '-> ${r.runtimeType}');
+      }
+    });
+
+    test('the standard budget never fired on any fixture', () {
+      // ⚠️ Run under the STANDARD budget, not unlimited. Without this,
+      // "the plumbing works" and "the budget stayed silent" are
+      // indistinguishable in the calibration run, and a bug that trips the
+      // budget spuriously would read as a clean measurement pass.
+      const standard = KillerSolver();
+      for (final entry in fixtures.entries) {
+        expect(standard.countSolutions(entry.value),
+            isNot(isA<SearchAbandoned>()),
+            reason: '${entry.key} tripped the standard budget');
+      }
     });
   });
 }

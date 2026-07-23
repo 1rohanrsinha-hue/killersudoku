@@ -2,6 +2,192 @@ import 'board.dart';
 import 'cage_sum_rule.dart';
 import 'killer_puzzle.dart';
 
+/// The standard per-call node ceiling. **MEASURED, not chosen** — Commit
+/// S-c1a landed it from the `[discovery] budget calibration` groups, which
+/// exist so this number is re-derivable rather than folded into a transcript.
+///
+/// ## Per-distribution maxima (the measurement)
+///
+/// ```
+/// standalone solver, 6x6:    41   (6x6 empty, find-2)
+/// standalone solver, 9x9:   165   (9x9 givens-free full partition, find-2)
+/// 6x6 IN-LOOP:             9042   (hard seed 7, 152 attempts)  <- the driver
+///
+/// 100000 = 9042 x 11.06, rounded up.
+/// ```
+///
+/// ## Why the 6x6 IN-LOOP distribution is the driver
+///
+/// Standalone fixtures are the WRONG distribution to calibrate a safety net
+/// against: the tail lives in the ~1000 in-loop calls a full generation
+/// budget makes, which is what [GenerationStats.maxUniquenessNodes] exposes
+/// (cumulative timings cannot tell a hundred fast calls from one catastrophic
+/// one).
+///
+/// The 9x9 standalone number is explicitly NOT the driver, and that INVERTS
+/// the concern raised when this was scoped: the worry was that a 9x9 fixture
+/// would dominate and force a constant far more generous than 6x6 needs. It
+/// is 55x SMALLER than the 6x6 in-loop tail (165 vs 9042), so neither
+/// standalone distribution comes near binding. Recorded because a derivation
+/// nobody can audit is a guess with better handwriting.
+///
+/// ## The margin
+///
+/// 11x, not 5x: 9042 is ONE seed at ONE tier, and a net that fires on
+/// legitimate work turns a correct puzzle into a rejected partition. 11x, not
+/// 100x: a constant that never trips is a no-op with a doc comment.
+///
+/// ⚠️ **The wall-clock reading of this number is an ESTIMATE, not a
+/// measurement.** From the `9x9 givens-free find-2` fixture (165 nodes in
+/// 10 ms) a node costs ~60 us at 9x9, which puts 100000 nodes near 6 s. That
+/// is a single-point extrapolation from the very fixture that is structurally
+/// uncharacterized against Commit S-b's 4–22 s calls (see the perf note in
+/// CLAUDE.md, owed to Commit S-c2's kickoff). Do not cite ~6 s as measured.
+///
+/// ## ⚠️ PROVISIONAL IN BOTH DIRECTIONS
+///
+/// Commit S-c2 adds propagation, whose purpose is to narrow the branching
+/// factor and therefore visit FEWER nodes per call. If the in-loop tail drops
+/// from 9042 to a few hundred, this becomes a ~200x margin — far looser than
+/// what was chosen — and must be retuned **DOWN**, not left alone because the
+/// suite is still green. Retuning after S-c2 is the second half of choosing
+/// this number, not optional cleanup.
+const int _standardMaxNodes = 100000;
+
+/// A per-call ceiling on the uniqueness search, measured in SEARCH NODES.
+///
+/// ## NODES, not wall clock — and that is invariant #6, not a preference
+///
+/// The search is already deterministic: no randomness anywhere, digits iterate
+/// in `config.digits` order and cells scan in reading order. A node count is
+/// therefore a pure function of the input, so the same puzzle yields the same
+/// verdict on every machine and every run.
+///
+/// A wall-clock bound would make [SearchAbandoned] machine-dependent, which
+/// makes the GENERATOR machine-dependent: a partition abandoned on a slow box
+/// is accepted on a fast one, so a seeded request would produce a different
+/// puzzle per machine (invariant #6), and `grader_test.dart`'s seed-7 /
+/// 152-attempt ablation fixture would be silently un-pinned — it would still
+/// pass, while grading a puzzle nobody chose. That is exactly the failure mode
+/// that file's "why BOTH the seed AND the attempt count are pinned" note
+/// describes, arriving through a different door.
+///
+/// ## What this does and does not promise
+///
+/// ⚠️ A node costs roughly O(size^2 x digits) legality checks, because
+/// [KillerSolver._mostConstrained] trial-places every digit in every empty
+/// cell. So the node-to-wall-clock ratio differs by roughly 4x between 6x6 and
+/// 9x9. This is a SAFETY NET — "nothing runs longer than this, EVER" — not a
+/// latency guarantee and not a responsiveness fix. Commit S-c2 measures real
+/// per-call cost and retunes it.
+///
+/// The budget is consulted once per search node, not inside
+/// [KillerSolver._mostConstrained], so overshoot past the ceiling is at most
+/// one most-constrained sweep. Checking inside that loop would add a branch to
+/// the hottest loop in the engine — the one S-c2 is about to optimise.
+final class SolverBudget {
+  const SolverBudget({required this.maxNodes});
+
+  /// The provisional ceiling every [KillerSolver] uses unless told otherwise.
+  static const SolverBudget standard =
+      SolverBudget(maxNodes: _standardMaxNodes);
+
+  /// No ceiling at all. OPT-IN ONLY, and deliberately never a default: it
+  /// restores exactly the unbounded behaviour this type exists to bound. Used
+  /// by tests that must exhaust, and by the calibration measurement.
+  static const SolverBudget unlimited = SolverBudget(maxNodes: -1);
+
+  /// The ceiling in search nodes. Negative means unlimited.
+  final int maxNodes;
+
+  bool get isUnlimited => maxNodes < 0;
+
+  @override
+  String toString() =>
+      isUnlimited ? 'SolverBudget(unlimited)' : 'SolverBudget($maxNodes nodes)';
+}
+
+/// The verdict of a uniqueness check.
+///
+/// **SEALED so every caller is compiler-forced to handle [SearchAbandoned].**
+/// This replaced an `int` return deliberately: a caller writing `count != 1`
+/// mishandles an abandoned search, and this is CLAUDE.md invariant #1's own
+/// file, where a wrong result compiles cleanly and ships broken.
+///
+/// The `limit` parameter that used to shape the old integer answer is gone
+/// with it. It had exactly one production caller, always passing 2 — and it
+/// carried a live hazard: `countSolutions(p, limit: 1)` returned the integer
+/// `1`, which reads as "unique", while proving only "at least one exists".
+/// That is now unrepresentable.
+///
+/// ⚠️ **DO NOT ADD `==` / `hashCode` TO THIS HIERARCHY.** Equality here is
+/// IDENTITY on purpose. The next person to write `expect(a, b)` on two
+/// verdicts will find it fails and reach for value equality as the fix — but
+/// `UniqueSolution(5) == UniqueSolution(9)` would then have to either compare
+/// [nodesVisited] (making equality fail for two runs that agree on the verdict
+/// and disagree on cost, which is confusing) or ignore it (papering over a
+/// node-count divergence, which is a real determinism regression this type is
+/// meant to expose). Compare `runtimeType` and [nodesVisited] explicitly
+/// instead — see `killer_solver_test.dart`'s
+/// `two identically built puzzles agree`.
+sealed class SolutionCount {
+  const SolutionCount(this.nodesVisited);
+
+  /// Search nodes visited before the verdict was reached.
+  ///
+  /// Deterministic — see [SolverBudget]. Carried on EVERY verdict, not just
+  /// [SearchAbandoned], because it is the unit Commit S-c2's speedup is
+  /// measured in and the direct evidence that the search short-circuits.
+  final int nodesVisited;
+}
+
+/// Exactly one solution, search EXHAUSTED. The only servable verdict.
+final class UniqueSolution extends SolutionCount {
+  const UniqueSolution(super.nodesVisited);
+
+  @override
+  String toString() => 'UniqueSolution($nodesVisited nodes)';
+}
+
+/// Two solutions found — proven NOT unique.
+///
+/// Sound even when the budget later trips: a solution already found cannot be
+/// un-found by an unexplored subtree. This is why [KillerSolver] checks
+/// "two found" BEFORE it checks the budget.
+final class MultipleSolutions extends SolutionCount {
+  const MultipleSolutions(super.nodesVisited);
+
+  @override
+  String toString() => 'MultipleSolutions($nodesVisited nodes)';
+}
+
+/// No solution exists, search EXHAUSTED.
+final class NoSolution extends SolutionCount {
+  const NoSolution(super.nodesVisited);
+
+  @override
+  String toString() => 'NoSolution($nodesVisited nodes)';
+}
+
+/// The budget ran out. **NOTHING IS PROVEN.**
+///
+/// Not unique — a second solution may sit in the unexplored subtree. Not
+/// unsolvable — a first one may sit there too. Any caller treating this as an
+/// answer is precisely the bug the sealed type prevents.
+final class SearchAbandoned extends SolutionCount {
+  const SearchAbandoned(super.nodesVisited, this.solutionsFound);
+
+  /// DIAGNOSTIC ONLY — 0 or 1 by construction, since finding a second
+  /// solution short-circuits to [MultipleSolutions] before the budget is ever
+  /// consulted. Deliberately NOT a count anyone can compare to 1: one
+  /// solution found before abandonment is not uniqueness.
+  final int solutionsFound;
+
+  @override
+  String toString() =>
+      'SearchAbandoned($nodesVisited nodes, $solutionsFound found)';
+}
+
 /// Branch-and-count uniqueness checking for Killer Sudoku.
 ///
 /// **This is the file CLAUDE.md invariant #1 is about.** The generator serves
@@ -17,46 +203,68 @@ import 'killer_puzzle.dart';
 /// * **sums** via [CageSumRule] — exact at cage completion, sound interval
 ///   pruning before it.
 ///
-/// See [_isLegalPlacement], which is the only legality gate in this file.
+/// See [_isLegalPlacement], which is the only legality gate in this file and
+/// which Commit S-c1a did not touch.
 ///
 /// The search skeleton (branch on the most-constrained cell, recurse, count,
-/// short-circuit at a limit) is copy-adapted from Splendid's classic solver;
-/// the propagation inside it is entirely replaced. It mutates one board in
-/// place and undoes on backtrack rather than copying per node.
+/// short-circuit) is copy-adapted from Splendid's classic solver; the
+/// propagation inside it is entirely replaced. It mutates one board in place
+/// and undoes on backtrack rather than copying per node.
 ///
 /// There is no randomness: digits iterate in `config.digits` order and cells
-/// are scanned in reading order, so the result is deterministic without a
-/// seed. Seeding belongs to the generator (step 7, invariant #6).
+/// are scanned in reading order, so the result — including whether the
+/// [budget] trips — is deterministic without a seed. Seeding belongs to the
+/// generator (step 7, invariant #6).
 class KillerSolver {
-  const KillerSolver();
+  const KillerSolver({this.budget = SolverBudget.standard});
+
+  /// The per-call ceiling. A CONSTRUCTOR field rather than a per-call
+  /// parameter on purpose: [KillerPuzzle]-level callers should not each carry
+  /// a budget knob, and a starved solver is then a one-line injection into
+  /// `KillerGenerator(solver: ...)` for the tests that prove an abandoned
+  /// search is never accepted.
+  final SolverBudget budget;
 
   static const CageSumRule _sumRule = CageSumRule();
 
-  /// Counts the solutions of [puzzle], stopping the instant [limit] is
-  /// reached.
+  /// Counts the solutions of [puzzle] and returns the uniqueness verdict,
+  /// stopping the instant a second solution is found or [budget] runs out.
   ///
-  /// With the default `limit: 2` the result is the uniqueness verdict:
-  /// 0 = unsolvable, 1 = unique, 2 = more than one (search abandoned early —
-  /// the true total is not computed and is not needed).
+  /// * [UniqueSolution] — exactly one, search exhausted. The only servable
+  ///   verdict.
+  /// * [MultipleSolutions] — two found; the search stopped there and the true
+  ///   total is neither computed nor needed.
+  /// * [NoSolution] — none, search exhausted.
+  /// * [SearchAbandoned] — the budget tripped. **Nothing is proven.**
   ///
   /// Does not mutate [puzzle] or its board: the search runs on a copy.
-  int countSolutions(KillerPuzzle puzzle, {int limit = 2}) {
-    if (limit <= 0) return 0;
-
+  SolutionCount countSolutions(KillerPuzzle puzzle) {
     // Work on a copy — the caller's board is never touched.
     final board = puzzle.board.copy();
 
-    if (!_isLegalState(puzzle, board)) return 0;
+    if (!_isLegalState(puzzle, board)) return const NoSolution(0);
 
-    final tally = _Tally(limit);
+    final tally = _Tally(budget);
     _count(puzzle, board, tally);
-    return tally.found;
+    return tally.verdict();
   }
 
   /// The recursive search: pick the most constrained empty cell, try each
   /// digit, recurse, undo.
   void _count(KillerPuzzle puzzle, Board board, _Tally tally) {
-    if (tally.isFull) return;
+    // ⚠️ ORDER IS LOAD-BEARING, and it is the whole point of Commit S-c1a.
+    // The stop check (which includes "two solutions already found") runs
+    // BEFORE the budget check: two solutions is a proof of non-uniqueness
+    // that no unexplored subtree can overturn, so MultipleSolutions must win
+    // over an abandonment. Reversed, a cheaply-proven-ambiguous puzzle would
+    // report SearchAbandoned and the generator would discard a correct
+    // verdict as unproven.
+    if (tally.stop) return;
+    if (tally.overBudget) {
+      tally.abandoned = true;
+      return;
+    }
+    tally.nodes++;
 
     final cell = _mostConstrained(puzzle, board);
     if (cell == null) {
@@ -71,7 +279,9 @@ class KillerSolver {
 
     final (row, col) = cell;
     for (final v in puzzle.config.digits) {
-      if (tally.isFull) return;
+      // stop, not isFull: an abandonment must unwind immediately too, rather
+      // than re-descending into every remaining sibling for a cheap return.
+      if (tally.stop) return;
 
       board.setValue(row, col, v);
       if (_isLegalPlacement(puzzle, board, row, col)) {
@@ -137,6 +347,11 @@ class KillerSolver {
   /// and 0 is a dead end the caller's digit loop will discover immediately.
   ///
   /// Leaves the board exactly as it found it — every trial write is undone.
+  ///
+  /// ⚠️ This sweep is what makes a node expensive — O(size^2 x digits)
+  /// legality checks — and it is where Commit S-b's 4–22 s givens-free 9x9
+  /// cost lives. Commit S-c2 is about this method; S-c1a deliberately does not
+  /// touch it.
   (int, int)? _mostConstrained(KillerPuzzle puzzle, Board board) {
     final size = puzzle.config.size;
     (int, int)? best;
@@ -165,19 +380,35 @@ class KillerSolver {
   }
 }
 
-/// Solution counter with a hard ceiling.
+/// Solution counter with a hard ceiling on solutions AND on search nodes.
 ///
 /// [KillerSolver] is const and holds no mutable state, so the running count
 /// travels with the recursion instead of living on the solver. That also means
 /// concurrent calls cannot interfere with each other.
 class _Tally {
-  _Tally(this.limit);
+  _Tally(this.budget);
 
-  final int limit;
+  final SolverBudget budget;
   int found = 0;
+  int nodes = 0;
+  bool abandoned = false;
 
-  /// True once [limit] solutions have been found. Checked at every recursive
-  /// entry and before every recursive descent, so the search unwinds
-  /// immediately and [found] can never exceed [limit].
-  bool get isFull => found >= limit;
+  /// True once two solutions have been found. Two is the uniqueness question's
+  /// whole answer: the true total is never needed.
+  bool get isFull => found >= 2;
+
+  /// Either reason to unwind. Checked at every recursive entry and before
+  /// every recursive descent, so [found] can never exceed 2 and an
+  /// abandonment propagates straight to the top.
+  bool get stop => isFull || abandoned;
+
+  bool get overBudget => !budget.isUnlimited && nodes >= budget.maxNodes;
+
+  /// The verdict, in the same precedence order [KillerSolver._count] uses:
+  /// proven non-uniqueness first, then abandonment, then the exhausted answer.
+  SolutionCount verdict() {
+    if (isFull) return MultipleSolutions(nodes);
+    if (abandoned) return SearchAbandoned(nodes, found);
+    return found == 1 ? UniqueSolution(nodes) : NoSolution(nodes);
+  }
 }

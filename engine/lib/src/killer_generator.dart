@@ -14,13 +14,20 @@ import 'tier_table.dart';
 ///
 /// Rides in [GenerationFailure] so a failed request says WHICH knob to turn:
 /// a run drowning in `wrongTier` is a cage-size-profile problem, one drowning
-/// in `notUnique` is a partitioning problem, and one drowning in `stalled` is
-/// a puzzle-too-hard-for-the-ladder problem.
+/// in `notUnique` is a partitioning problem, one drowning in `stalled` is a
+/// puzzle-too-hard-for-the-ladder problem, and one drowning in `abandoned` is
+/// a per-call solver-cost problem (Commit S-c2).
 class GenerationStats {
   int attempts = 0;
   int solvedGridsUsed = 0;
   int partitionRejected = 0;
   int notUnique = 0;
+
+  /// The uniqueness search ran out of its node budget, so NOTHING was proven
+  /// about the partition and it was rejected. Distinct from [notUnique],
+  /// which is a decided verdict: this one is an undecided one.
+  int abandoned = 0;
+
   int stalled = 0;
   int contradiction = 0;
 
@@ -30,18 +37,30 @@ class GenerationStats {
 
   /// Passive diagnostics: where the wall-clock went. Recorded so a failure
   /// can say "29 of 30 seconds were inside countSolutions". These are
-  /// DIAGNOSTIC FIELDS, not a benchmark — no test asserts on them, and the
-  /// actual perf measurement is Commit S.
+  /// DIAGNOSTIC FIELDS, not a benchmark — Commit S-b did the measuring and
+  /// Commit S-c2 does the fixing.
   Duration uniquenessTime = Duration.zero;
   Duration gradingTime = Duration.zero;
+
+  /// ⚠️ A MAX, not a cumulative — deliberately kept apart from
+  /// [uniquenessTime] in [toString] so neither is ever read as a proxy for
+  /// the other. [uniquenessTime] cannot distinguish a hundred fast
+  /// `countSolutions` calls from one catastrophic one; this can, and the
+  /// catastrophic one is what justifies (and calibrates) the node budget.
+  ///
+  /// Added in Commit S-c1a, discharging the field
+  /// `killer_generator_test.dart`'s S-b perf-smoke header names as owed to a
+  /// lib commit.
+  int maxUniquenessNodes = 0;
 
   @override
   String toString() => 'GenerationStats(attempts: $attempts, '
       'solvedGrids: $solvedGridsUsed, partitionRejected: $partitionRejected, '
-      'notUnique: $notUnique, stalled: $stalled, '
+      'notUnique: $notUnique, abandoned: $abandoned, stalled: $stalled, '
       'contradiction: $contradiction, wrongTier: $wrongTier, '
       'uniqueness: ${uniquenessTime.inMilliseconds}ms, '
-      'grading: ${gradingTime.inMilliseconds}ms)';
+      'grading: ${gradingTime.inMilliseconds}ms, '
+      'maxUniquenessNodes: $maxUniquenessNodes)';
 }
 
 /// Bounds on a single [KillerGenerator.generate] request.
@@ -181,7 +200,7 @@ class GenerationFailure implements Exception {
 ///
 /// Every generated puzzle has an EMPTY board — Killer has no givens. A
 /// classic counter handed a givens-free grid finds a second solution almost
-/// immediately, so `countSolutions != 1` would hold on EVERY attempt, every
+/// immediately, so every attempt would come back [MultipleSolutions], every
 /// attempt would be rejected, and this method would throw
 /// [GenerationFailure] for every seed and every tier. A classic gate here
 /// does not produce subtly wrong puzzles — it produces NO puzzles. The trap
@@ -219,12 +238,22 @@ class GenerationFailure implements Exception {
 ///
 /// [GenerationLimits.maxDuration] bounds the LOOP: it guarantees the
 /// generator cannot spin unboundedly. It does **NOT** guarantee that
-/// [generate] returns within that duration. [KillerSolver] has no internal
-/// deadline, so the worst-case overshoot is one `countSolutions` call —
-/// negligible on 6x6, and genuinely unknown on a givens-free 9x9 until
-/// Commit S measures it. Do not read `maxDuration: 30s` as a wall-clock
-/// ceiling it is not. If S shows a single call can run for minutes, the fix
-/// is a node budget inside [KillerSolver], not a change here.
+/// [generate] returns within that duration, and it is not a wall-clock
+/// ceiling.
+///
+/// **This note used to say the per-call bound was unknown, and that the fix
+/// would be a node budget inside [KillerSolver]. Commit S-b measured it —
+/// 4–22 s for a single givens-free 9x9 call — and Commit S-c1a built that
+/// budget.** [SolverBudget] is now the per-call bound, so the worst-case
+/// overshoot past `maxDuration` is one BUDGETED `countSolutions` call rather
+/// than one unbounded one. The two bounds remain deliberately separate and
+/// answer different questions: `maxDuration` bounds how long the LOOP may
+/// spin, [SolverBudget] bounds how long ONE search may run. Neither
+/// substitutes for the other, and `maxDuration` was not touched by S-c1a.
+///
+/// The budget is a SAFETY NET, not a speed fix: it converts an unbounded
+/// call into a bounded rejection, which is why [GenerationStats.abandoned]
+/// exists. Making 9x9 generation actually affordable is Commit S-c2.
 ///
 /// ## Deliberate limitation: accept-wrong-tier waste
 ///
@@ -329,11 +358,44 @@ class KillerGenerator {
         // ── GATE 1: UNIQUENESS. Killer-aware, and FIRST — see the
         //    correctness ordering above.
         final beforeUnique = watch.elapsed;
-        final count = solver.countSolutions(puzzle, limit: 2);
+        final verdict = solver.countSolutions(puzzle);
         stats.uniquenessTime += watch.elapsed - beforeUnique;
-        if (count != 1) {
-          stats.notUnique++;
-          continue;
+        if (verdict.nodesVisited > stats.maxUniquenessNodes) {
+          stats.maxUniquenessNodes = verdict.nodesVisited;
+        }
+
+        // EXHAUSTIVE — and note the absence of a `default:` / `_` arm. That
+        // absence is the point: [SolutionCount] is sealed, so the compiler
+        // FORCES the SearchAbandoned case to be handled here. The integer
+        // this replaced could not do that, and `count != 1` would have
+        // silently swept an undecided search in with the decided ones.
+        //
+        // ⚠️ There is NO path from any arm but UniqueSolution to the
+        // GeneratedPuzzle construction below — it is the single construction
+        // site in this library, and it sits inside `case Solved(...)` inside
+        // this `case UniqueSolution()`. An unproven puzzle cannot reach a
+        // caller as unique.
+        switch (verdict) {
+          case SearchAbandoned():
+            // The budget ran out, so NOTHING was proven about this partition
+            // — not that it is unique, not that it is not. Rejected, exactly
+            // like any other unusable attempt, and counted in its own bucket
+            // so a failure says the per-call cost is the knob.
+            stats.abandoned++;
+            continue;
+          case MultipleSolutions() || NoSolution():
+            // Both are decided verdicts that disqualify the partition. They
+            // share a bucket deliberately: splitting them would change the
+            // histogram semantics Commit S-b's finding is written against.
+            // (NoSolution is in fact impossible here — the solved grid the
+            // cage sums came from IS a solution — which makes it an engine
+            // bug of the same class as the cross-solver disagreement below.
+            // Discharging that is a later commit's job, tracked in
+            // CLAUDE.md; folding it in here changes no behaviour.)
+            stats.notUnique++;
+            continue;
+          case UniqueSolution():
+            break; // the only verdict that reaches GATE 2
         }
 
         // ── GATE 2: GRADING. Only reached for a puzzle with exactly one

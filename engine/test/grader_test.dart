@@ -104,12 +104,13 @@ void main() {
     }
 
     test('the fixture is unique (machine-verified on the graded puzzle)', () {
-      expect(_solver.countSolutions(easy()), 1);
+      expect(_solver.countSolutions(easy()), isA<UniqueSolution>());
     });
 
     test('the full ladder solves it, and the solution is correct', () {
       final puzzle = easy();
-      expect(_solver.countSolutions(puzzle), 1, reason: 'gate before grading');
+      expect(_solver.countSolutions(puzzle), isA<UniqueSolution>(),
+          reason: 'gate before grading');
 
       final result = Grader().grade(puzzle);
       expect(result, isA<Solved>());
@@ -321,7 +322,12 @@ void main() {
           'attempts=${fixture.stats.attempts} '
           'cages=${fixture.puzzle.cages.length} '
           'hardestRung=${fixture.hardestRung} '
-          'solvedGrids=${fixture.stats.solvedGridsUsed}');
+          'solvedGrids=${fixture.stats.solvedGridsUsed} '
+          // Commit S-c1a budget calibration: 152 accepted attempts means ~152
+          // in-loop uniqueness calls, so this is a real tail sample and not a
+          // single hand-built fixture.
+          'maxUniquenessNodes=${fixture.stats.maxUniquenessNodes} '
+          'abandoned=${fixture.stats.abandoned}');
 
       hardRung = hardRungs.single;
     });
@@ -337,7 +343,7 @@ void main() {
       // Fixture discipline (see this file's header): the puzzle that gets
       // graded is the puzzle that gets uniqueness-checked, never a same-shape
       // copy. This is what a hand-authored hard fixture could not satisfy.
-      expect(_solver.countSolutions(fixture.puzzle), 1);
+      expect(_solver.countSolutions(fixture.puzzle), isA<UniqueSolution>());
     });
 
     test('the FULL ladder solves it, at the hard rung as the running max', () {
