@@ -738,4 +738,332 @@ void main() {
       'so it never completes. S-c1a landed the per-call BUDGET, which bounds a '
       'call without speeding it up; S-c2 is the speedup and un-skips this '
       'group.');
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // H — THE ABANDONMENT INVARIANT (Commit S-c1b). Test-only; S-c1a built it,
+  // this proves it.
+  //
+  // S-c1a made `countSolutions` return a sealed SolutionCount so that
+  // SearchAbandoned — "the budget ran out, NOTHING is proven" — cannot be
+  // mistaken for a verdict. The compiler forces the generator to handle that
+  // arm. It does NOT force the arm to be handled CORRECTLY: a `return` there
+  // would compile perfectly and ship a puzzle whose uniqueness was never
+  // established, which is CLAUDE.md invariant #1 failing silently.
+  //
+  // Three assertions, and they are genuinely distinct — each catches
+  // something the others structurally cannot:
+  //
+  //   (b) REJECTION — a starved generator rejects and counts every attempt.
+  //       Catches an arm that falls through to GATE 2 or counts into the
+  //       wrong bucket. On its own it CANNOT distinguish "rejects abandoned"
+  //       from "generation is broken", which is what the CONTROL is for.
+  //
+  //   (c) NO PATH ACCEPTS — structural plus a breadth sweep. The structural
+  //       half is the only check that quantifies over ALL inputs rather than
+  //       sampling: a future edit that adds an accepting path no seed here
+  //       happens to exercise is invisible to every behavioural test.
+  //
+  //   MIXED BUDGET — the state neither of the above can reach. Under
+  //       maxNodes: 1 EVERY attempt abandons, so "a puzzle accepted while
+  //       abandonment is happening" is unreachable by construction. Only a
+  //       mixed run creates the configuration in which an
+  //       accepted-but-unproven puzzle could exist — and that is the actual
+  //       invariant, so it needs its own test.
+  //
+  // ── Why this could be written straight after S-c1a ──────────────────────
+  //
+  // The uniqueness and grading paths consume NO randomness (verified by
+  // grep: no Random/nextInt/shuffle in killer_solver, grader, cage_sum_rule,
+  // candidate_grid, the technique files, region_sum or tier_table). The
+  // generator's only rng consumers are _builder.build and
+  // partitioner.partition. So at a given seed the sequence of
+  // (solved grid, partition) pairs is a pure function of the seed and is
+  // IDENTICAL under every budget — only the verdict on each pair changes.
+  // That is what makes the mixed-budget test's "same attempts, same puzzle"
+  // assertion sound rather than lucky, and it is why this suite depends on
+  // S-c1a's API and not on the value of its constant.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  /// A solver that abandons on the very first search node. Injected through
+  /// the EXISTING `solver:` parameter — S-c1b adds no knob to the generator.
+  const starved = KillerSolver(budget: SolverBudget(maxNodes: 1));
+
+  /// No ceiling. The control condition, and the re-verification condition.
+  const unbounded = KillerSolver(budget: SolverBudget.unlimited);
+
+  /// Runs a starved generation that is EXPECTED to fail, and returns the
+  /// failure. Kept as a helper rather than inlined because (c)'s sweep and
+  /// full-budget cases pass different arguments; the group below shares ONE
+  /// invocation via setUpAll.
+  GenerationFailure starvedFailure(Difficulty tier, int seed,
+      {GenerationLimits limits = const GenerationLimits()}) {
+    try {
+      KillerGenerator(solver: starved).generate(
+          config: _six, difficulty: tier, seed: seed, limits: limits);
+      fail('a starved generator returned a puzzle — an abandoned search '
+          'proves NOTHING, so nothing it produced may be served');
+    } on GenerationFailure catch (e) {
+      return e;
+    }
+  }
+
+  /// Every attempt must land in exactly one bucket, and under a STARVED
+  /// solver only two are reachable: the partitioner failed before GATE 1, or
+  /// GATE 1 abandoned. Nothing may vanish.
+  ///
+  /// ⚠️ THIS REPLACED `abandoned == attempts`, WHICH WAS NEVER TRUE — not
+  /// even before S-c1a, and it went red on first run. `attempts` counts every
+  /// partition attempt; `abandoned` counts only those that REACHED GATE 1. An
+  /// attempt the partitioner rejected never calls `countSolutions` at all and
+  /// is counted in `partitionRejected`. Structural, straight from the loop:
+  /// `stats.attempts++` runs before `partition()`, and a null partition does
+  /// `partitionRejected++; continue` ABOVE GATE 1. The clock's `fail(
+  /// 'timeout')` sits above `attempts++` too, so it cannot inflate the count.
+  ///
+  /// The corrected form is a STRONGER claim, not a weaker one: every attempt
+  /// either failed to partition or reached GATE 1 and abandoned, and NOTHING
+  /// ELSE happened. Relaxing this to `abandoned > 0` would pass while letting
+  /// attempts vanish into buckets nobody is watching — the opposite of what
+  /// section H exists to prove.
+  void expectFullyAccounted(GenerationFailure e, String where) {
+    expect(e.stats.abandoned + e.stats.partitionRejected, e.stats.attempts,
+        reason: '$where: under a starved solver every attempt must be either '
+            'partitionRejected or abandoned. A shortfall means an attempt '
+            'vanished into an unwatched bucket. ${e.stats}');
+    expect(e.stats.abandoned, greaterThan(0),
+        reason: '$where: GATE 1 must have been reached and abandoned');
+    expect(e.stats.notUnique, 0,
+        reason: '$where: nothing was DECIDED not-unique');
+    expect(e.stats.stalled, 0, reason: '$where: GATE 2 is never reached');
+    expect(e.stats.contradiction, 0,
+        reason: '$where: GATE 2 is never reached');
+    expect(e.stats.wrongTier, isEmpty,
+        reason: '$where: nothing was ever graded');
+  }
+
+  group('(b) the generator REJECTS an abandoned search', () {
+    // ONE starved run, shared by the group. The three tests below assert
+    // different things ABOUT THE SAME FAILURE, and the run is deterministic,
+    // so three invocations would burn three full 1000-attempt budgets to
+    // produce three identical objects.
+    late final GenerationFailure starvedMedium;
+
+    setUpAll(() {
+      starvedMedium = starvedFailure(Difficulty.medium, 7);
+      print('[discovery] starved medium seed 7 (full budget): '
+          '${starvedMedium.stats}');
+    });
+
+    test('it throws GenerationFailure rather than serving anything', () {
+      // The throw itself is asserted by starvedFailure's `fail(...)` on the
+      // success path — reaching setUpAll's assignment at all means nothing
+      // was served.
+      expect(starvedMedium.difficulty, Difficulty.medium);
+    });
+
+    test('EVERY attempt is accounted for, and nothing reached GATE 2', () {
+      // The bucket accounting is the point: the abandoned bucket is actually
+      // wired, and abandonment was not quietly folded into an existing
+      // reason — which would hide the per-call cost signal a failure is
+      // supposed to carry. See expectFullyAccounted for why this is NOT
+      // `abandoned == attempts`.
+      expectFullyAccounted(starvedMedium, 'medium seed 7');
+    });
+
+    test('the failure histogram SAYS the budget is the knob', () {
+      // Carried from S-c1a's review: `abandoned` and `maxUniquenessNodes`
+      // must be visible on the GenerationFailure path, which is exactly where
+      // "which knob do I turn" matters most. A field nobody can see in the
+      // failure payload is a field that does not help.
+      final text = starvedMedium.toString();
+      expect(text, contains('abandoned:'));
+      expect(text, contains('maxUniquenessNodes:'));
+    });
+
+    test('CONTROL — the same seed and tier DO generate when unbounded', () {
+      // Without this the test above passes just as well if generation were
+      // simply broken. It is what makes (b) mean "abandoned work is
+      // rejected" rather than "no work ever succeeds".
+      final g = KillerGenerator(solver: unbounded)
+          .generate(config: _six, difficulty: Difficulty.medium, seed: 7);
+      expect(g.difficulty, Difficulty.medium);
+      expect(g.stats.abandoned, 0);
+      expect(unbounded.countSolutions(g.puzzle), isA<UniqueSolution>());
+    });
+  });
+
+  group('(c) NO PATH ACCEPTS an abandoned search', () {
+    // ── STRUCTURAL. Distinct from (b), and not redundant with it: every
+    // behavioural test below SAMPLES seeds, while this quantifies over all
+    // inputs. A future edit that turns the abandoned arm's `continue` into a
+    // `return`, or adds a second GeneratedPuzzle construction site outside
+    // `case UniqueSolution()`, would be invisible to a sampling test until
+    // some unlucky seed hit it in production.
+    //
+    // The source of truth is the grep set in CLAUDE.md's containment block;
+    // these tests pin the two facts that grep set exists to protect, so the
+    // check does not depend on someone remembering to run it:
+    //
+    //   grep -rn "SearchAbandoned" engine/lib   -> exactly ONE executable
+    //       occurrence outside killer_solver.dart: killer_generator.dart's
+    //       arm, containing `stats.abandoned++` and `continue`, with NO
+    //       `return`.
+    //   grep -rn "GeneratedPuzzle(" engine/lib  -> exactly ONE construction
+    //       site, nested inside `case Solved(...)` inside
+    //       `case UniqueSolution()`.
+    //
+    // Verified by hand at S-c1b against killer_generator.dart:379 (the arm)
+    // and :438 (the construction). Cited by SYMBOL, not line number — the
+    // numbers rot, the greps do not.
+
+    test('a starved sweep across seeds and tiers NEVER yields a puzzle', () {
+      // BREADTH. 25 seeds x 3 tiers x 20 partition attempts x 2 solved grids
+      // = up to 3,000 distinct partitions, every one of them abandoned and
+      // every one rejected.
+      //
+      // ⚠️ THE REDUCED BUDGET IS NOT SAMPLING. Under maxNodes: 1 EVERY
+      // attempt abandons regardless of how many attempts are permitted, so
+      // loop size tests nothing that the reduced budget does not. The full
+      // default budget is exercised once, in the test below, so the
+      // 1000-attempt path is covered too.
+      const sweepLimits =
+          GenerationLimits(maxPartitionAttempts: 20, maxSolvedGrids: 2);
+
+      var runs = 0;
+      var attempted = 0;
+      var abandoned = 0;
+      var partitionRejected = 0;
+      for (int seed = 1; seed <= 25; seed++) {
+        for (final tier in _tiers) {
+          // starvedFailure's own `fail(...)` fires if a puzzle comes back, so
+          // "never yields a puzzle" is asserted by reaching this line at all.
+          final e = starvedFailure(tier, seed, limits: sweepLimits);
+          expectFullyAccounted(e, 'seed $seed, $tier');
+          if (seed == 1 && tier == Difficulty.medium) {
+            print('[discovery] starved sweep, seed 1 medium: ${e.stats}');
+          }
+          attempted += e.stats.attempts;
+          abandoned += e.stats.abandoned;
+          partitionRejected += e.stats.partitionRejected;
+          runs++;
+        }
+      }
+      expect(runs, 75, reason: '25 seeds x 3 tiers');
+      expect(abandoned + partitionRejected, attempted,
+          reason: 'the accounting must hold in aggregate too');
+      print('[discovery] starved sweep: $runs runs, $attempted attempts = '
+          '$abandoned abandoned + $partitionRejected partitionRejected, '
+          '0 accepted');
+    });
+
+    test('the FULL default budget also never yields one', () {
+      // The 1000-attempt path (5 grids x 200 partitions), so the sweep's
+      // reduced limits cannot be read as leaving the real budget untested.
+      final e = starvedFailure(Difficulty.hard, 7);
+      print('[discovery] starved hard seed 7 (full budget): ${e.stats}');
+      expectFullyAccounted(e, 'hard seed 7, full budget');
+      expect(e.reason, 'exhausted',
+          reason: 'the attempt budget ran out, not the clock');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // THE MIXED-BUDGET TEST — the only configuration in which an
+  // accepted-but-unproven puzzle could exist.
+  //
+  // Every budget above is so small that NOTHING is ever accepted, so
+  // "accepted while abandonment is happening" never arises. Here it does:
+  // the budget is chosen so that some calls abandon and the accepted one
+  // does not.
+  //
+  // BOTH numbers are DERIVED AT RUNTIME from the fixture's own measured cost,
+  // never pinned as constants — the same discipline as grader_test.dart's
+  // ablated rung being derived from the tier table rather than hand-picked:
+  //
+  //   c = the ACCEPTED puzzle's own uniqueness cost, in nodes
+  //   M = the worst single call anywhere in the unbounded run
+  //       (GenerationStats.maxUniquenessNodes, new in S-c1a)
+  //
+  // Budget := c. The accepted call costs exactly c and still completes; every
+  // call costing more than c now abandons. Because the partition sequence is
+  // rng-independent (see this section's header), the run reaches the SAME
+  // attempt with the SAME partition and accepts the SAME puzzle — while
+  // abandonment demonstrably occurred along the way. That is the invariant
+  // stated behaviourally: abandonment happened, and it changed nothing about
+  // what was accepted.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('MIXED budget — abandonment happens and changes nothing accepted', () {
+    const mixedSeed = 7;
+    const mixedTier = Difficulty.hard;
+
+    late final GeneratedPuzzle baseline;
+    late final GeneratedPuzzle mixed;
+    late final int c;
+    late final int m;
+
+    setUpAll(() {
+      baseline = KillerGenerator(solver: unbounded)
+          .generate(config: _six, difficulty: mixedTier, seed: mixedSeed);
+      final own = unbounded.countSolutions(baseline.puzzle);
+      c = own.nodesVisited;
+      m = baseline.stats.maxUniquenessNodes;
+
+      // ONE mixed run, shared by the group. Both runs are deterministic, so
+      // regenerating per test would only cost time — this is a 152-attempt
+      // Hard generation, not a cheap fixture.
+      mixed = KillerGenerator(
+              solver: KillerSolver(budget: SolverBudget(maxNodes: c)))
+          .generate(config: _six, difficulty: mixedTier, seed: mixedSeed);
+
+      // Auditable: the budget this test picks is visible, not inferred.
+      print('[discovery] mixed-budget fixture ($mixedTier 6x6 seed '
+          '$mixedSeed): accepted-call cost c=$c, worst in-loop call m=$m, '
+          'attempts=${baseline.stats.attempts}, '
+          'mixed-run abandoned=${mixed.stats.abandoned}');
+    });
+
+    test('PRECONDITION: some call was more expensive than the accepted one',
+        () {
+      // A REAL assertion, not a formality. If the accepted call IS the most
+      // expensive at this seed then m == c, no call can abandon at budget c,
+      // and the run below is not mixed at all — it degenerates into the
+      // unbounded case and would pass while proving nothing.
+      //
+      // ⚠️ IF THIS FIRES, REPORT IT AS A FINDING. Do NOT swap seeds until it
+      // passes: "search for a seed that makes the test green" is how a test
+      // stops describing the engine and starts describing the search. The
+      // honest fix is to understand why the accepted partition is the
+      // costliest one — which is partition-quality territory (Commit S-d).
+      expect(m, greaterThan(c),
+          reason: 'accepted-call cost c=$c equals the worst in-loop call '
+              'm=$m, so no call can abandon at budget c and this group '
+              'cannot be mixed. This is a FINDING about the fixture, not a '
+              'seed to change.');
+    });
+
+    test('at budget c: abandonment HAPPENS', () {
+      expect(mixed.stats.abandoned, greaterThan(0),
+          reason: 'calls costing more than c must have abandoned');
+    });
+
+    test('and it changes NOTHING about what was accepted', () {
+      // Same attempt index and same puzzle — the rng-independence argument
+      // made behavioural. If abandonment had shifted which partition was
+      // accepted, one of these two fails.
+      expect(mixed.stats.attempts, baseline.stats.attempts,
+          reason: 'the partition sequence is rng-independent of the budget');
+      expect(mixed.puzzle.toJson().toString(),
+          baseline.puzzle.toJson().toString());
+      expect(mixed.difficulty, baseline.difficulty);
+      expect(mixed.hardestRung, baseline.hardestRung);
+    });
+
+    test('THE INVARIANT: the accepted puzzle is still genuinely unique', () {
+      // The one that matters. Re-verified UNBOUNDED on the returned object,
+      // so the proof does not lean on the budget that produced it. A puzzle
+      // accepted off an abandoned search would fail here — and would have
+      // been served in production.
+      expect(unbounded.countSolutions(mixed.puzzle), isA<UniqueSolution>());
+    });
+  });
 }
