@@ -171,18 +171,30 @@ const _solved9 = [
   3, 4, 5, 2, 8, 6, 1, 7, 9,
 ];
 
-/// The node count set A cost when S-c1a measured it
-/// (`[discovery] 9x9 givens-free, full partition (find-2): 165 nodes`).
+/// The node count set A costs. **71 as of Commit S-c3b; it was 165 through
+/// S-c1a / S-c2a / de61f3b.** Both values are kept in view because the change
+/// between them is itself the finding — see below.
 ///
-/// ⚠️ PINNED EXACTLY, not to a tolerance. The search carries no randomness,
-/// so this is deterministic on every machine and every run. If it moves, the
-/// harness is measuring something other than what S-c1a measured and EVERY
-/// number below it is void.
+/// ⭐ THE PER-NODE FINDING, VISIBLE ON THE PINNED FIXTURE ITSELF. S-c3b's
+/// forced-move cascade collapsed set A's forced placements, so its node count
+/// more than halved (165 -> 71) while its µs/node MORE THAN DOUBLED on the
+/// identical fixture (104.1 -> 249.2). The two multiply out to almost the same
+/// wall clock: 165 x 104.1 µs ~= 17.2 ms, 71 x 249.2 µs ~= 17.7 ms. Fewer
+/// nodes, no faster — the whole S-c3b result in one line, on one fixture, in
+/// the same two numbers this gate has tracked since S-c1a.
 ///
-/// **If it moves because the SOLVER changed — which is exactly what Commit
-/// S-c3 would do — re-derive this baseline deliberately. Do NOT widen it to a
-/// tolerance.** Same discipline as grader_test.dart's seed-7/152-attempt pin.
-const int kSetANodesAtSc1a = 165;
+/// ⚠️ PINNED EXACTLY, not to a tolerance. The search carries no randomness, so
+/// this is deterministic on every machine and every run. If it does not
+/// reproduce, the harness is measuring something other than what the solver
+/// produces and EVERY number below it is void.
+///
+/// ⚠️ **RE-DERIVED, NOT WIDENED — and the same applies to the NEXT move.**
+/// This changed at S-c3b because the SOLVER changed, exactly as the old note
+/// predicted. When Commit S-c3c changes the solver again it will move again;
+/// the correct response is unchanged: re-derive the value deliberately, record
+/// it BESIDE 165 and 71 rather than overwriting, and NEVER widen to a
+/// tolerance. Same discipline as grader_test.dart's seed-7/152-attempt pin.
+const int kSetANodesAtSc1a = 71;
 
 final _nine = GridConfig.classic9();
 
@@ -510,15 +522,18 @@ void main() {
   // group below — moved, not softened, and not turned into a print.
   // ═════════════════════════════════════════════════════════════════════════
   group('harness correctness gate', () {
-    test('SET A reproduces its S-c1a cost EXACTLY', () {
+    test('SET A reproduces its pinned cost EXACTLY', () {
       // The search has no randomness, so this is deterministic on every
       // machine. Pinned exactly rather than to a tolerance.
       expect(setA.nodes, kSetANodesAtSc1a,
-          reason: 'set A is the fixture S-c1a measured at $kSetANodesAtSc1a '
-              'nodes. A different number means this harness is measuring a '
-              'different thing, and every figure below is void. If the SOLVER '
-              'changed (Commit S-c3 would), re-derive this baseline '
-              'deliberately — do NOT widen it to a tolerance.');
+          reason: 'set A cost $kSetANodesAtSc1a nodes at S-c3b (165 through '
+              'de61f3b). A different number means EITHER the harness is '
+              'measuring a different thing than the solver produces — in which '
+              'case every figure below is void — OR the solver changed again. '
+              'If it changed (Commit S-c3c would), that is not a failure to '
+              'route around: re-derive this value deliberately, record it '
+              'beside 165 and $kSetANodesAtSc1a rather than overwriting, and '
+              'NEVER widen to a tolerance.');
       expect(setA.verdict, isA<MultipleSolutions>(),
           reason: 'the row-aligned fixture is many-solution; find-2 returns');
     });
