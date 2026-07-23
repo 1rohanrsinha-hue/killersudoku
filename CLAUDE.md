@@ -194,11 +194,14 @@ grep -rn "peersOf\|isValidPlacement" engine/lib | grep -v unitPeersOf | grep -vE
 grep -rn "unitPeersOf" engine/lib | grep -vE ":\s*(///|//|\*)"
 grep -rn "default:" engine/lib
 grep -rn "SearchAbandoned\|GeneratedPuzzle(" engine/lib
+git diff --stat de61f3b -- engine/lib/src/cage_partitioner.dart engine/lib/src/cage_size_profile.dart
 ```
+
+⛔ **FROZEN THROUGH S-c3d — the `git diff --stat` line must print NOTHING.** `cage_partitioner.dart` and `cage_size_profile.dart` must not change for the duration of S-c3. Seeded `Random` streams through `CagePartitioner` feed **both** `solver_golden_corpus_test.dart`'s Section 2 **and** `characterization_9x9_test.dart`'s sets B and C, so editing either file redraws those partitions and **VOIDS every before/after comparison in the series — not degrades, voids.** Full argument and the `de61f3b` baseline itself are in Commit `8a71fde` (S-c3a). **Delete this note at S-c3d**, once the last after-run has been taken.
 
 ⚠️ **`default:` is new in S-c1a and it must stay COMMENT-ONLY.** `SolutionCount` is sealed so the compiler forces the generator's uniqueness switch to handle `SearchAbandoned`; a `default:` or `_` arm anywhere would silently restore the hazard the sealed type replaced — an undecided search swept in with the decided ones.
 
-🔁 **The last line is new in S-c1b and it DUPLICATES what `killer_generator_test.dart` section H already pins — deliberately, not by oversight.** Expect exactly two facts: `SearchAbandoned` has ONE executable occurrence outside `killer_solver.dart` (the generator's arm, containing `stats.abandoned++` and `continue`, with **no `return`**), and `GeneratedPuzzle` is constructed at exactly ONE site, nested inside `case Solved(...)` inside `case UniqueSolution()`. Section H asserts both behaviourally; this grep is belt-and-braces, and the reason for keeping both copies is that **this block is re-run whenever solver, generator or unit code is touched, and the test comments are not.** A later reader tidying one copy should know the other exists and is intentional.
+🔁 **The `SearchAbandoned` / `GeneratedPuzzle(` line is new in S-c1b and it DUPLICATES what `killer_generator_test.dart` section H already pins — deliberately, not by oversight.** Expect exactly two facts: `SearchAbandoned` has ONE executable occurrence outside `killer_solver.dart` (the generator's arm, containing `stats.abandoned++` and `continue`, with **no `return`**), and `GeneratedPuzzle` is constructed at exactly ONE site, nested inside `case Solved(...)` inside `case UniqueSolution()`. Section H asserts both behaviourally; this grep is belt-and-braces, and the reason for keeping both copies is that **this block is re-run whenever solver, generator or unit code is touched, and the test comments are not.** A later reader tidying one copy should know the other exists and is intentional.
 
 🧩 **Cage partitioning is DONE (Commit Q) — and it is PURE PARTITION.** No solver, no grader, no uniqueness anywhere in it. `cage_partitioner.dart` imports no solver, grader or puzzle type, which makes that a structural guarantee rather than a claim, and it is exactly the boundary Commit R2 sits on top of.
 
