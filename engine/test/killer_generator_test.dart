@@ -18,10 +18,15 @@ import 'package:test/test.dart';
 // That is belt-and-suspenders alongside the verify-by-absence greps in the
 // commit message, not a replacement for them.
 //
-// SCOPE: 6×6 only. 9×9 generation is Commit S, where cost is the subject.
-// The Expert pre-check tests below DO name 9×9, which is deliberate and
-// cheap: the pre-check throws with ZERO loop iterations, so no 9×9 puzzle is
-// ever generated there.
+// SCOPE: 6×6 throughout, with ONE exception — the `perf smoke (9x9
+// generation)` group at the bottom, added in Commit S-b, which generates the
+// first real 9×9 puzzle in the engine's history and measures what it cost.
+// Everything else here is 6×6 because the correctness properties are
+// grid-size independent and 6×6 is cheap to iterate on.
+//
+// The Expert pre-check tests below also name 9×9, which is deliberate and
+// cheap for a different reason: the pre-check throws with ZERO loop
+// iterations, so no 9×9 puzzle is ever generated there.
 // ═══════════════════════════════════════════════════════════════════════════
 
 final _six = GridConfig.six();
@@ -488,4 +493,182 @@ void main() {
       }
     });
   });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // G — PERF SMOKE (Commit S-b): THE FIRST REAL 9×9 EVER GENERATED.
+  //
+  // ⚠️ THE NUMBERS ARE THE DELIVERABLE. The assertions here are few and
+  // deliberately loose; this group exists to MEASURE, and its [perf] output
+  // is what gets read. Everything it asserts is already asserted for 6×6
+  // above — what is new is the grid size and the cost.
+  //
+  // ── Why this could not be measured before ───────────────────────────────
+  //
+  // Commit H measured Killer-aware uniqueness on 9×9 and recorded <1 ms for
+  // an exhaustive proof and 9 ms for find-2. Both are FLOORS, not worst
+  // cases, and CLAUDE.md says so: H's exhaustive fixture had a full ROW OF
+  // GIVENS narrowing the search space. A generated Killer puzzle has NO
+  // givens at all, and proving uniqueness on it means exhausting a search
+  // that starts from a completely open grid. That is the genuinely expensive
+  // operation, it could not be constructed until the generator existed
+  // (R2), and this is where its cost finally gets answered.
+  //
+  // ── The worst-single-call measurement, and its honest limit ─────────────
+  //
+  // GenerationStats.uniquenessTime is CUMULATIVE — it cannot distinguish a
+  // hundred fast countSolutions calls from one catastrophic one, and the
+  // catastrophic one is exactly what would justify a node budget inside
+  // KillerSolver. So after the generator returns, this re-runs
+  // countSolutions STANDALONE on the accepted puzzle under its own
+  // Stopwatch. That is one ACCEPTED puzzle's cost, which is a FLOOR on the
+  // worst call the loop made, not the worst call itself — an exact figure
+  // would need a new field on GenerationStats, which is a lib change and
+  // therefore deliberately not in this test-only commit. The floor is enough
+  // to answer the question that matters: is a single givens-free 9×9
+  // uniqueness proof catastrophic, or not?
+  //
+  // ── What a bad number means, and what it does NOT license ───────────────
+  //
+  // If a single call runs for seconds or more, the fix is a NODE BUDGET
+  // INSIDE KillerSolver (its own commit), NOT a larger maxDuration.
+  // maxDuration bounds the LOOP, not one solver call — see KillerGenerator's
+  // guarantee-boundary note. Raising it to make a slow measurement pass
+  // would paper over the finding while changing nothing about the real
+  // worst case. Likewise, if the DEFAULT limits cannot produce a 9×9 Medium
+  // at all, that is a RESULT to report, not a budget to raise: the
+  // [FINDING] block below prints the full histogram precisely so the right
+  // knob is identifiable.
+  //
+  // ── THE FINDING (S-c): the bad number came back ─────────────────────────
+  //
+  // This group is committed SKIPPED. It does not hang the suite — it
+  // MEASURED the hang, then got parked. Two interrupted runs (21s, 57s)
+  // produced no output because every print sat after the work; a throwaway
+  // probe (engine/tool/, deleted after reading) replicated the loop with
+  // print-before-work and answered it:
+  //
+  //   Per-attempt limit:1 (find ONE solution): 4315, 16706, 21743, 3707,
+  //   9713 ms — on a grid we KNOW is satisfiable (we just built it). On
+  //   every attempt limit:1 ≈ limit:2, so proving ABSENCE is ~free on top of
+  //   finding a solution. The cost is the BRANCHING SEARCH, not uniqueness
+  //   exhaustion. KillerSolver has no candidate propagation: on a givens-free
+  //   9×9 nothing narrows the branching factor, and _mostConstrained trial-
+  //   places every digit in every empty cell per node (O(81×9) legality
+  //   checks). 6×6 never stressed either axis, which is why it stayed green.
+  //
+  //   Second axis: attempts 1/2/4 returned count=2 (not unique) at 4–17s
+  //   each — the loop also churns on non-unique partitions. That is partition
+  //   QUALITY (Commit S-d), separate from per-call cost.
+  //
+  // S-c fixes per-call cost (budget + speedup); un-skipping this group is how
+  // S-c proves itself. FLIP, don't delete — same discipline as the Beginner
+  // documented-gap group above.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('perf smoke (9x9 generation)', () {
+    // Not pinned as a fixture identity, unlike grader_test.dart's ablation
+    // seed. That test grades ONE specific puzzle, so its attempt count is
+    // load-bearing; this one measures cost, so pinning the attempt count
+    // would turn ordinary RNG drift into a red suite for no correctness
+    // gain. The seed is fixed only so the measurement is reproducible.
+    const perfSeed = 7;
+
+    late final GeneratedPuzzle nine;
+    late final int standaloneCount;
+    late final Duration standaloneUniqueness;
+
+    setUpAll(() {
+      final watch = Stopwatch()..start();
+      try {
+        nine = _generator().generate(
+            config: _nine, difficulty: Difficulty.medium, seed: perfSeed);
+      } on GenerationFailure catch (e) {
+        watch.stop();
+        // FINDING #2, surfaced WITH its diagnostic data. Printed before the
+        // rethrow so the histogram is on stdout even though the group is
+        // about to error — a bare GenerationFailure would say nothing about
+        // which knob to turn.
+        print('[FINDING] 9x9 Medium did NOT generate within the DEFAULT '
+            'limits (200 partitions x 5 grids, 30s).');
+        print('[FINDING]   elapsed ${watch.elapsedMilliseconds} ms, '
+            'reason: ${e.reason}');
+        print('[FINDING]   ${e.stats}');
+        print('[FINDING] This is a RESULT, not a broken test. Do NOT raise '
+            'the budget to force it green — read the histogram: heavy '
+            'notUnique is a partitioning problem, heavy wrongTier is a '
+            'cage-size-profile problem, heavy stalled means the ladder '
+            'cannot solve what 9x9 produces.');
+        rethrow;
+      }
+      watch.stop();
+
+      // Approach (i): standalone re-run on the ACCEPTED puzzle. No lib
+      // change — see the group header for why this is a floor.
+      final solo = Stopwatch()..start();
+      standaloneCount = _solver.countSolutions(nine.puzzle);
+      solo.stop();
+      standaloneUniqueness = solo.elapsed;
+
+      // Deliberate output noise, matching killer_solver_test.dart's perf
+      // smoke: these three lines are the point of the group.
+      print('[perf] 9x9 medium generation: ${watch.elapsedMilliseconds} ms, '
+          '${nine.stats.attempts} attempts, '
+          '${nine.stats.solvedGridsUsed} grids');
+      print('[perf]   uniqueness: '
+          '${nine.stats.uniquenessTime.inMilliseconds} ms  '
+          'grading: ${nine.stats.gradingTime.inMilliseconds} ms');
+      print('[perf]   worst single countSolutions (standalone re-run): '
+          '${solo.elapsedMilliseconds} ms');
+    });
+
+    test('the first real 9x9: empty board, cages partition the grid', () {
+      expect(nine.puzzle.board.toCellList().every((v) => v == 0), isTrue,
+          reason: 'Killer has no givens — at 9x9 as at 6x6');
+      expect(nine.puzzle.isCompletePartition, isTrue);
+      expect(nine.puzzle.coversAllCells, isTrue);
+    });
+
+    test('it is UNIQUE — re-verified independently of the loop gate', () {
+      expect(standaloneCount, 1);
+    });
+
+    test('it grades to EXACTLY Medium at 9x9', () {
+      expect(nine.difficulty, Difficulty.medium);
+      expect(_table.tierFor(nine.hardestRung, _nine), Difficulty.medium);
+    });
+
+    test('9x9 arithmetic: cage sums total 9 x 45 = 405, RE-DERIVED', () {
+      // Derived from config, never transcribed — the 6×6 group above totals
+      // 126 (6 x 21), and carrying that shape over by analogy is exactly the
+      // mistake CLAUDE.md's 6×6/9×9 gotcha warns about. 405 appears here
+      // only as the arithmetic check on the derivation.
+      expect(_nine.regionSum, 45);
+      expect(nine.puzzle.totalCageSum, _nine.size * _nine.regionSum);
+      expect(nine.puzzle.totalCageSum, 405);
+    });
+
+    test('CANARY: one givens-free 9x9 uniqueness proof is not pathological',
+        () {
+      // Generous on purpose, matching killer_solver_test.dart's 60s solver
+      // canaries. This is not a perf target — it is the tripwire that says
+      // "stop and scope a NODE BUDGET inside KillerSolver". If it fires, do
+      // not raise it, and do not touch GenerationLimits: maxDuration bounds
+      // the loop, not this call.
+      expect(standaloneUniqueness, lessThan(const Duration(seconds: 60)),
+          reason: 'a single givens-free 9x9 countSolutions call should not '
+              'run for a minute — if it does, that is the node-budget '
+              'finding, not a limit to relax');
+    });
+
+    // The Expert-still-throws assertion that stood here is REMOVED, not
+    // parked: group D's `9x9 Expert throws — rung 6 is unbuilt` test covers
+    // it LIVE and identically (same generate → UnsatisfiableDifficulty via
+    // the pre-check, with no generation work). Keeping a copy inside a
+    // SKIPPED group would park coverage that already runs elsewhere, so
+    // removing it loses nothing live. Referenced by test name, not line
+    // number — names do not rot (CLAUDE.md's symbol-reference rule).
+  }, skip: 'PARKED pending S-c: a single givens-free 9×9 countSolutions runs '
+      '4–22s (measured 4315/16706/21743/3707/9713 ms) — KillerSolver has no '
+      'candidate propagation — and the generation loop makes many such calls, '
+      'so it never completes. S-c adds a per-call budget + speedup and '
+      'un-skips this group.');
 }
