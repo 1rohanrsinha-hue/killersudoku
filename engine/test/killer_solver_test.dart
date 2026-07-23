@@ -167,6 +167,23 @@ KillerPuzzle _forcedChainPuzzle() => KillerPuzzle(
 /// should approach **1–2 nodes**, not merely "fewer".
 const int kForcedChainNodesAtDe61f3b = 18;
 
+/// Nodes [_forcedChainPuzzle] costs at S-c3b — AFTER the forced-move cascade.
+///
+/// ⚠️ **HARDCODED because it is a PROVABLE FLOOR, not an incidental cost** —
+/// and that distinction is the generalizable lesson from what broke at S-c3b.
+/// The fixture has NO branch point (every placement is forced), so the whole
+/// solve collapses into the single node that runs the terminal scan: 17 forced
+/// placements at zero node cost + 1 node = 1. Commit S-c3c narrows the
+/// branching factor at branch points, and this fixture has none, so S-c3c
+/// CANNOT push this below 1. A provable floor is safe to pin exactly.
+///
+/// Contrast the branchy-uniqueness fixture in the node-budget group, whose cost
+/// IS incidental — S-c3c will move it — and is therefore MEASURED every run,
+/// never hardcoded. **Hardcode provable floors; measure incidental costs.** A
+/// hardcoded incidental cost is exactly the `>= 4 nodes` assumption S-c3b
+/// falsified.
+const int kForcedChainNodesAtSc3b = 1;
+
 /// Nodes characterization set A costs at de61f3b.
 ///
 /// Not a sentinel — this one is already known, and known twice over: the
@@ -700,14 +717,53 @@ void main() {
   // deterministic, and that a proven verdict beats it.
   // ═════════════════════════════════════════════════════════════════════════
   group('the node budget', () {
-    // Four blank cells, one separating cage: unique, and the search needs at
-    // least four nodes to reach any leaf. That floor is what makes the tiny
-    // budgets below reliably trip rather than accidentally complete.
-    KillerPuzzle uniqueSix() => KillerPuzzle(
-          config: _six,
-          cages: [_separatingCage()],
-          board: _boardFrom(_six, _gridA6, blank: _swapped),
-        );
+    // ⚠️ THE FIXTURE IS GENERATED, AND THAT IS DELIBERATE — read this before
+    // asking why a solver test imports the generator.
+    //
+    // These tests need a puzzle that is UNIQUE (so the search can never
+    // short-circuit to MultipleSolutions, and abandonment — not a verdict — is
+    // what a starved budget must produce) AND costs MORE THAN ONE NODE (so a
+    // budget below its cost can trip). On our hand-built solved grids those two
+    // properties are MUTUALLY EXCLUSIVE: uniqueness comes from cage-forcing,
+    // and cage-forcing is exactly what Commit S-c3b's forced-move cascade
+    // collapses — a hand-built unique Killer puzzle solves in ONE node. (This
+    // is why the old `uniqueSix()` fixture, four blanks + a separating cage,
+    // broke at S-c3b: the cage forced (0,0), which cascaded to the other three,
+    // and it now completes in a single node. Its removal is that break, fixed.)
+    //
+    // A puzzle that is unique but NOT naked-single-solvable is, by definition,
+    // one that requires a real technique — which is a GENERATED puzzle. A
+    // Medium 6x6 needs the Rule of 45 to GRADE; the branch-and-count uniqueness
+    // search has no Rule of 45, so its cascade stalls and it MUST branch to
+    // prove uniqueness. Unique by construction (the generator returns only
+    // after countSolutions confirms UniqueSolution) and branchy by tier.
+    // grader_test.dart's setUpAll generates its fixture the same way and for
+    // the same reason.
+    //
+    // ── SELF-CALIBRATING, NO RECORDED CONSTANT — the lesson from what broke ──
+    // The branchy cost is INCIDENTAL: Commit S-c3c will move it. So it is
+    // MEASURED into `branchyCost` every run and every budget derives from it —
+    // never hardcoded. A hardcoded floor is precisely the `>= 4 nodes`
+    // assumption S-c3b falsified. Contrast kForcedChainNodesAtSc3b, a PROVABLE
+    // floor that IS hardcoded. Hardcode provable floors; measure incidental
+    // costs.
+    late final KillerPuzzle branchy;
+    late final int branchyCost;
+
+    setUpAll(() {
+      const free = KillerSolver(budget: SolverBudget.unlimited);
+      try {
+        branchy = KillerGenerator()
+            .generate(config: _six, difficulty: Difficulty.medium, seed: 7)
+            .puzzle;
+      } on GenerationFailure catch (e) {
+        fail('FIXTURE SELECTION problem, NOT an engine bug: seed 7 failed to '
+            'produce a 6x6 Medium puzzle for the budget tests. Pick another '
+            'seed and re-run — the tests below need any unique, branchy 6x6. '
+            'Underlying: $e');
+      }
+      branchyCost = free.countSolutions(branchy).nodesVisited;
+    });
 
     KillerPuzzle emptySix() => KillerPuzzle(
           config: _six,
@@ -715,31 +771,43 @@ void main() {
           board: Board.empty(_six),
         );
 
-    test('a starved budget ABANDONS rather than answering', () {
-      const starved = KillerSolver(budget: SolverBudget(maxNodes: 3));
-      final r = starved.countSolutions(uniqueSix());
-      expect(r, isA<SearchAbandoned>());
-      expect(r.nodesVisited, 3,
-          reason: 'it tripped ON the budget, not on something else');
-      expect((r as SearchAbandoned).solutionsFound, lessThan(2),
-          reason: 'two would have short-circuited to MultipleSolutions');
+    test('CONTROL — the generated fixture is unique AND branches', () {
+      // Without this, the starve tests would pass just as well if the fixture
+      // were broken. It establishes both properties the starve tests assume.
+      const free = KillerSolver(budget: SolverBudget.unlimited);
+      expect(free.countSolutions(branchy), isA<UniqueSolution>(),
+          reason: 'the generator only returns UniqueSolution puzzles');
+      expect(branchyCost, greaterThan(1),
+          reason: 'a Medium puzzle REQUIRES rung 3 (Rule of 45) to grade, and '
+              'the uniqueness search has no Rule of 45 — so its cascade must '
+              'stall and the search must branch, costing > 1 node. If this '
+              'fails, a Medium puzzle became naked-single-solvable, which is a '
+              'DISAGREEMENT between the TierTable and the solver about what '
+              'Medium means — a grading finding, not a bug in this test.');
     });
 
-    test('CONTROL — the same fixture answers under an unlimited budget', () {
-      // Without this, the test above would pass just as well if the fixture
-      // were broken. It proves the BUDGET caused the abandonment.
-      const free = KillerSolver(budget: SolverBudget.unlimited);
-      expect(free.countSolutions(uniqueSix()), isA<UniqueSolution>());
+    test('a starved budget ABANDONS rather than answering', () {
+      // Starve to one node below the MEASURED cost — self-calibrating, so it
+      // can never inherit a stale floor the way the removed uniqueSix() did.
+      final starved =
+          KillerSolver(budget: SolverBudget(maxNodes: branchyCost - 1));
+      final r = starved.countSolutions(branchy);
+      expect(r, isA<SearchAbandoned>());
+      expect(r.nodesVisited, branchyCost - 1,
+          reason: 'it tripped ON the budget, not on something else');
+      expect((r as SearchAbandoned).solutionsFound, lessThan(2),
+          reason: 'unique, so a second solution can never be found — the trip '
+              'is always an abandonment, never a MultipleSolutions');
     });
 
     test('an abandoned search NEVER reports Unique or None', () {
       // THE SAFETY PROPERTY, and the reason this commit exists. Nothing is
       // proven when the budget trips: a second solution may sit in the
-      // unexplored subtree, and so may a first.
-      for (final n in [1, 2, 3]) {
-        final r =
-            KillerSolver(budget: SolverBudget(maxNodes: n))
-                .countSolutions(uniqueSix());
+      // unexplored subtree, and so may a first. Every budget here is < the
+      // measured cost, so every call must abandon.
+      for (final n in {1, 2, branchyCost - 1}) {
+        final r = KillerSolver(budget: SolverBudget(maxNodes: n))
+            .countSolutions(branchy);
         expect(r, isA<SearchAbandoned>(), reason: 'maxNodes: $n');
         expect(r, isNot(isA<UniqueSolution>()), reason: 'maxNodes: $n');
         expect(r, isNot(isA<NoSolution>()), reason: 'maxNodes: $n');
@@ -754,12 +822,13 @@ void main() {
       // abandoned here is accepted there, so a seeded request yields a
       // different puzzle per machine (invariant #6) and grader_test.dart's
       // seed-7 / 152-attempt ablation fixture is silently un-pinned.
-      const starved = KillerSolver(budget: SolverBudget(maxNodes: 3));
+      final starved =
+          KillerSolver(budget: SolverBudget(maxNodes: branchyCost - 1));
       final runs = [
-        for (int i = 0; i < 5; i++) starved.countSolutions(uniqueSix())
+        for (int i = 0; i < 5; i++) starved.countSolutions(branchy)
       ];
       expect(runs, everyElement(isA<SearchAbandoned>()));
-      expect(runs.map((r) => r.nodesVisited).toSet(), {3});
+      expect(runs.map((r) => r.nodesVisited).toSet(), {branchyCost - 1});
     });
 
     test('two solutions found BEATS the budget — a proof survives it', () {
@@ -918,43 +987,35 @@ void main() {
           reason: 'a solve with no branch point has exactly one completion');
     });
 
-    test('[record] the forced-chain node count at de61f3b', () {
-      if (kForcedChainNodesAtDe61f3b >= 0) return;
+    test('the forced chain costs EXACTLY its post-cascade floor', () {
       final r = free.countSolutions(_forcedChainPuzzle());
-      fail('kForcedChainNodesAtDe61f3b is unrecorded. This is EXPECTED once, '
-          'on the first run of this test diff, and on no other occasion.\n\n'
-          'Set the constant to the value below and re-run. Record what the '
-          'solver ACTUALLY produced — never edit it to make a later commit '
-          'pass.\n\n'
-          'const int kForcedChainNodesAtDe61f3b = ${r.nodesVisited};');
-    });
-
-    test('the forced chain costs EXACTLY its recorded node count', () {
-      if (kForcedChainNodesAtDe61f3b < 0) return; // the [record] gate owns this
-      final r = free.countSolutions(_forcedChainPuzzle());
-      expect(r.nodesVisited, kForcedChainNodesAtDe61f3b,
+      expect(r.nodesVisited, kForcedChainNodesAtSc3b,
           reason: 'pinned EXACTLY, not to a tolerance — the search carries no '
-              'randomness. If S-c3b moved it, that is the probe working: '
-              're-derive this constant deliberately and record BOTH values.');
+              'randomness. This is the PROVABLE FLOOR (1): the fixture is '
+              'entirely forced, so the cascade collapses all 17 placements '
+              'into the one node that runs the terminal scan. It was '
+              '$kForcedChainNodesAtDe61f3b at de61f3b, before the cascade; the '
+              'drop to $kForcedChainNodesAtSc3b is the probe working.');
     });
   });
 
   // ═════════════════════════════════════════════════════════════════════════
-  // S-c3b's TARGET — committed SKIPPED, un-skipped by the implementation.
+  // S-c3b's TARGET — NOW LIVE. The `skip:` came off in the same diff that
+  // built the cascade; these are what proved the probe fires.
   //
-  // These are the SPECIFICATION of what the probe must achieve, written
-  // before it exists. They are skipped rather than left red because a
-  // knowingly-red suite across a commit boundary trains everyone to ignore
-  // red — the same reason Commit S-b landed its perf group SKIPPED rather
-  // than failing.
-  //
-  // ⚠️ A SKIPPED TEST PROVES NOTHING. Its entire value is realized at the
-  // moment S-c3b removes the `skip:` argument. If S-c3b lands and these are
-  // still skipped, the probe was never measured.
+  // The tests were written as the SPECIFICATION of what the probe must
+  // achieve, BEFORE it existed, and landed SKIPPED in the test-only commit
+  // (30800bd) rather than red — a knowingly-red suite across a commit boundary
+  // trains everyone to ignore red, the same reason Commit S-b landed its perf
+  // group SKIPPED. The implementation commit un-skipped them, which is the
+  // moment a skipped test earns its keep: its whole value is realized when the
+  // `skip:` comes off, and had it stayed on, the probe would never have been
+  // measured.
   //
   // DIRECTION, not a pin. `<` survives S-c3c reducing the count further; an
   // exact value would have to be re-derived twice and would fail the second
-  // time for the right reason at the wrong moment.
+  // time for the right reason at the wrong moment. The 1-2 node bar (a weak
+  // pass is a finding) lives in the failure messages below, where it is read.
   // ═════════════════════════════════════════════════════════════════════════
   group('S-c3b — the probe reduces node counts', () {
     const free = KillerSolver(budget: SolverBudget.unlimited);
@@ -975,8 +1036,7 @@ void main() {
       expect(r, isA<UniqueSolution>(),
           reason: 'and it must still be RIGHT — a faster wrong answer is the '
               'failure this whole series is built to prevent');
-    }, skip: 'un-skipped by Commit S-c3b (the probe). Skipped here because '
-        'the implementation does not exist yet.');
+    });
 
     test('characterization set A collapses', () {
       // The same puzzle as the harness's set A and the corpus's Section 3,
@@ -996,7 +1056,6 @@ void main() {
               'anything generation will ever hand it.');
       expect(r, isA<MultipleSolutions>(),
           reason: 'set A is not unique, and staying not-unique is the point');
-    }, skip: 'un-skipped by Commit S-c3b (the probe). Skipped here because '
-        'the implementation does not exist yet.');
+    });
   });
 }

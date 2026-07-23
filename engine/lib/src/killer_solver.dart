@@ -74,17 +74,21 @@ const int _standardMaxNodes = 100000;
 ///
 /// ## What this does and does not promise
 ///
-/// ⚠️ A node costs roughly O(size^2 x digits) legality checks, because
+/// ⚠️ A node costs O(size^4 x digits) legality checks WORST CASE, because
 /// [KillerSolver._mostConstrained] trial-places every digit in every empty
-/// cell. So the node-to-wall-clock ratio differs by roughly 4x between 6x6 and
-/// 9x9. This is a SAFETY NET — "nothing runs longer than this, EVER" — not a
-/// latency guarantee and not a responsiveness fix. Commit S-c2 measures real
-/// per-call cost and retunes it.
+/// cell (O(size^2 x digits) per sweep), and Commit S-c3b's forced-move cascade
+/// may run up to size^2 such sweeps within a single node before it branches.
+/// The single-sweep O(size^2 x digits) figure this note carried before S-c3b
+/// was the pre-cascade cost. This is a SAFETY NET — "nothing runs longer than
+/// this, EVER" — not a latency guarantee and not a responsiveness fix. Commit
+/// S-c3c measures real per-call cost and retunes it.
 ///
-/// The budget is consulted once per search node, not inside
-/// [KillerSolver._mostConstrained], so overshoot past the ceiling is at most
-/// one most-constrained sweep. Checking inside that loop would add a branch to
-/// the hottest loop in the engine — the one S-c2 is about to optimise.
+/// The budget is consulted once per search node, not inside the cascade, so
+/// overshoot past the ceiling is at most ONE CASCADE — up to size^2
+/// most-constrained sweeps, bounded, so no hang. (Before S-c3b it was at most
+/// one sweep; the cascade widened the bound, and the widening is exact, not a
+/// softening.) Checking inside the cascade would add a branch to the hottest
+/// loop in the engine — the one S-c3c is about to optimise.
 final class SolverBudget {
   const SolverBudget({required this.maxNodes});
 
@@ -249,8 +253,9 @@ class KillerSolver {
     return tally.verdict();
   }
 
-  /// The recursive search: pick the most constrained empty cell, try each
-  /// digit, recurse, undo.
+  /// The recursive search: exhaust forced moves in place (the Commit S-c3b
+  /// cascade), then branch on the surviving most-constrained cell, recurse,
+  /// undo.
   void _count(KillerPuzzle puzzle, Board board, _Tally tally) {
     // ⚠️ ORDER IS LOAD-BEARING, and it is the whole point of Commit S-c1a.
     // The stop check (which includes "two solutions already found") runs
@@ -266,28 +271,113 @@ class KillerSolver {
     }
     tally.nodes++;
 
-    final cell = _mostConstrained(puzzle, board);
-    if (cell == null) {
-      // No empty cells remain. Every digit on this board was checked by
-      // _isLegalPlacement as it was written (and the pre-existing ones by
-      // _isLegalState), so a complete board here is necessarily a valid
-      // solution — including every cage hitting its target exactly, because
-      // CageSumRule demands exactness the moment a cage's last cell is filled.
-      tally.found++;
-      return;
-    }
-
-    final (row, col) = cell;
-    for (final v in puzzle.config.digits) {
-      // stop, not isFull: an abandonment must unwind immediately too, rather
-      // than re-descending into every remaining sibling for a cheap return.
-      if (tally.stop) return;
-
-      board.setValue(row, col, v);
-      if (_isLegalPlacement(puzzle, board, row, col)) {
-        _count(puzzle, board, tally);
+    // Cells THIS node wrote while collapsing its forced-move chain. Unwound
+    // unconditionally by the `finally` below, on EVERY exit from this node.
+    final cascade = <(int, int)>[];
+    try {
+      _ScanBranch? branch;
+      // ── TERMINATION ────────────────────────────────────────────────────
+      // Every iteration that `continue`s (the forced-move case) writes a
+      // digit into a cell that was EMPTY, and nothing in this loop ever
+      // un-writes. So the empty-cell count strictly decreases on every such
+      // iteration, is bounded below by 0 and above by config.totalCells, and
+      // the loop runs at most totalCells times before it MUST reach
+      // _ScanSolved, _ScanDead, or a branch with >= 2 legal digits. It cannot
+      // spin.
+      //
+      // tally.stop is deliberately NOT re-checked in this loop: `found` and
+      // `abandoned` change ONLY on a recursive descent, and this loop never
+      // descends — it only scans and writes forced cells. The stop check that
+      // matters guards the branch loop below.
+      // ────────────────────────────────────────────────────────────────────
+      while (branch == null) {
+        final scan = _mostConstrained(puzzle, board);
+        switch (scan) {
+          case _ScanSolved():
+            // No empty cells remain. Every digit was checked by
+            // _isLegalPlacement as it was written (forced cells here, branch
+            // cells on the way in, pre-existing ones by _isLegalState), so a
+            // complete board is necessarily a valid solution — every cage
+            // hitting its target exactly, since CageSumRule demands exactness
+            // the moment a cage's last cell is filled.
+            //
+            // ⚠️ THE `return` IS LOAD-BEARING. Without it, control falls
+            // through to the branch loop and counts this same solution a
+            // second time — UniqueSolution reported as MultipleSolutions,
+            // making the generator discard a correct puzzle. The `finally`
+            // still unwinds `cascade` on the way out; do NOT turn this into a
+            // fallthrough to "share" the branch loop.
+            tally.found++;
+            return;
+          case _ScanDead():
+            // A cell with zero legal digits: this subtree is refuted. Reached
+            // from inside the cascade, this also saves the child node that the
+            // pre-S-c3b search spent to discover the same dead end.
+            return;
+          case _ScanBranch(:final cell, :final legal):
+            if (legal.length > 1) {
+              branch = scan; // >= 2 digits: a real branch point. Leave the loop.
+              break;
+            }
+            // Exactly one legal digit — a FORCED move. Place it and rescan,
+            // costing ZERO search nodes. This is the whole of S-c3b.
+            board.setValue(cell.$1, cell.$2, legal.single);
+            cascade.add(cell);
+        }
       }
-      board.setValue(row, col, 0); // ← UNDO: restores the cell unconditionally
+
+      final (row, col) = branch.cell;
+      for (final v in branch.legal) {
+        // stop, not isFull: an abandonment must unwind immediately too, rather
+        // than re-descending into every remaining sibling for a cheap return.
+        if (tally.stop) return;
+
+        board.setValue(row, col, v);
+        // ⚠️ REDUNDANT BY CONSTRUCTION, and kept deliberately. `branch.legal`
+        // was produced by a scan against THIS board state, and the digit loop
+        // restores the cell on every iteration, so _isLegalPlacement can only
+        // return true here. It is kept because it is the SOLE legality gate
+        // (invariant #1), and because a disagreement would be a detectable
+        // ENGINE BUG rather than a fact about the puzzle.
+        //
+        // The assert's precondition is an ORDERING fact, stated here so it can
+        // be maintained: `branch` is assigned only on the loop's FINAL
+        // iteration (the one that does not `continue`), so the scan that built
+        // `branch.legal` is the LAST scan before this point. Between that scan
+        // and this `setValue` the board is not written — the cascade's writes
+        // all happened on earlier, `continue`ing iterations. So `legal` is
+        // current for the board the gate sees.
+        final ok = _isLegalPlacement(puzzle, board, row, col);
+        assert(ok, 'scan/gate disagreement at ($row,$col)=$v: '
+            '_mostConstrained returned it as legal, _isLegalPlacement rejects '
+            'it. The two are out of sync — an engine bug, not a bad puzzle.');
+        if (ok) _count(puzzle, board, tally);
+        board.setValue(row, col, 0); // ← UNDO the branch write
+      }
+    } finally {
+      // ⚠️ THE UNWIND. FOUR textual exits reach here, and `finally` is what
+      // makes it impossible to miss one:
+      //   1. the _ScanSolved `return`
+      //   2. the _ScanDead `return`
+      //   3. the `if (tally.stop) return` in the branch loop — this ONE
+      //      statement covers both a locally-full tally AND an abandonment
+      //      surfacing from a child, since tally.stop is `isFull || abandoned`
+      //   4. normal completion, falling off the end of the branch loop
+      // The two early `return`s above the try (stop, overBudget) write nothing
+      // and so do not reach here at all.
+      //
+      // Unwinding by hand at each `return` is exactly where the bug hides, and
+      // it is NOT a crash: the parent would resume its own digit loop against
+      // the phantom digits this node left on the board, wrongly reject legal
+      // placements, leave branches unexplored, and report a NON-UNIQUE puzzle
+      // as UniqueSolution — invariant #1 failing in the only direction that
+      // ships a broken puzzle.
+      //
+      // Order is irrelevant: every cascade cell was EMPTY when written, so no
+      // scan could have returned it twice and the cells are pairwise distinct.
+      for (final (r, c) in cascade) {
+        board.setValue(r, c, 0);
+      }
     }
   }
 
@@ -338,21 +428,26 @@ class KillerSolver {
     return true;
   }
 
-  /// The empty cell with the fewest legal digits (MRV).
+  /// Scans for the most-constrained empty cell and reports one of three
+  /// outcomes (see [_Scan]): the board is complete, some cell is dead, or a
+  /// branch cell and the digits legal there.
   ///
-  /// "Legal" here means Killer-legal — [_isLegalPlacement], so cage sums shape
-  /// the branching order, not just row/column/box pressure.
+  /// "Legal" means Killer-legal — [_isLegalPlacement], so cage sums shape the
+  /// branching order, not just row/column/box pressure.
   ///
-  /// Breaks early at a count of 1 or 0: 1 is a forced move (nothing beats it)
-  /// and 0 is a dead end the caller's digit loop will discover immediately.
+  /// Breaks early at a running count of 1 or 0: 1 is a forced move (nothing
+  /// beats it) and 0 is a dead end (no branch can be worse). The caller acts
+  /// on both — [_ScanBranch] with a single digit is a forced move it places
+  /// without spending a node, [_ScanDead] refutes the subtree — so unlike the
+  /// pre-S-c3b `(int,int)?`, neither is re-discovered by a wasted digit loop.
   ///
   /// Leaves the board exactly as it found it — every trial write is undone.
   ///
   /// ⚠️ This sweep is what makes a node expensive — O(size^2 x digits)
   /// legality checks — and it is where Commit S-b's 4–22 s givens-free 9x9
-  /// cost lives. Commit S-c2 is about this method; S-c1a deliberately does not
-  /// touch it.
-  (int, int)? _mostConstrained(KillerPuzzle puzzle, Board board) {
+  /// cost lives. Commit S-c3c is about the branching factor this method feeds;
+  /// S-c3b consumes its richer result but does not change the sweep itself.
+  _Scan _mostConstrained(KillerPuzzle puzzle, Board board) {
     final size = puzzle.config.size;
     (int, int)? best;
     var bestCount = size + 1;
@@ -376,8 +471,53 @@ class KillerSolver {
         }
       }
     }
-    return best;
+
+    if (best == null) return const _ScanSolved();
+    if (bestCount == 0) return const _ScanDead();
+
+    // Re-derive the legal set for the WINNER ONLY — one list per node, not one
+    // per empty cell. O(size x digits) legality checks at a single cell.
+    final (r, c) = best;
+    final legal = <int>[];
+    for (final v in puzzle.config.digits) {
+      board.setValue(r, c, v);
+      if (_isLegalPlacement(puzzle, board, r, c)) legal.add(v);
+      board.setValue(r, c, 0); // ← UNDO every trial
+    }
+    return _ScanBranch(best, legal);
   }
+}
+
+/// The outcome of one [KillerSolver._mostConstrained] sweep.
+///
+/// **SEALED so the caller is compiler-forced to handle all three cases.**
+/// `(int, int)?` could express "no empty cell" and "here is a cell" but NOT
+/// "this cell is dead" — the same shape of defect Commit S-c1a removed from
+/// this file when an `int` return could not express "the search ran out of
+/// budget". Same fix, same reason: a scalar that cannot say what happened
+/// forces the caller to re-derive it, and re-derivation is where the bug hides.
+sealed class _Scan {
+  const _Scan();
+}
+
+/// No empty cell remains — the board is complete, hence a solution.
+final class _ScanSolved extends _Scan {
+  const _ScanSolved();
+}
+
+/// Some empty cell has ZERO legal digits — the subtree is refuted.
+final class _ScanDead extends _Scan {
+  const _ScanDead();
+}
+
+/// The most-constrained empty cell and the digits legal there.
+final class _ScanBranch extends _Scan {
+  const _ScanBranch(this.cell, this.legal);
+
+  final (int, int) cell;
+
+  /// Non-empty, in `config.digits` order. Length 1 is a FORCED move.
+  final List<int> legal;
 }
 
 /// Solution counter with a hard ceiling on solutions AND on search nodes.
