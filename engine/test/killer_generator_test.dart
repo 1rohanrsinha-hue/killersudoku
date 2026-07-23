@@ -588,7 +588,7 @@ void main() {
   // [FINDING] block below prints the full histogram precisely so the right
   // knob is identifiable.
   //
-  // ── THE FINDING (S-c): the bad number came back ─────────────────────────
+  // ── THE FINDING (motivating S-c1a + S-c2): the bad number came back ─────
   //
   // This group is committed SKIPPED. It does not hang the suite — it
   // MEASURED the hang, then got parked. Two interrupted runs (21s, 57s)
@@ -609,9 +609,20 @@ void main() {
   //   each — the loop also churns on non-unique partitions. That is partition
   //   QUALITY (Commit S-d), separate from per-call cost.
   //
-  // S-c fixes per-call cost (budget + speedup); un-skipping this group is how
-  // S-c proves itself. FLIP, don't delete — same discipline as the Beginner
-  // documented-gap group above.
+  // The response splits in two, and only the second half un-skips this group.
+  // S-c1a (landed) added the per-call NODE BUDGET — a safety net that bounds
+  // an unbounded call into a rejection, and deliberately not a speedup, so it
+  // changes none of the numbers above. S-c2 is the speedup, and un-skipping
+  // this group is how S-c2 proves itself. FLIP, don't delete — same
+  // discipline as the Beginner documented-gap group above.
+  //
+  // ⚠️ S-c2 MUST CHARACTERIZE BEFORE IT OPTIMISES. S-c1a's node counter put
+  // the hand-built givens-free 9×9 find-2 fixture at 165 nodes / 10 ms, next
+  // to the 4–22 s calls above. Those are NOT the same case — the fixture's
+  // cages constrain hard, these random partitions do not — so 165 nodes is
+  // not evidence the speedup is unnecessary. What separates them is
+  // uncharacterized, and optimising an uncharacterized case is Commit H's
+  // falsified conclusion arriving a second time.
   // ═════════════════════════════════════════════════════════════════════════
   group('perf smoke (9x9 generation)', () {
     // Not pinned as a fixture identity, unlike grader_test.dart's ablation
@@ -721,9 +732,10 @@ void main() {
     // SKIPPED group would park coverage that already runs elsewhere, so
     // removing it loses nothing live. Referenced by test name, not line
     // number — names do not rot (CLAUDE.md's symbol-reference rule).
-  }, skip: 'PARKED pending S-c: a single givens-free 9×9 countSolutions runs '
+  }, skip: 'PARKED pending S-c2: a single givens-free 9×9 countSolutions runs '
       '4–22s (measured 4315/16706/21743/3707/9713 ms) — KillerSolver has no '
       'candidate propagation — and the generation loop makes many such calls, '
-      'so it never completes. S-c adds a per-call budget + speedup and '
-      'un-skips this group.');
+      'so it never completes. S-c1a landed the per-call BUDGET, which bounds a '
+      'call without speeding it up; S-c2 is the speedup and un-skips this '
+      'group.');
 }
