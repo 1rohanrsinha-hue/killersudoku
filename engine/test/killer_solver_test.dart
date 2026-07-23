@@ -114,6 +114,67 @@ List<Cage> _rowChunkCages(GridConfig cfg, List<int> solved, int chunk) {
   return cages;
 }
 
+// ── S-c3b FIXTURE — a solve that is ENTIRELY forced ────────────────────────
+//
+// 9x9 with row 0 and column 0 blanked: 17 empty cells and NO BRANCH POINT
+// anywhere in the solve. Proved by COUNTING, not by running it:
+//
+//   * (0,c) for c >= 1 — column c has 8 filled cells and exactly one empty,
+//     so that cell is forced to the single missing digit.
+//   * (r,0) for r >= 1 — row r has 8 filled and exactly one empty, likewise.
+//   * (0,0) — forced last, once either row 0 or column 0 holds 8 placements.
+//     It is the only cell not forced from the start, and it is forced by the
+//     time it is reached.
+//
+// So every placement in the solve is a naked single. Pre-cascade the search
+// spends one NODE per forced placement; post-cascade the whole chain must
+// collapse into one node's worth of work. That difference is the measurement.
+//
+// DELIBERATELY CAGELESS. The forcing is then pure classic counting and can be
+// argued on paper. Cages could only ADD constraints — they can never create a
+// branch point — and cage-awareness is the golden corpus's job, not this
+// fixture's.
+KillerPuzzle _forcedChainPuzzle() => KillerPuzzle(
+      config: _nine,
+      cages: const [],
+      board: _boardFrom(_nine, _solved9, blank: [
+        for (int c = 0; c < 9; c++) (0, c),
+        for (int r = 1; r < 9; r++) (r, 0),
+      ]),
+    );
+
+/// Nodes [_forcedChainPuzzle] costs at de61f3b — BEFORE S-c3b's cascade.
+///
+/// ⚠️ RECORDED, NOT CHOSEN. Emitted by the `[record]` gate below and pasted
+/// verbatim.
+///
+/// ⭐ **18 = 17 forced placements + 1 terminal scan**, and the fixture
+/// CONFIRMED ITSELF here. The derivation above predicts the SHAPE — one node
+/// per forced placement, plus the final scan that finds the board complete —
+/// without predicting the number; the number then landed exactly on it. What
+/// was genuinely open beforehand was whether MRV's scan order would spend
+/// extra nodes picking non-forced cells first. It does not: the early break
+/// at `bestCount <= 1` reaches a forced cell every time. That is a check the
+/// 17-blanks assertion structurally cannot make.
+///
+/// ⚠️ **THIS NUMBER IS EXPECTED TO MOVE AT S-c3b.** That is the entire point
+/// of the fixture. When it moves, RE-DERIVE IT DELIBERATELY and record both
+/// values — exactly the discipline `characterization_9x9_test.dart`'s
+/// `kSetANodesAtSc1a` carries. Do NOT widen it to a tolerance, and do NOT
+/// delete it once the probe lands: it is what detects the NEXT change.
+///
+/// It also sets the bar for the collapse test: post-cascade this fixture
+/// should approach **1–2 nodes**, not merely "fewer".
+const int kForcedChainNodesAtDe61f3b = 18;
+
+/// Nodes characterization set A costs at de61f3b.
+///
+/// Not a sentinel — this one is already known, and known twice over: the
+/// harness's `kSetANodesAtSc1a` and the golden corpus both reproduced it at
+/// de61f3b from independently built puzzles. Duplicated here by value for the
+/// same reason the grids are (no shared test helper in this package).
+const int kSetANodesAtDe61f3b = 165;
+
 void main() {
   // ─────────────────────────────────────────────────────────────────────────
   // Everything the critical test depends on, asserted rather than assumed. If
@@ -811,5 +872,131 @@ void main() {
             reason: '${entry.key} tripped the standard budget');
       }
     });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // S-c3b — THE CASCADE MUST ACTUALLY FIRE
+  //
+  // ⚠️ WHY THIS GROUP EXISTS, AND WHY THE GOLDEN CORPUS STRUCTURALLY CANNOT
+  // DO ITS JOB. `solver_golden_corpus_test.dart` asserts VERDICT IDENTITY and
+  // nothing else, BY DESIGN — node counts are printed there, never asserted,
+  // because they are expected to move. The consequence is a blind spot the
+  // corpus cannot cover: an S-c3b implementation that never detects the
+  // one-legal-digit case leaves EVERY corpus verdict correct while the probe
+  // measures nothing. A green suite reporting a no-op as a result is the
+  // worst failure mode available here, because it looks exactly like success.
+  //
+  // These tests are the only thing in the repo that can see that.
+  //
+  // ── WHAT THE PROBE SAVES, AND WHAT IT DOES NOT ──────────────────────────
+  //
+  //   forced move            -> saves exactly 1 node (absorbed into parent)
+  //   dead end via a chain   -> saves 1 node (rescan finds it pre-recursion)
+  //   dead end via a branch  -> saves 0; that node is already spent
+  //
+  // Total ~= forced placements + dead ends terminating forced chains. The
+  // probe does NOT narrow the branching factor at branch points — a cell with
+  // five legal digits still spawns five children. That is why it is a
+  // MEASUREMENT and cannot become the fix.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('S-c3b — the cascade must actually fire', () {
+    const free = KillerSolver(budget: SolverBudget.unlimited);
+
+    test('the forced-chain fixture is shaped as its derivation claims', () {
+      final puzzle = _forcedChainPuzzle();
+      var empty = 0;
+      for (int r = 0; r < 9; r++) {
+        for (int c = 0; c < 9; c++) {
+          if (puzzle.board.isEmpty(r, c)) empty++;
+        }
+      }
+      expect(empty, 17,
+          reason: 'row 0 (9 cells) + column 0 below it (8 more). If this is '
+              'wrong the paper derivation above does not describe this '
+              'fixture, and its node count means nothing.');
+      expect(free.countSolutions(puzzle), isA<UniqueSolution>(),
+          reason: 'a solve with no branch point has exactly one completion');
+    });
+
+    test('[record] the forced-chain node count at de61f3b', () {
+      if (kForcedChainNodesAtDe61f3b >= 0) return;
+      final r = free.countSolutions(_forcedChainPuzzle());
+      fail('kForcedChainNodesAtDe61f3b is unrecorded. This is EXPECTED once, '
+          'on the first run of this test diff, and on no other occasion.\n\n'
+          'Set the constant to the value below and re-run. Record what the '
+          'solver ACTUALLY produced — never edit it to make a later commit '
+          'pass.\n\n'
+          'const int kForcedChainNodesAtDe61f3b = ${r.nodesVisited};');
+    });
+
+    test('the forced chain costs EXACTLY its recorded node count', () {
+      if (kForcedChainNodesAtDe61f3b < 0) return; // the [record] gate owns this
+      final r = free.countSolutions(_forcedChainPuzzle());
+      expect(r.nodesVisited, kForcedChainNodesAtDe61f3b,
+          reason: 'pinned EXACTLY, not to a tolerance — the search carries no '
+              'randomness. If S-c3b moved it, that is the probe working: '
+              're-derive this constant deliberately and record BOTH values.');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // S-c3b's TARGET — committed SKIPPED, un-skipped by the implementation.
+  //
+  // These are the SPECIFICATION of what the probe must achieve, written
+  // before it exists. They are skipped rather than left red because a
+  // knowingly-red suite across a commit boundary trains everyone to ignore
+  // red — the same reason Commit S-b landed its perf group SKIPPED rather
+  // than failing.
+  //
+  // ⚠️ A SKIPPED TEST PROVES NOTHING. Its entire value is realized at the
+  // moment S-c3b removes the `skip:` argument. If S-c3b lands and these are
+  // still skipped, the probe was never measured.
+  //
+  // DIRECTION, not a pin. `<` survives S-c3c reducing the count further; an
+  // exact value would have to be re-derived twice and would fail the second
+  // time for the right reason at the wrong moment.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('S-c3b — the probe reduces node counts', () {
+    const free = KillerSolver(budget: SolverBudget.unlimited);
+
+    test('the forced chain collapses', () {
+      final r = free.countSolutions(_forcedChainPuzzle());
+      expect(r.nodesVisited, lessThan(kForcedChainNodesAtDe61f3b),
+          reason: 'every placement in this fixture is forced, so the cascade '
+              'should absorb essentially all of them into one node. If this '
+              'does not move, the one-legal-digit case is never detected and '
+              'the probe is inert.\n'
+              '⚠️ A WEAK PASS IS A FINDING, NOT A PASS. de61f3b costs '
+              '$kForcedChainNodesAtDe61f3b = 17 forced placements + 1 '
+              'terminal scan, so a working cascade lands near 1-2. Landing '
+              'at, say, 15 satisfies this `<` while meaning the cascade '
+              'fires on some placements and not others — diagnose that, do '
+              'not bank it.');
+      expect(r, isA<UniqueSolution>(),
+          reason: 'and it must still be RIGHT — a faster wrong answer is the '
+              'failure this whole series is built to prevent');
+    }, skip: 'un-skipped by Commit S-c3b (the probe). Skipped here because '
+        'the implementation does not exist yet.');
+
+    test('characterization set A collapses', () {
+      // The same puzzle as the harness's set A and the corpus's Section 3,
+      // built independently here. A real 9x9 cage partition, not a hand-built
+      // chain — so this is the check that the cascade fires on the shape
+      // generation actually produces.
+      final puzzle = KillerPuzzle(
+        config: _nine,
+        cages: _rowChunkCages(_nine, _solved9, 3),
+        board: Board.empty(_nine),
+      );
+      final r = free.countSolutions(puzzle);
+      expect(r.nodesVisited, lessThan(kSetANodesAtDe61f3b),
+          reason: 'set A cost $kSetANodesAtDe61f3b nodes at de61f3b, '
+              'reproduced by two independent instruments. A probe that fires '
+              'on a hand-built chain but not here has not been measured on '
+              'anything generation will ever hand it.');
+      expect(r, isA<MultipleSolutions>(),
+          reason: 'set A is not unique, and staying not-unique is the point');
+    }, skip: 'un-skipped by Commit S-c3b (the probe). Skipped here because '
+        'the implementation does not exist yet.');
   });
 }
