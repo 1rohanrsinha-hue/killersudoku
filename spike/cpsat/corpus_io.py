@@ -48,6 +48,20 @@ GATE_EXCLUSIONS: dict[str, str] = {
 }
 
 
+# ⚠️ THE TAIL IS 10, NOT 11 -- and the difference is an off-by-one against a
+# falsifiable bar. Censored entries number 11: the 10 proxy partitions this
+# engine could not decide, PLUS golden/INSTRUMENT/00, which is starved to one
+# node on purpose and duplicates char9/A, a DECIDED puzzle. INSTRUMENT/00 is
+# therefore not a tail puzzle at all.
+#
+# This constant is the size the prediction committed at
+# spike/corpus/README.md §7 was written for. It is NOT the definition of the
+# tail -- `tail_entries()` DERIVES that from the corpus. It exists so that a
+# divergence between the two refuses to score, rather than quietly scoring a
+# different population against bars written for this one.
+PREDICTION_TAIL_SIZE = 10
+
+
 class CorpusError(Exception):
     """Raised when the corpus does not match the schema this reader expects."""
 
@@ -312,6 +326,44 @@ def load_corpus(path: Path) -> Corpus:
 def load_all() -> tuple[Corpus, Corpus]:
     """(golden, proxy) -- golden first, because it is the cheaper gate."""
     return load_corpus(GOLDEN_FILE), load_corpus(PROXY_FILE)
+
+
+def gate_entries(corpora: tuple[Corpus, ...]) -> list[Entry]:
+    """PHASE 1's population: entries our engine actually DECIDED.
+
+    A censored entry proves nothing, so it cannot be compared against. Note
+    that `is_decided` alone already removes golden/INSTRUMENT/00 here, which is
+    why the exclusion list is defense in depth at this phase and not
+    load-bearing -- see `tail_entries`, where it becomes decisive.
+    """
+    return [
+        e
+        for c in corpora
+        for e in c.entries
+        if e.is_decided and e.excluded_from_gate is None
+    ]
+
+
+def tail_entries(corpora: tuple[Corpus, ...]) -> list[Entry]:
+    """PHASE 2's population: the censored tail, MINUS gate exclusions.
+
+    ⚠️ This is where GATE_EXCLUSIONS earns its keep. Censored alone is 11;
+    censored-minus-exclusions is 10, the set the §7 prediction was written
+    for. Deriving the tail through this function is what makes it structurally
+    impossible for Phase 2 to time 11 entries and score the result against
+    10-entry bars.
+
+    The excluded entry is golden/INSTRUMENT/00: starved to one node
+    deliberately, and a duplicate of char9/A, which is decided. Its
+    abandonment is a fact about the instrument, not about a puzzle -- so it
+    belongs to no tail.
+    """
+    return [
+        e
+        for c in corpora
+        for e in c.entries
+        if not e.is_decided and e.excluded_from_gate is None
+    ]
 
 
 # -- Phase 0 validation -------------------------------------------------------
