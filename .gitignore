@@ -57,6 +57,11 @@ app.*.map.json
 .swiftpm/
 migrate_working_dir/
 
+# ── Python spike (spike/ only — throwaway tooling, never shipped) ─────────────
+spike/.venv/
+**/__pycache__/
+.ruff_cache/
+
 # ── Misc ──────────────────────────────────────────────────────────────────────
 *.class
 *.log
