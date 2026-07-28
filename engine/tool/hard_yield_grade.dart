@@ -180,6 +180,91 @@ bool _sameBoard(Board a, Board b) {
   return true;
 }
 
+/// What the instrumented ladder re-run observed on one puzzle.
+///
+/// ⚠️ WHY A RE-RUN EXISTS AT ALL: `Grader.grade` returns `const Stalled()` — a
+/// class with NO fields. A stall carries no rung, no progress count, nothing.
+/// So the only way to learn anything about a stall is to drive the same ladder
+/// again with instrumentation. This is CONSUME-ONLY: it uses the grader's own
+/// public `ladder`, the public `Technique.apply`, and the exported
+/// `CandidateGrid`. Nothing in `engine/lib` is touched or needs to be.
+class _RungProbe {
+  _RungProbe({
+    required this.outcome,
+    required this.hardestReached,
+    required this.unsolvedCells,
+  });
+
+  /// 'solved' | 'stalled' | 'contradiction' — must AGREE with `grade()`.
+  final String outcome;
+
+  /// The running max rung that FIRED before the loop ended. For a solved
+  /// puzzle this is the hardest rung REQUIRED and must equal `grade()`'s
+  /// `hardestRung`. For a stalled puzzle it is how far up the ladder the solve
+  /// got before everything stopped firing.
+  final int hardestReached;
+
+  /// Cells still empty when the loop ended. 0 when solved.
+  final int unsolvedCells;
+}
+
+/// Re-runs the grader's ladder with instrumentation.
+///
+/// ⚠️ THIS IS A DELIBERATE REPLICA OF `Grader.grade`'s fixpoint, and a replica
+/// can DRIFT from the original. That is why every call is cross-checked
+/// against the real `grade()` result — outcome always, and `hardestReached`
+/// against `hardestRung` whenever the puzzle solved. A disagreement is a LOUD
+/// failure, not a flag: it would mean this probe is measuring something other
+/// than what the grader did, and every number below it would be fiction.
+///
+/// It reads `_grader.ladder` rather than `Grader.defaultLadder` so that if the
+/// grader is ever constructed with a custom ladder, the probe follows it
+/// instead of silently measuring a different one.
+_RungProbe _probeRungs(KillerPuzzle puzzle) {
+  final grid = CandidateGrid(puzzle);
+  var hardest = 0;
+
+  while (true) {
+    if (grid.hasContradiction) {
+      return _RungProbe(
+        outcome: 'contradiction',
+        hardestReached: hardest,
+        unsolvedCells: grid.unsolvedCells.length,
+      );
+    }
+    if (grid.isSolved) {
+      return _RungProbe(
+        outcome: 'solved',
+        hardestReached: hardest,
+        unsolvedCells: 0,
+      );
+    }
+
+    var fired = false;
+    for (final (rung, technique) in _grader.ladder) {
+      if (technique.apply(grid)) {
+        if (rung > hardest) hardest = rung;
+        fired = true;
+        break;
+      }
+    }
+
+    if (!fired) {
+      // ⛔ THE STALL. Note what is NOT knowable here: EVERY rung in the ladder
+      // was just attempted and EVERY one failed, so there is no distinguished
+      // "rung being attempted". The lowest rung that might unblock this is by
+      // definition ABOVE the ladder's top — and which one it is cannot be
+      // determined without an implementation of it to test. See the rung
+      // histogram's unattributable line.
+      return _RungProbe(
+        outcome: 'stalled',
+        hardestReached: hardest,
+        unsolvedCells: grid.unsolvedCells.length,
+      );
+    }
+  }
+}
+
 /// Exactly what the summary consumes from one graded row — no more.
 ///
 /// Deliberately NOT a mirror of the JSON record: the per-row JSON is written
@@ -190,6 +275,8 @@ class _Row {
     required this.outcome,
     required this.tier,
     required this.boardMatches,
+    required this.rungReached,
+    required this.unsolvedCells,
   });
 
   /// 'solved' | 'stalled' | 'contradiction'.
@@ -200,6 +287,13 @@ class _Row {
 
   /// Null when not comparable (no stored solution). Coverage, not a pass.
   final bool? boardMatches;
+
+  /// HY6. Hardest rung that fired: the rung REQUIRED when solved, the rung
+  /// REACHED before everything stopped firing when stalled.
+  final int rungReached;
+
+  /// HY6. Cells still empty when grading ended. 0 when solved.
+  final int unsolvedCells;
 }
 
 Never _die(String message) {
@@ -351,7 +445,13 @@ void main(List<String> args) {
   final rows = <_Row>[];
   final parseMsStats = <double>[];
   final gradeMsStats = <double>[];
+  final probeMsStats = <double>[];
   final failures = <String>[];
+
+  // HY6. Read from the puzzles themselves rather than hardcoded — the grid is
+  // 9x9 for this run, but invariant #4 says geometry comes from the config,
+  // never a literal. Stays null if nothing was graded.
+  int? totalCells;
 
   stdout.writeln('── grading ${verdictRows.length} rows '
       '(only $kUniqueVerdict is graded) ──');
@@ -390,11 +490,20 @@ void main(List<String> args) {
     }
     parseWatch.stop();
     final parseMs = parseWatch.elapsedMicroseconds / 1000.0;
+    totalCells ??= puzzle.config.totalCells;
 
     final gradeWatch = Stopwatch()..start();
     final graded = _grader.grade(puzzle);
     gradeWatch.stop();
     final gradeMs = gradeWatch.elapsedMicroseconds / 1000.0;
+
+    // HY6. Timed SEPARATELY from gradeMs: this is ADDED instrumentation, a
+    // second full pass over the same puzzle, and folding it into the grade
+    // figure would silently double the reported cost of grading.
+    final probeWatch = Stopwatch()..start();
+    final probe = _probeRungs(puzzle);
+    probeWatch.stop();
+    final probeMs = probeWatch.elapsedMicroseconds / 1000.0;
 
     final warmup = row['warmup'] == true;
     final cageCount = row['cageCount'] is int ? row['cageCount'] as int : -1;
@@ -437,9 +546,28 @@ void main(List<String> args) {
         }
     }
 
-    rows.add(_Row(outcome: outcome, tier: tier, boardMatches: boardMatches));
+    // ── HY6 AGREEMENT CHECKS. A replica that has drifted measures fiction. ──
+    if (probe.outcome != outcome) {
+      failures.add('$id: RUNG PROBE DISAGREES WITH THE GRADER — grade() said '
+          '"$outcome", the instrumented re-run said "${probe.outcome}". The '
+          'probe is not a faithful replica of Grader.grade, so every rung '
+          'number in this run is unsound.');
+    } else if (outcome == 'solved' && probe.hardestReached != rung) {
+      failures.add('$id: RUNG PROBE DISAGREES ON THE HARDEST RUNG — grade() '
+          'reported $rung, the instrumented re-run reached '
+          '${probe.hardestReached} on the same puzzle.');
+    }
+
+    rows.add(_Row(
+      outcome: outcome,
+      tier: tier,
+      boardMatches: boardMatches,
+      rungReached: probe.hardestReached,
+      unsolvedCells: probe.unsolvedCells,
+    ));
     parseMsStats.add(parseMs);
     gradeMsStats.add(gradeMs);
+    probeMsStats.add(probeMs);
 
     out.writeAsStringSync(
       '${jsonEncode(<String, dynamic>{
@@ -451,11 +579,19 @@ void main(List<String> args) {
             'tier': tier,
             'hardestRung': rung,
             'boardMatchesSolution': boardMatches,
+            // HY6. rungReached is the rung REQUIRED when solved and the rung
+            // REACHED before the ladder stopped firing when stalled.
+            // stallRung is deliberately absent: at a stall every rung was
+            // attempted and every one failed, so no rung is attributable.
+            'rungReached': probe.hardestReached,
+            'unsolvedCells': probe.unsolvedCells,
+            'stallRungAttributable': false,
             'warmup': warmup,
             'cageCount': cageCount,
             'gridSeed': gridSeed,
             'parseMs': parseMs,
             'gradeMs': gradeMs,
+            'probeMs': probeMs,
             'puzzle': row['puzzle'],
           })}\n',
       mode: FileMode.append,
@@ -517,6 +653,77 @@ void main(List<String> args) {
         '${contradictions.toString().padLeft(5)}   ← ENGINE BUG, see failures');
   }
 
+  // ── HY6: THE RUNG HISTOGRAM ─────────────────────────────────────────────
+  //
+  // ADDED INSTRUMENTATION ON THE SAME GRADE. No tier is reassigned here and
+  // none could be — the tier histogram above is computed from grade()'s own
+  // verdict and is untouched by anything below (invariant #3).
+  final solvedByRung = <int, int>{};
+  final stalledByRung = <int, int>{};
+  final stallUnsolved = <double>[];
+  for (final r in rows) {
+    switch (r.outcome) {
+      case 'solved':
+        solvedByRung[r.rungReached] = (solvedByRung[r.rungReached] ?? 0) + 1;
+      case 'stalled':
+        stalledByRung[r.rungReached] = (stalledByRung[r.rungReached] ?? 0) + 1;
+        stallUnsolved.add(r.unsolvedCells.toDouble());
+    }
+  }
+  final ladderTop = _grader.ladder
+      .map((e) => e.$1)
+      .fold(0, (a, b) => a > b ? a : b);
+
+  stdout.writeln('');
+  stdout.writeln('── RUNG HISTOGRAM among the uniques (HY6) ──');
+  stdout.writeln('[hyc] SOLVED — hardest rung REQUIRED:');
+  if (solvedByRung.isEmpty) {
+    stdout.writeln('[hyc]   (none)');
+  } else {
+    for (final rung in solvedByRung.keys.toList()..sort()) {
+      stdout.writeln('[hyc]   rung ${rung.toString().padLeft(2)}   '
+          '${solvedByRung[rung].toString().padLeft(5)}');
+    }
+  }
+
+  stdout.writeln('[hyc] STALLED — hardest rung REACHED before the ladder '
+      'stopped firing:');
+  if (stalledByRung.isEmpty) {
+    stdout.writeln('[hyc]   (none)');
+  } else {
+    for (final rung in stalledByRung.keys.toList()..sort()) {
+      final n = stalledByRung[rung]!;
+      final note = rung == ladderTop
+          ? '   ← reached the TOP of the ladder, then stopped'
+          : '   ← stopped BELOW the ladder top (rung $ladderTop)';
+      stdout.writeln('[hyc]   rung ${rung.toString().padLeft(2)}   '
+          '${n.toString().padLeft(5)}$note');
+    }
+    stallUnsolved.sort();
+    stdout.writeln('[hyc]   cells still empty at the stall: '
+        'median ${_median(stallUnsolved).toStringAsFixed(0)}  '
+        'min ${stallUnsolved.first.toStringAsFixed(0)}  '
+        'max ${stallUnsolved.last.toStringAsFixed(0)}   of '
+        '${totalCells ?? '?'}');
+  }
+
+  // ⛔ THE QUESTION THIS SECTION CANNOT ANSWER, STATED RATHER THAN FUDGED.
+  final stalledTotal = stalledByRung.values.fold(0, (a, b) => a + b);
+  stdout.writeln('[hyc] STALL RUNG — attributable: 0 of $stalledTotal');
+  stdout.writeln('[hyc]   ⛔ NOT A GAP TO BE FILLED — it is not attributable BY');
+  stdout.writeln('[hyc]      CONSTRUCTION. At a stall EVERY rung in the ladder');
+  stdout.writeln('[hyc]      was attempted and EVERY one failed, so no rung was');
+  stdout.writeln('[hyc]      "being attempted". The rung that would unblock these');
+  stdout.writeln('[hyc]      is above rung $ladderTop, and WHICH one cannot be known');
+  stdout.writeln('[hyc]      without an implementation of it to test against.');
+  stdout.writeln('[hyc]      Re-grading the same data can never answer it; only');
+  stdout.writeln('[hyc]      building rung 6 and re-running can.');
+  stdout.writeln('[hyc]   ⚠️ The rung-reached split and the cells-remaining figures');
+  stdout.writeln('[hyc]      above are PROXY SIGNALS, not proof rung 6 suffices:');
+  stdout.writeln('[hyc]      stalls at the ladder top with few cells left are');
+  stdout.writeln('[hyc]      CONSISTENT with "the next rung would finish it", and');
+  stdout.writeln('[hyc]      consistent is not the same as demonstrated.');
+
   // ── YIELD AND PROJECTION ────────────────────────────────────────────────
   stdout.writeln('');
   stdout.writeln('── yield, per phase-B row ──');
@@ -574,6 +781,9 @@ void main(List<String> args) {
   stdout.writeln('');
   stdout.writeln('[hyc] grade ms   median ${_ms(_median(gradeMsStats))}'
       '  p99 ${_ms(_percentile(gradeMsStats, 99))}   ← the engine');
+  stdout.writeln('[hyc] probe ms   median ${_ms(_median(probeMsStats))}'
+      '  p99 ${_ms(_percentile(probeMsStats, 99))}   ← HY6 instrumentation, a '
+      'SECOND ladder pass');
   stdout.writeln('[hyc] parse ms   median ${_ms(_median(parseMsStats))}'
       '  p99 ${_ms(_percentile(parseMsStats, 99))}   ← HARNESS COST, JSON '
       'round trip');
@@ -609,11 +819,26 @@ void main(List<String> args) {
     'tierCounts': tierCounts,
     'stalled': stalled,
     'contradictions': contradictions,
+    // HY6. Keyed by rung as a STRING because JSON object keys are strings.
+    'solvedByRung': {
+      for (final e in solvedByRung.entries) '${e.key}': e.value,
+    },
+    'stalledByRungReached': {
+      for (final e in stalledByRung.entries) '${e.key}': e.value,
+    },
+    'ladderTopRung': ladderTop,
+    'stallRungAttributable': 0,
+    'stallRungNote':
+        'not attributable BY CONSTRUCTION — at a stall every rung was '
+            'attempted and every one failed, so no rung was "being attempted". '
+            'The unblocking rung is above $ladderTop and cannot be identified '
+            'without an implementation of it to test against.',
     'boardComparable': comparable.length,
     'gateFailures': failures,
     'gatePassed': failures.isEmpty,
     'gradeMsMedian': _median(gradeMsStats),
     'gradeMsP99': _percentile(gradeMsStats, 99),
+    'probeMsMedian': _median(probeMsStats),
     'parseMsMedian': _median(parseMsStats),
     'totalWallMs': runWatch.elapsedMicroseconds / 1000.0,
   };
