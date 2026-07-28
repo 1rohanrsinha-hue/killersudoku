@@ -80,19 +80,19 @@ import 'package:killer_engine/src/solved_grid_builder.dart';
 //     called unique — which preserves the generator's correctness ordering
 //     (uniqueness BEFORE grading) across the phase split. A grade is only
 //     DEFINED on an input pure deduction can complete.
-//   * NO new Random beyond the recorded kBaseSeed. Every Random below is
-//     Random(kBaseSeed + gridIndex), and that seed is written onto every row.
+//   * NO new Random beyond the recorded --seed. Every Random below is
+//     Random(seed + gridIndex), and that seed is written onto every row.
 //
 // ── ⚠️ THIS POPULATION IS THE POINT, AND IT IS NOT THE SPIKE CORPUS'S ──────
 //
 // spike/corpus/ is a PROXY: 40 partitions of ONE hand-written solved grid. Its
 // own README says so at five sites. This run draws a FRESH SOLVED GRID PER
-// CANDIDATE (kPartitionsPerGrid == 1), which is PG0's real
+// CANDIDATE (--partitions-per-grid 1), which is PG0's real
 // fresh-grid-per-attempt population — the one the pool would actually be built
 // from. That is this run's entire value over the spike: CP-SAT's first contact
 // with the real population rather than a proxy for it.
 //
-// kPartitionsPerGrid is a PARAMETER rather than a hardcoded 1 so the amortized
+// --partitions-per-grid is a PARAMETER rather than a hardcoded 1 so the amortized
 // shape stays measurable — but raising it re-creates the proxy problem in
 // miniature, and the split is reported for exactly that reason. Every row
 // carries its gridId, so the population shape is auditable from the data
@@ -140,39 +140,58 @@ import 'package:killer_engine/src/solved_grid_builder.dart';
 // quality), and nothing in this pipeline should treat it as a malfunction.
 // ═══════════════════════════════════════════════════════════════════════════
 
-// ── PARAMETERS. STAGE 1 IS A WIRING RUN; STAGE 2 IS SIZED FROM ITS YIELD. ──
-
-/// The one recorded seed this whole run derives from. Every grid draws
-/// `Random(kBaseSeed + gridIndex)`, and that seed is written onto every row —
-/// so any single candidate is reproducible IN ISOLATION, with nothing drawn
-/// before it.
-///
-/// That is PG0's seeding discipline and a deliberate divergence from the
-/// characterization harness's one-long-stream shape, for the same reason PG0
-/// diverged: "candidate N looked wrong" has to be re-runnable on its own.
-///
-/// ⚠️ With kPartitionsPerGrid > 1 the isolation is per-GRID, not per-candidate:
-/// reproducing candidate N then means rebuilding its grid and drawing
-/// `partitionIndexInGrid + 1` partitions from the same stream. Both fields are
-/// on every row so either reconstruction is possible.
-const int kBaseSeed = 20260728;
-
-/// Total rows to write, INCLUDING the warmup prefix. Statistics are reported
-/// over `kCandidateTarget - kWarmupCandidates`.
-///
-/// ⚠️ SIZE STAGE 2 BY KEEPER COUNT, NOT BY CANDIDATE COUNT. The headline is a
-/// ratio of counts, so its uncertainty is ~1/sqrt(keepers), NOT the ~15%
-/// wall-clock noise floor. Stage 1 is 100 rows to establish the yield; stage 2
-/// is then sized to land ~30-50 graded-Hard keepers. Raising this number
-/// without that arithmetic buys precision nobody asked for, or too little.
-const int kCandidateTarget = 100;
+// ── PARAMETERS — CLI ARGS, NOT CONSTS ──────────────────────────────────────
+//
+// ⚠️ THEY BECAME ARGS AT HY5, AND THE REASON IS A SMELL WORTH NAMING: a
+// measurement tool that cannot be re-parameterized without editing its source
+// forces a code change per run, which means every run is a different artifact
+// and no two are comparable without a diff. Stage 2 draws THREE profiles;
+// three hardcoded variants would have been three edits.
+//
+// ⚠️ `--profile`, `--seed` and `--target` are REQUIRED and have NO DEFAULTS.
+// A defaulted profile or seed is exactly how an unlabelled population gets
+// produced — and invariant #6 wants the seed explicit, recorded, and chosen
+// rather than inherited.
+//
+// ── THE SIZING RULE, kept from the const it used to annotate ───────────────
+//
+// ⚠️ SIZE BY KEEPER COUNT, NOT BY CANDIDATE COUNT. The headline is a ratio of
+// counts, so its relative uncertainty is ~1/sqrt(keepers), NOT the ~15%
+// wall-clock noise floor — that floor is a timing rule and does not apply.
+// Stage 1 ran 100 and found the yield too low to size against; stage 2 runs
+// 4,000 per profile, which at stage 1's ~2% unique rate is ~80 uniques —
+// enough to turn a 2-sample bound into a real stall rate.
+//
+// ── SEEDING, and why stage 2 SHARES one seed across profiles ───────────────
+//
+// Every grid draws `Random(seed + gridIndex)`, and that seed is written onto
+// every row, so any single candidate is reproducible IN ISOLATION with nothing
+// drawn before it. That is PG0's discipline and a deliberate divergence from
+// the characterization harness's one-long-stream shape.
+//
+// ⭐ `_builder.build` runs BEFORE the profile is ever consulted, so the SAME
+// seed yields BYTE-IDENTICAL solved grids across profiles while the partitions
+// diverge immediately after. Stage 2 uses one shared seed for exactly that
+// reason: it is a PAIRED design in which the profile is the only variable, and
+// it is NOT the spike corpus's one-grid proxy — there are still `target`
+// distinct grids per arm, just the same ones in each arm.
+//
+// ⚠️ PAIR BY `gridSeed`, NEVER BY ROW POSITION. Rejection rates differ by
+// profile (Easy tolerates one surviving singleton; Medium and Hard tolerate
+// none), so row k of two files can come from different grids. `gridSeed` is on
+// every row precisely so the pairing survives that.
+//
+// ⚠️ With `--partitions-per-grid` > 1 the isolation is per-GRID, not
+// per-candidate: reproducing candidate N then means rebuilding its grid and
+// drawing `partitionIndexInGrid + 1` partitions from the same stream. Both
+// fields are on every row so either reconstruction is possible.
 
 /// Rows drawn and written BEFORE statistics start, discarding Dart's JIT
 /// warmup — the first iterations run interpreted and are genuinely slower.
 ///
 /// They are WRITTEN, flagged `"warmup": true`, and reported as discarded —
 /// never silently dropped. Phase B filters on the flag if it wants to.
-const int kWarmupCandidates = 5;
+const int kDefaultWarmup = 5;
 
 /// Partitions drawn per solved grid. 1 == a FRESH grid per candidate, which is
 /// PG0's population and the reason this run exists (see the header).
@@ -180,20 +199,12 @@ const int kWarmupCandidates = 5;
 /// ⚠️ Raising this re-creates the spike corpus's proxy problem in miniature —
 /// many partitions of few grids. The gridId on every row is what keeps that
 /// auditable rather than invisible.
-const int kPartitionsPerGrid = 1;
+const int kDefaultPartitionsPerGrid = 1;
 
-/// The tier whose cage-size profile biases the draw.
-///
-/// ⚠️ THE PROFILE BIASES; THE GRADER DECIDES (invariant #3). Drawing with the
-/// Hard profile does NOT make a candidate Hard — it makes Hard likelier. What
-/// tier these actually are is Phase C's measurement, and the Easy/Medium
-/// byproduct count is one of this run's deliverables, not a disappointment.
-const Difficulty kDifficulty = Difficulty.hard;
-
-/// Hard ceiling on draw attempts, so an unattended run terminates even if the
-/// partitioner rejects at a rate nobody predicted. Tripping it is reported, not
-/// swallowed.
-const int kMaxDrawAttempts = kCandidateTarget * 40;
+/// `--max-attempts` defaults to `target * this`. A hard ceiling so an
+/// unattended run terminates even if the partitioner rejects at a rate nobody
+/// predicted. Tripping it is reported, not swallowed.
+const int kDefaultAttemptsPerTarget = 40;
 
 /// Rides on the envelope AND on every row. Carried at both levels on purpose,
 /// the way the spike corpus carries its proxy label at five sites: a consumer
@@ -230,20 +241,170 @@ double _median(List<double> values) => _percentile(values, 50);
 
 String _ms(double v) => v.toStringAsFixed(3);
 
-void main(List<String> args) {
-  final outDir = Directory(args.isNotEmpty
-      ? args.first
-      : Platform.script.resolve('../../spike/runs/hard_yield').toFilePath());
+/// The parsed command line.
+class _Args {
+  _Args({
+    required this.profile,
+    required this.seed,
+    required this.target,
+    required this.warmup,
+    required this.partitionsPerGrid,
+    required this.maxAttempts,
+    required this.outDir,
+  });
+
+  final Difficulty profile;
+  final int seed;
+  final int target;
+  final int warmup;
+  final int partitionsPerGrid;
+  final int maxAttempts;
+  final String outDir;
+}
+
+const String _usageText = '''
+usage: dart run --enable-asserts tool/hard_yield_draw.dart \\
+         --profile <beginner|easy|medium|hard> --seed <int> --target <int> \\
+         [--warmup <int>] [--partitions-per-grid <int>] \\
+         [--max-attempts <int>] [--out-dir <path>]
+
+REQUIRED, deliberately without defaults:
+  --profile   the cage-size profile the draw is biased with. THE PROFILE
+              BIASES; THE GRADER DECIDES (invariant #3) — drawing with the
+              Hard profile does not make a candidate Hard, it makes Hard
+              likelier. What tier these actually are is phase C's measurement.
+  --seed      the one recorded seed the whole run derives from. Written onto
+              every row (invariant #6).
+  --target    total rows to write, INCLUDING the warmup prefix.
+
+OPTIONAL:
+  --warmup                default $kDefaultWarmup
+  --partitions-per-grid   default $kDefaultPartitionsPerGrid (fresh grid per candidate)
+  --max-attempts          default target * $kDefaultAttemptsPerTarget
+  --out-dir               default <repo>/spike/runs/hard_yield
+''';
+
+Never _usage(String message) {
+  stdout.writeln('');
+  stdout.writeln('  ARGUMENT ERROR: $message');
+  stdout.writeln('');
+  stdout.writeln(_usageText);
+  exit(2);
+}
+
+/// Hand-rolled `--key value` parsing.
+///
+/// ⚠️ NO `package:args`, DELIBERATELY. `engine/pubspec.yaml` declares NO
+/// runtime dependencies at all, and adding the engine's first one inside a
+/// throwaway measurement tool is a decision that does not belong in this
+/// commit — the engine is a path dependency of the app, and CLAUDE.md treats
+/// pubspec changes as their own reviewed event. Twenty-five lines of parsing
+/// is the cheaper trade.
+_Args _parseArgs(List<String> argv) {
+  final values = <String, String>{};
+  for (int i = 0; i < argv.length; i++) {
+    final token = argv[i];
+    if (!token.startsWith('--')) {
+      // ⚠️ POSITIONAL ARGS ARE REJECTED, NOT REINTERPRETED. Before HY5 this
+      // tool took a bare outDir as argv[0]; silently treating that path as a
+      // profile name would be the worst possible failure.
+      _usage('unexpected positional argument "$token". Every option is '
+          '--key value. (Before HY5 this tool took a bare outDir — that form '
+          'is gone; use --out-dir.)');
+    }
+    final key = token.substring(2);
+    if (i + 1 >= argv.length) _usage('--$key needs a value');
+    if (values.containsKey(key)) _usage('--$key given more than once');
+    values[key] = argv[++i];
+  }
+
+  const known = {
+    'profile',
+    'seed',
+    'target',
+    'warmup',
+    'partitions-per-grid',
+    'max-attempts',
+    'out-dir',
+  };
+  for (final key in values.keys) {
+    if (!known.contains(key)) _usage('unknown option --$key');
+  }
+
+  int requireInt(String key, {int? fallback, int min = 1}) {
+    final raw = values[key];
+    if (raw == null) {
+      if (fallback != null) return fallback;
+      _usage('--$key is required');
+    }
+    final parsed = int.tryParse(raw);
+    if (parsed == null) _usage('--$key must be an integer, got "$raw"');
+    if (parsed < min) _usage('--$key must be >= $min, got $parsed');
+    return parsed;
+  }
+
+  final profileName = values['profile'];
+  if (profileName == null) _usage('--profile is required');
+  if (profileName == 'expert') {
+    // Drawable but pointless: the 9x9 Expert cage-size profile row exists, so
+    // a draw would succeed — but Expert needs rung 6, which is not built, so
+    // NO candidate can ever grade Expert and the whole run would produce
+    // nothing. Refused with the reason rather than silently burning the time.
+    _usage('--profile expert is refused. The 9x9 Expert profile row exists so '
+        'the draw would succeed, but grading Expert needs rung 6, which is '
+        'not built — every candidate would grade to some other tier and the '
+        'run would yield no Expert at all.');
+  }
+  // A plain loop rather than `.firstOrNull`, which is a package:collection
+  // extension and NOT dart:core — reaching for it here would add the very
+  // dependency the parser exists to avoid.
+  Difficulty? profile;
+  for (final d in Difficulty.values) {
+    if (d.name == profileName) {
+      profile = d;
+      break;
+    }
+  }
+  if (profile == null) {
+    _usage('--profile must be one of beginner, easy, medium, hard; got '
+        '"$profileName"');
+  }
+
+  final target = requireInt('target');
+  final warmup = requireInt('warmup', fallback: kDefaultWarmup, min: 0);
+  if (warmup >= target) {
+    _usage('--warmup ($warmup) must be below --target ($target), or every row '
+        'would be discarded from the statistics');
+  }
+
+  return _Args(
+    profile: profile,
+    seed: requireInt('seed', min: 0),
+    target: target,
+    warmup: warmup,
+    partitionsPerGrid: requireInt('partitions-per-grid',
+        fallback: kDefaultPartitionsPerGrid),
+    maxAttempts: requireInt('max-attempts',
+        fallback: target * kDefaultAttemptsPerTarget),
+    outDir: values['out-dir'] ??
+        Platform.script.resolve('../../spike/runs/hard_yield').toFilePath(),
+  );
+}
+
+void main(List<String> argv) {
+  final args = _parseArgs(argv);
+
+  final outDir = Directory(args.outDir);
   outDir.createSync(recursive: true);
 
   final config = GridConfig.classic9();
-  final profile = CageSizeProfile.forDifficulty(kDifficulty, config);
+  final profile = CageSizeProfile.forDifficulty(args.profile, config);
 
   // Seed and target are IN THE FILENAME so a stage-2 run cannot silently
   // clobber stage 1's data. Same seed and same target means the same run, and
   // overwriting it is then intended — but it is announced.
   final fileName =
-      'candidates_9x9_hard_s${kBaseSeed}_n$kCandidateTarget.jsonl';
+      'candidates_9x9_${args.profile.name}_s${args.seed}_n${args.target}.jsonl';
   final file = File('${outDir.path}/$fileName');
   final existed = file.existsSync();
 
@@ -253,9 +414,9 @@ void main(List<String> args) {
     stdout.writeln('[hy] ⚠️ OVERWRITING an existing file of the same seed and '
         'target.');
   }
-  stdout.writeln('[hy] grid=${config.size}x${config.size}  profile=$kDifficulty '
-      ' baseSeed=$kBaseSeed  target=$kCandidateTarget '
-      ' warmup=$kWarmupCandidates  partitionsPerGrid=$kPartitionsPerGrid');
+  stdout.writeln('[hy] grid=${config.size}x${config.size}  '
+      'profile=${args.profile.name}  seed=${args.seed}  target=${args.target}'
+      '  warmup=${args.warmup}  partitionsPerGrid=${args.partitionsPerGrid}');
   stdout.writeln('[hy] $kLabel');
   stdout.writeln('[hy] NO uniqueness call runs in this phase.');
   stdout.writeln('');
@@ -270,12 +431,12 @@ void main(List<String> args) {
     'run': 'hard-yield phase A (draw)',
     'writtenBy': 'engine/tool/hard_yield_draw.dart',
     'grid': '${config.size}x${config.size}',
-    'difficultyProfile': kDifficulty.name,
-    'baseSeed': kBaseSeed,
-    'candidateTarget': kCandidateTarget,
-    'warmupCandidates': kWarmupCandidates,
-    'partitionsPerGrid': kPartitionsPerGrid,
-    'maxDrawAttempts': kMaxDrawAttempts,
+    'difficultyProfile': args.profile.name,
+    'baseSeed': args.seed,
+    'candidateTarget': args.target,
+    'warmupCandidates': args.warmup,
+    'partitionsPerGrid': args.partitionsPerGrid,
+    'maxDrawAttempts': args.maxAttempts,
     'startedAt': startedAt.toIso8601String(),
     'label': kLabel,
     'uniquenessRun': 'none — KillerSolver is not imported or called in phase A',
@@ -292,18 +453,18 @@ void main(List<String> args) {
   var gridsBuilt = 0;
 
   // Statistics EXCLUDE the warmup prefix. Grid-build times are collected once
-  // per GRID; at kPartitionsPerGrid == 1 that is exactly once per candidate.
+  // per GRID; at --partitions-per-grid 1 that is exactly once per candidate.
   final buildMsStats = <double>[];
   final partitionMsStats = <double>[];
   final serializeMsStats = <double>[];
   var serializeMsTotal = 0.0;
 
-  while (written < kCandidateTarget && attempts < kMaxDrawAttempts) {
-    final gridSeed = kBaseSeed + gridIndex;
+  while (written < args.target && attempts < args.maxAttempts) {
+    final gridSeed = args.seed + gridIndex;
     final rng = Random(gridSeed);
     // Whether THIS grid's rows count toward statistics, decided before it is
     // built so the build time is attributed consistently with its rows.
-    final countsTowardStats = written >= kWarmupCandidates;
+    final countsTowardStats = written >= args.warmup;
 
     final buildWatch = Stopwatch()..start();
     final solution = _builder.build(config, rng);
@@ -312,8 +473,8 @@ void main(List<String> args) {
     gridsBuilt++;
     if (countsTowardStats) buildMsStats.add(gridBuildMs);
 
-    for (int p = 0; p < kPartitionsPerGrid; p++) {
-      if (written >= kCandidateTarget || attempts >= kMaxDrawAttempts) break;
+    for (int p = 0; p < args.partitionsPerGrid; p++) {
+      if (written >= args.target || attempts >= args.maxAttempts) break;
       attempts++;
 
       final partWatch = Stopwatch()..start();
@@ -354,8 +515,13 @@ void main(List<String> args) {
         );
       }
 
-      final isWarmup = written < kWarmupCandidates;
-      final id = 'hy9x9hard/${written.toString().padLeft(4, '0')}';
+      final isWarmup = written < args.warmup;
+      // ⚠️ THE PROFILE IS IN THE ID. It used to be the literal "hard", which
+      // was harmless while one profile existed and would have been a real
+      // defect the moment stage 2 drew three: every file would carry ids like
+      // hy9x9hard/0000 and a pooled analysis could not tell the arms apart.
+      final id =
+          'hy9x9${args.profile.name}/${written.toString().padLeft(4, '0')}';
 
       final row = <String, dynamic>{
         'kind': 'candidate',
@@ -368,7 +534,7 @@ void main(List<String> args) {
         'partitionIndexInGrid': p,
         'warmup': isWarmup,
         'cageCount': cages.length,
-        // ⚠️ PER-GRID cost, attributed to this row. At kPartitionsPerGrid == 1
+        // ⚠️ PER-GRID cost, attributed to this row. At --partitions-per-grid 1
         // it IS the per-candidate cost; above 1 it is amortized across this
         // grid's rows and must not be summed across them.
         'gridBuildMs': gridBuildMs,
@@ -393,7 +559,7 @@ void main(List<String> args) {
 
       written++;
       stdout.writeln('[hy] ${written.toString().padLeft(4, '0')}'
-          '/$kCandidateTarget  grid=$gridIndex seed=$gridSeed p=$p  '
+          '/${args.target}  grid=$gridIndex seed=$gridSeed p=$p  '
           'cages=${cages.length}  gridBuild=${_ms(gridBuildMs)}ms '
           'partition=${_ms(partitionMs)}ms ser=${_ms(serializeMs)}ms'
           '${isWarmup ? '  [WARMUP — excluded from stats]' : ''}');
@@ -404,7 +570,7 @@ void main(List<String> args) {
 
   runWatch.stop();
   final totalWallMs = runWatch.elapsedMicroseconds / 1000.0;
-  final capTripped = attempts >= kMaxDrawAttempts && written < kCandidateTarget;
+  final capTripped = attempts >= args.maxAttempts && written < args.target;
 
   final trailer = <String, dynamic>{
     'kind': 'trailer',
@@ -413,7 +579,7 @@ void main(List<String> args) {
     'complete': !capTripped,
     'label': kLabel,
     'candidatesWritten': written,
-    'warmupExcluded': min(kWarmupCandidates, written),
+    'warmupExcluded': min(args.warmup, written),
     'statisticsPopulation': partitionMsStats.length,
     'drawAttempts': attempts,
     'partitionRejected': rejected,
@@ -432,8 +598,8 @@ void main(List<String> args) {
 
   stdout.writeln('');
   stdout.writeln('══ PHASE A SUMMARY ═════════════════════════════════════════');
-  stdout.writeln('[hy] candidates written   $written of $kCandidateTarget');
-  stdout.writeln('[hy]   warmup (excluded)  ${min(kWarmupCandidates, written)}');
+  stdout.writeln('[hy] candidates written   $written of ${args.target}');
+  stdout.writeln('[hy]   warmup (excluded)  ${min(args.warmup, written)}');
   stdout.writeln('[hy]   statistics over    ${partitionMsStats.length}');
   final rejectRate = attempts > 0
       ? ' (${(100 * rejected / attempts).toStringAsFixed(1)}% of attempts)'
@@ -441,7 +607,7 @@ void main(List<String> args) {
   stdout.writeln('[hy] draw attempts        $attempts');
   stdout.writeln('[hy] partitioner rejected $rejected$rejectRate');
   stdout.writeln('[hy] solved grids built   $gridsBuilt'
-      '  (kPartitionsPerGrid=$kPartitionsPerGrid)');
+      '  (partitionsPerGrid=${args.partitionsPerGrid})');
   stdout.writeln('');
   stdout.writeln('[hy] grid build ms   median ${_ms(_median(buildMsStats))}'
       '  p99 ${_ms(_percentile(buildMsStats, 99))}');
@@ -454,7 +620,7 @@ void main(List<String> args) {
   stdout.writeln('');
 
   if (capTripped) {
-    stdout.writeln('[hy] ⚠️⚠️ ATTEMPT CAP TRIPPED at $kMaxDrawAttempts — the '
+    stdout.writeln('[hy] ⚠️⚠️ ATTEMPT CAP TRIPPED at ${args.maxAttempts} — the '
         'run stopped SHORT of its target.');
     stdout.writeln('[hy]    The trailer records complete:false. Rejection rate '
         'is the thing to look at.');

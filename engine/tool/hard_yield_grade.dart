@@ -297,9 +297,22 @@ void main(List<String> args) {
         'interleaved.');
   }
 
+  // ⭐ WHICH PROFILE DREW THIS FILE. Read through phase B's envelope to phase
+  // A's, which records it. Needed because stage 2 runs THREE profiles as three
+  // separate files: without it, an Easy-profile run's zero Hard keepers print
+  // as "NOT PROJECTABLE", which reads as a finding about Hard when this run
+  // never targeted Hard at all. Null when the chain is missing (a
+  // hand-assembled file), and every use below degrades to the old behaviour.
+  final sourceEnvelope = envelope['sourceEnvelope'];
+  final targetProfile = sourceEnvelope is Map
+      ? sourceEnvelope['difficultyProfile'] as String?
+      : null;
+
   stdout.writeln('[hyc] phase B envelope');
   stdout.writeln('[hyc]   run              ${envelope['run']}');
   stdout.writeln('[hyc]   source file      ${envelope['sourceFile']}');
+  stdout.writeln('[hyc]   draw profile     ${targetProfile ?? 'UNKNOWN'}'
+      '   ← the TARGET tier of this run; other tiers are byproducts');
   stdout.writeln('[hyc]   time limit       ${envelope['timeLimitSeconds']}s');
   stdout.writeln('[hyc]   source complete  ${envelope['sourceComplete']}');
   stdout.writeln('[hyc]   gate passed      ${trailer['gatePassed']}');
@@ -518,8 +531,11 @@ void main(List<String> args) {
     final band = keepers > 0
         ? '±${(100.0 / _sqrt(keepers.toDouble())).toStringAsFixed(0)}%'
         : 'n/a';
+    final mark = targetProfile == null
+        ? ''
+        : (tier == targetProfile ? '   ← TARGET' : '   (byproduct)');
     stdout.writeln('[hyc]   ${tier.padRight(8)} keepers ${keepers.toString().padLeft(5)}'
-        '   rows per keeper $perKeeper   (relative uncertainty $band)');
+        '   rows per keeper $perKeeper   (relative uncertainty $band)$mark');
   }
 
   stdout.writeln('');
@@ -533,14 +549,25 @@ void main(List<String> args) {
   stdout.writeln('[hyc]    verify it before PG3\'s run.');
   for (final entry in kPoolTargets.entries) {
     final keepers = tierCounts[entry.key] ?? 0;
+    final offTarget = targetProfile != null && entry.key != targetProfile;
     if (keepers == 0) {
+      // ⚠️ OFF-TARGET AND NOT-PROJECTABLE ARE DIFFERENT FACTS, and printing
+      // one for the other is how a run gets misread. Zero Hard keepers in an
+      // EASY-profile run says nothing about Hard — that run never drew for it.
+      // Zero keepers in the run's OWN target tier is the real finding.
+      final why = offTarget
+          ? '→ OFF-TARGET: this run drew the $targetProfile profile, so a zero '
+              'here is not a finding about ${entry.key}'
+          : '→ NOT PROJECTABLE: zero keepers in this sample'
+              '${targetProfile == null ? '' : ' — and this IS the target tier'}';
       stdout.writeln('[hyc]   ${entry.key.padRight(8)} target ${entry.value}'
-          '   → NOT PROJECTABLE: zero keepers in this sample');
+          '   $why');
       continue;
     }
     final rowsNeeded = (totalVerdicts / keepers) * entry.value;
+    final mark = offTarget ? '   (BYPRODUCT of the $targetProfile draw)' : '';
     stdout.writeln('[hyc]   ${entry.key.padRight(8)} target ${entry.value}'
-        '   → ~${rowsNeeded.round()} phase-B rows at this yield');
+        '   → ~${rowsNeeded.round()} phase-B rows at this yield$mark');
   }
 
   // ── TIMING, THREE BUCKETS ───────────────────────────────────────────────
