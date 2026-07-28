@@ -280,6 +280,17 @@ def _parse_puzzle(raw: dict, where: str) -> Puzzle:
     )
 
 
+def parse_puzzle(raw: dict, where: str) -> Puzzle:
+    """Public alias for `_parse_puzzle` -- ONE parser, no second copy.
+
+    `candidates_io` reads a different envelope (Phase A's JSONL) around the SAME
+    `KillerPuzzle.toJson()` payload. It delegates here rather than parsing the
+    payload itself, so the [r,c]/transpose bug class cannot be reintroduced by a
+    second reader. Zero behaviour change: this forwards and nothing else.
+    """
+    return _parse_puzzle(raw, where)
+
+
 def _parse_entry(raw: dict) -> Entry:
     entry_id = raw["id"]
     verdict = raw["verdict"]
