@@ -62,6 +62,11 @@ spike/.venv/
 **/__pycache__/
 .ruff_cache/
 
+# Measurement-run DATA (not results). Every row is regenerable from the seed
+# recorded in its own envelope, so this is derived output, not source. The
+# RESULT of a run is a committed markdown file under spike/results/.
+spike/runs/
+
 # ── Misc ──────────────────────────────────────────────────────────────────────
 *.class
 *.log
