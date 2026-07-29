@@ -133,15 +133,22 @@ const String kUniqueVerdict = 'UniqueSolution';
 /// v1 pool volumes from CLAUDE.md's pool scope, used ONLY to project how many
 /// candidates a target would cost at the measured yield.
 ///
-/// ⚠️ CARRIED WITH CLAUDE.md's OWN CAVEAT, WHICH IS NOT DECORATION: the
-/// tier→volume mapping is recorded POSITIONALLY as given (Easy smallest) and
-/// is NOT independently confirmed. CLAUDE.md says to verify it before PG3's
-/// run, because a mis-mapped volume is discovered only after multiple
-/// process-days. Every projection printed below inherits that caveat.
+/// ⭐ ALL SIX BUCKETS ARE SETTLED AT 4,000 — Easy/Medium/Hard x {6x6, 9x9},
+/// 24,000 puzzles (Rohan's call, recorded in CLAUDE.md's pool scope). The
+/// positional-as-given caveat this comment used to carry is DISCHARGED, not
+/// pending: no tier is unconfirmed and nothing here needs verifying before
+/// PG3's run. Easy read 1500 while it was a toppable hedge on a tier that
+/// might not have been buildable at all; the givens sweep proved it buildable
+/// at ~1:1 (N=12 givens) and it was raised.
+///
+/// ⚠️ THE MAP IS FLAT — KEYED BY TIER ONLY, NOT GRID-SIZE AWARE — AND THAT IS
+/// CORRECT ONLY BECAUSE ALL SIX BUCKETS CARRY THE SAME NUMBER. PG3 runs both
+/// geometries through this tool. A future scope in which 6x6 and 9x9 differ
+/// per tier needs a SECOND KEY here, not a re-tuned value.
 ///
 /// ⚠️ Expert is absent deliberately — omitted from v1 on both grid sizes.
 const Map<String, int> kPoolTargets = {
-  'easy': 1500,
+  'easy': 4000,
   'medium': 4000,
   'hard': 4000,
 };
@@ -748,12 +755,11 @@ void main(List<String> args) {
   stdout.writeln('');
   stdout.writeln('── PROJECTION to the v1 pool targets ──');
   stdout.writeln('[hyc] ⚠️ AN EXTRAPOLATION, NOT A MEASUREMENT. It scales one '
-      'small sample linearly,');
-  stdout.writeln('[hyc]    and it inherits CLAUDE.md\'s own caveat: the '
-      'tier→volume mapping is');
-  stdout.writeln('[hyc]    recorded POSITIONALLY as given and is NOT '
-      'independently confirmed —');
-  stdout.writeln('[hyc]    verify it before PG3\'s run.');
+      'small sample linearly.');
+  stdout.writeln('[hyc]    The TARGETS are settled — all six buckets at 4,000 '
+      '— so the uncertainty');
+  stdout.writeln('[hyc]    in this block is entirely in the YIELD, never in '
+      'the volumes.');
   for (final entry in kPoolTargets.entries) {
     final keepers = tierCounts[entry.key] ?? 0;
     final offTarget = targetProfile != null && entry.key != targetProfile;
