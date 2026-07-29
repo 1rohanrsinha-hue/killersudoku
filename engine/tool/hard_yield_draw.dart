@@ -241,9 +241,23 @@ double _median(List<double> values) => _percentile(values, 50);
 
 String _ms(double v) => v.toStringAsFixed(3);
 
+/// The only two grid sizes the engine is built for. `--grid-size` is validated
+/// against this rather than against a range, so an unsupported size is an
+/// argument error rather than a `GridConfig` nobody has tested.
+const Set<int> kSupportedGridSizes = {6, 9};
+
+/// ⚠️ DEFAULTS TO 9 SO EVERY HY INVOCATION IS UNCHANGED. The hard-yield run's
+/// rows are gitignored and regenerable from their seed alone, so the default
+/// path must keep producing the same stream — same filename, same ids, same
+/// payloads. The anchor diff (default vs the existing on-disk column, under a
+/// mask over the eleven wall-clock fields) is what proves that rather than
+/// asserting it.
+const int kDefaultGridSize = 9;
+
 /// The parsed command line.
 class _Args {
   _Args({
+    required this.gridSize,
     required this.profile,
     required this.seed,
     required this.target,
@@ -253,6 +267,7 @@ class _Args {
     required this.outDir,
   });
 
+  final int gridSize;
   final Difficulty profile;
   final int seed;
   final int target;
@@ -265,7 +280,7 @@ class _Args {
 const String _usageText = '''
 usage: dart run --enable-asserts tool/hard_yield_draw.dart \\
          --profile <beginner|easy|medium|hard> --seed <int> --target <int> \\
-         [--warmup <int>] [--partitions-per-grid <int>] \\
+         [--grid-size <6|9>] [--warmup <int>] [--partitions-per-grid <int>] \\
          [--max-attempts <int>] [--out-dir <path>]
 
 REQUIRED, deliberately without defaults:
@@ -278,6 +293,11 @@ REQUIRED, deliberately without defaults:
   --target    total rows to write, INCLUDING the warmup prefix.
 
 OPTIONAL:
+  --grid-size             default $kDefaultGridSize. 6 or 9 — the geometry the
+                          whole run uses, read from a GridConfig and never a
+                          literal (invariant #4). The profile table is selected
+                          per size by CageSizeProfile.forDifficulty, so 6x6
+                          Easy is the 6x6 Easy row, not the 9x9 one.
   --warmup                default $kDefaultWarmup
   --partitions-per-grid   default $kDefaultPartitionsPerGrid (fresh grid per candidate)
   --max-attempts          default target * $kDefaultAttemptsPerTarget
@@ -319,6 +339,7 @@ _Args _parseArgs(List<String> argv) {
   }
 
   const known = {
+    'grid-size',
     'profile',
     'seed',
     'target',
@@ -341,6 +362,13 @@ _Args _parseArgs(List<String> argv) {
     if (parsed == null) _usage('--$key must be an integer, got "$raw"');
     if (parsed < min) _usage('--$key must be >= $min, got $parsed');
     return parsed;
+  }
+
+  // Membership, not a range: 7 and 8 parse as ints and are not grids.
+  final gridSize = requireInt('grid-size', fallback: kDefaultGridSize);
+  if (!kSupportedGridSizes.contains(gridSize)) {
+    _usage('--grid-size must be one of ${kSupportedGridSizes.join(', ')}; '
+        'got $gridSize');
   }
 
   final profileName = values['profile'];
@@ -378,6 +406,7 @@ _Args _parseArgs(List<String> argv) {
   }
 
   return _Args(
+    gridSize: gridSize,
     profile: profile,
     seed: requireInt('seed', min: 0),
     target: target,
@@ -397,14 +426,23 @@ void main(List<String> argv) {
   final outDir = Directory(args.outDir);
   outDir.createSync(recursive: true);
 
-  final config = GridConfig.classic9();
+  final config =
+      args.gridSize == 6 ? GridConfig.six() : GridConfig.classic9();
+  // ⭐ THE PROFILE IS SELECTED PER SIZE, not per name. forDifficulty branches on
+  // config.size, so 6x6 Easy draws the 6x6 Easy weights — whose derivation is
+  // its own and deliberately skews one size smaller than the 9x9 row.
   final profile = CageSizeProfile.forDifficulty(args.profile, config);
 
   // Seed and target are IN THE FILENAME so a stage-2 run cannot silently
   // clobber stage 1's data. Same seed and same target means the same run, and
   // overwriting it is then intended — but it is announced.
-  final fileName =
-      'candidates_9x9_${args.profile.name}_s${args.seed}_n${args.target}.jsonl';
+  //
+  // ⚠️ THE SIZE IS IN THE FILENAME TOO, and it is derived from the config
+  // rather than restated. Two runs at the same seed, target and profile but
+  // different geometry are DIFFERENT runs, and a shared name would have let
+  // one silently overwrite the other.
+  final fileName = 'candidates_${config.size}x${config.size}_'
+      '${args.profile.name}_s${args.seed}_n${args.target}.jsonl';
   final file = File('${outDir.path}/$fileName');
   final existed = file.existsSync();
 
@@ -520,8 +558,11 @@ void main(List<String> argv) {
       // was harmless while one profile existed and would have been a real
       // defect the moment stage 2 drew three: every file would carry ids like
       // hy9x9hard/0000 and a pooled analysis could not tell the arms apart.
-      final id =
-          'hy9x9${args.profile.name}/${written.toString().padLeft(4, '0')}';
+      // ⚠️ AND THE SIZE IS IN IT for the same reason the profile is — a pooled
+      // analysis across grid sizes must be able to tell the arms apart. Read
+      // off the config, so it cannot disagree with the geometry that drew it.
+      final id = 'hy${config.size}x${config.size}${args.profile.name}/'
+          '${written.toString().padLeft(4, '0')}';
 
       final row = <String, dynamic>{
         'kind': 'candidate',
