@@ -22,3 +22,5 @@ export 'src/cage_size_profile.dart';
 export 'src/cage_partitioner.dart';
 export 'src/killer_generator.dart';
 export 'src/givens_digger.dart';
+export 'src/pack_format.dart';
+export 'src/kpz1.dart';
