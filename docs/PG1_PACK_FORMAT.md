@@ -65,10 +65,17 @@ internal nicety; this format promotes it to load-bearing, because relaxing it wo
 change every stored hash. See the format-dependency note under "Obligations this format
 creates".
 
-**F2 — `engine/` has ZERO dependencies today** (`dependencies:` empty; `dev_dependencies:` are
-`lints` and `test`), and there is no hashing anywhere in it. A SHA-256 needs one — resolved by
-decision **D3**, which keeps `engine/lib` dependency-free and keeps the shipped app's
-dependency footprint unchanged.
+**F2 — `engine/` has ZERO RUNTIME dependencies** (`dependencies:` empty; `dev_dependencies:` are
+`lints`, `test` and `crypto`), and there is no hashing in `engine/lib`. A SHA-256 needs a package
+— resolved by decision **D3**, which keeps `engine/lib` dependency-free and keeps the shipped
+app's dependency footprint unchanged.
+
+✅ **REALISED BY THE PHASE-D COMMIT, NOT CONTRADICTED.** `crypto` arrived as a **dev**
+dependency, so **`dependencies:` is still empty** and the runtime claim above stands untouched —
+only the DEV list grew. `app/` depends on this package by path and does not inherit dev-deps; the
+digest is computed tool-side; and `engine/lib/src/kpz1.dart` carries no `package:` import at all,
+which is the greppable form of **D3**'s promise. ⚠️ Hashing now exists in `engine/tool/`, which is
+why the clause above is scoped to `engine/lib` rather than to the package.
 
 **F3 — the content hash becomes a de-facto lock on the FROZEN files.** `regenerate(id)` runs
 `CagePartitioner` over a seeded stream, so lifting the freeze on
@@ -492,10 +499,13 @@ storing (finding F1). **That obligation lands WITH the builder code, as its own 
 same commit** — not with this document. Recorded here so the dependency is on the record even
 though the test comes later.
 
-**On the engine package — `crypto` as a `dev_dependency`** (decision D3). ⚠️ A pubspec change;
-CLAUDE.md's *"a pubspec change is not complete until an iOS build has run"* rule is about
-`app/pubspec.yaml` and `Podfile.lock` and does not bind a pure-Dart package with no plugins —
-but call it out explicitly at that code commit rather than letting it pass unremarked.
+✅ **On the engine package — `crypto` as a `dev_dependency` (decision D3) — LANDED with phase D.**
+⚠️ A pubspec change; CLAUDE.md's *"a pubspec change is not complete until an iOS build has run"*
+rule is about `app/pubspec.yaml` and `Podfile.lock` and does not bind a pure-Dart package with no
+plugins — **and that callout WAS made explicitly at that commit**, so both halves of this
+obligation are discharged: the dependency is a dev one, and the reason the iOS rule does not
+reach it was stated rather than passed over. **Kept rather than deleted** — it is the record of
+why, and a future reader meeting `crypto` in the pubspec needs it.
 
 **On the freeze — one line, the substance lives elsewhere.** The content hash gives the freeze
 on `cage_partitioner.dart` and `cage_size_profile.dart` **a new reason to hold** (finding F3).
