@@ -67,6 +67,13 @@ spike/.venv/
 # RESULT of a run is a committed markdown file under spike/results/.
 spike/runs/
 
+# ── PG3 pool-build OUTPUT (pool/ itself is source; pool/out/ is not) ──────────
+# Shard directories, packs and the manifest the offline run produces. Derived
+# output: every puzzle regenerates from the genSeed recorded in its own shard
+# envelope. The SHIPPED pool is promoted into app/assets/ as its own reviewed
+# act; nothing here is ever staged from pool/out/.
+pool/out/
+
 # ── Misc ──────────────────────────────────────────────────────────────────────
 *.class
 *.log
