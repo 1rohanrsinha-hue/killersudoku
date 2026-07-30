@@ -129,11 +129,20 @@ a pool of duplicates that every downstream count reports as healthy.
 **The value:** `STRIDE = 10,000,000`, against a worst-case per-shard `gridIndex` of ~200,000 (shard
 size 5,000 × the 40× attempt cap). Roughly 50× headroom, free, in a 64-bit seed space.
 
+⭐ **AND IT IS GUARDED, NOT MERELY DOCUMENTED.** The relation is executable —
+**`shardSize × 40 < STRIDE`**, where 40 is `kDefaultAttemptsPerTarget`, read off both draw tools
+rather than assumed — checked by **`pg3_assert_stride_safe`** at **every** launch of `run_pool.sh`
+and `tune_shards.sh`, and pinned in `pool/lib_test.sh` from **both** sides: it clears at 249,999
+and **refuses at 250,000**. A guard that never rejects is not a guard.
+
 **Distinct `armBase` per arm as well.** The 9×9 Medium/Hard arm and the 9×9 Easy arm both draw the
 **Easy profile at 9×9**, so overlapping intervals across arms would have the dig arm digging the
 very grids the givens-free arm already shipped as Medium and Hard. Not a correctness failure — the
 puzzles differ — but the pool would carry structure it does not advertise, and separating the arms
-costs nothing.
+costs nothing. ⭐ **And the separation is GUARDED, not merely asserted to cost nothing:**
+`pg3_assert_arms_disjoint` requires each arm's whole reach — `armBase + maxShards × STRIDE` — to
+fall **strictly below** the next base, checked at every launch and pinned in `pool/lib_test.sh`
+including the rejection of a pair spaced **exactly** the reach.
 
 ### ⛔ INVARIANT A — A CP-SAT CAP HIT ABORTS THE SHARD. IT NEVER DROPS THE ROW.
 
@@ -201,12 +210,35 @@ overlaps its neighbours anyway.
 
 ## 2. The pipeline — A → B → C → D → E
 
-One shard is a sequential five-phase pipeline in its own directory. **Three of those five phases
-are existing tools, run unchanged.**
+**A shard is a sequential FOUR-phase pipeline in its own directory — A→D.** Phase E is pool-level.
 
-⚠️ **The table below has six rows because A and A′ are ALTERNATIVES, not successive phases** — a
-shard runs one or the other, never both. Either way the shard is five phases, three of them
-unchanged tools.
+⚠️ **THREE DIFFERENT COUNTS LIVE IN THIS SECTION AND THEY ARE DIFFERENT NUMBERS ON PURPOSE.**
+Stated as a list because the previous version of this paragraph collapsed them and was wrong for
+it, and because a bare "three of four" invites a reader to recount from the table and get a fourth
+answer:
+
+- **6 TABLE ROWS** — A, A′, B, C, D, E.
+- **5 PIPELINE PHASES** — A(/A′), B, C, D, E. **A′ is an ALTERNATIVE IMPLEMENTATION of phase A, not
+  a phase of its own**: a shard runs one or the other, never both.
+- **4 SHARD PHASES** — A(/A′), B, C, D. **Phase E is not among them.**
+
+⚠️ **The unchanged count splits on the same distinction.** **FOUR ROWS are marked UNCHANGED** (A,
+A′, B, C), but **a shard runs THREE unchanged phases** — its one draw tool, then B, then C. Only
+**D** is new to the shard; **E** is the pipeline's other new tool and runs once for the whole pool.
+*(Counted by hand: `rows` and `phases` are not in the counted-phrase sweep's noun list, so the
+sweep cannot see any of these claims.)*
+
+⛔ **PHASE E IS NOT A SHARD PHASE — a correction to this document's original A→E framing, made
+against the built harness (`24ca37e`).** `pg3_manifest.dart` scans every pack on disk, checks id
+uniqueness across the whole pool, and **aborts when an in-scope bucket is short of target, with no
+escape flag.** On shard 1 of ~100 every bucket is short, so a per-shard phase E would abort every
+shard until the last one — and **that abort would be indistinguishable from a real failure**, which
+is the worst property an unattended run can have. It would also put ~100 shards in contention over
+one `manifest.json`.
+
+**The rest of this document already assumed the pool-level reading**, which is why the A→E framing
+was the outlier rather than the rule: `DONE` is written after **phase D** (§4), the wave loop calls
+`--tally` *between* waves (§4), and §7 calls phase E *"the one process that sees every pack."*
 
 | phase | tool | what it does | status |
 |---|---|---|---|
@@ -215,7 +247,7 @@ unchanged tools.
 | **B** | `spike/cpsat/run_hard_yield.py` + `model.py` | CP-SAT uniqueness adjudication | **UNCHANGED** |
 | **C** | `engine/tool/hard_yield_grade.dart` | grades the uniques; emits `tier` and `hardestRung` | **UNCHANGED** |
 | **D** | `engine/tool/pg3_pack.dart` | routes graded keepers to per-tier packs; KPZ1 + hash | **NEW** |
-| **E** | `engine/tool/pg3_manifest.dart` | selection, `fileHash`, id uniqueness, duplicate-`h` report | **NEW** |
+| **E** | `engine/tool/pg3_manifest.dart` | selection, `fileHash`, id uniqueness, duplicate-`h` report | **NEW — POOL-LEVEL, run ONCE** |
 
 **Why the process split is kept rather than fused into one program.** Each phase is separately
 timed, separately killable, and separately resumable; phase B stays unchanged for a third
@@ -285,8 +317,9 @@ the wave loop (§4) does not depend on the projection being right.
 
 ## 4. The sharded driver (Model Y)
 
-**A shard is one `run_shard.sh` invocation:** phases A→E, one `genSeed`, one directory, nothing
-shared. `run_pool.sh` launches shards in **waves of `--concurrency`**.
+**A shard is one `run_shard.sh` invocation:** phases **A→D**, one `genSeed`, one directory, nothing
+shared. `run_pool.sh` launches shards in **waves of `--concurrency`**, and invokes **phase E once,
+at pool level**, after the loop converges (§2).
 
 | parameter | purpose |
 |---|---|
@@ -295,7 +328,8 @@ shared. `run_pool.sh` launches shards in **waves of `--concurrency`**.
 | `--seed-stride` | default 10,000,000 — **invariant S**, and the value is what is tunable |
 | `--shard-size` | candidates per shard; bounded by phase B memory (G4) |
 | `--concurrency` | shards running at once; bounded by cores, measured (§8) |
-| `--per-tier-target` | per-shard tier target |
+| `--bucket-target` | per-**BUCKET** target, default 4,000 — the pool target the wave loop compares the tally against. ⛔ **Six buckets `(gridSize, tier)`, never six tiers.** *(Renamed from `--per-tier-target`, described here as a "per-shard tier target" — a quantity NO tool accepts: phase D takes only `--emission-cap`, and the only per-shard bound is `--shard-size`.)* |
+| `--run-label` | shard-directory prefix, default = `--arm`. Keeps a tuning run's directories outside the production glob — `9x9-mh-s*` does not match `9x9-mh-tune-s*` — so a tuning seed is never inverted against the production `armBase`, where it would be off-grid and refused |
 | `--emission-cap` | the should-never-bind net (§5) |
 | `--cpsat-time-limit` | passed to phase B; 60 s, the value every run to date used |
 | `--dig-node-budget` | **`9x9-easy` only, REQUIRED there, no default** (PG2) |
@@ -311,8 +345,38 @@ shared. `run_pool.sh` launches shards in **waves of `--concurrency`**.
    exists — acceptable for a measurement run, dangerous for an unattended production one. The guard
    lives in the orchestrator: **refuse to launch into a directory holding a `DONE` marker or a
    trailer-bearing phase-A file, unless `--force`.**
-4. **`DONE` written only after phase D succeeds**, which makes resume trivial: re-launch, completed
-   shards skip, incomplete shard directories are removed and their seeds retired (invariant A).
+4. **`DONE` written only after phase D succeeds**, which makes resume trivial: re-launch, and
+   completed shards skip.
+
+   ⛔ **CORRECTION — this bullet read *"incomplete shard directories are removed and their seeds
+   retired."* THAT WAS WRONG, and it is corrected here rather than reworded.** It is not a phrasing
+   preference: **removing the directory destroys the retirement it claims to perform.**
+
+   **The shard directory's EXISTENCE is what retires the seed.** `pg3_next_shard_index` scans
+   `runs/<label>-s*`, inverts each name to `k = (genSeed − armBase) / STRIDE`, and returns
+   `max(k) + 1`. Delete a directory and **`k` REGRESSES** — the next resume re-issues a spent seed,
+   redraws the identical population, and writes it under a second `packId`. That is duplicate
+   content produced by the recovery path: **the invariant-S failure arriving through resume instead
+   of through the launcher, and invisible to every count that would report on it.**
+
+   **Nothing else on disk can serve as the ledger**, and each was checked against the tools rather
+   than assumed:
+
+   - **`packs/`** records only *successful* seeds — an aborted shard writes zero packs by
+     construction, since `writePacks` is `runPhaseD`'s last statement. The seed that must not be
+     re-issued is exactly the one absent. It under-records successes too: a shard whose keepers all
+     stalled writes **no pack at all and still exits 0**.
+   - **`manifest.json`** is a *selection*, not an inventory — `buildManifest` lists
+     `selection.listed` only, so reserve packs are deliberately absent — and it does not exist
+     until finalization.
+   - **A counter file** would be a second source of truth able to drift from the directories, and a
+     `kill -9` would leave it unwritten. Same reasoning that declined the provenance sidecar
+     (**D4**).
+
+   ⚠️ **The `DONE` / `ABORTED` marker is for DIAGNOSIS and for the launch guard — NOT for
+   durability.** An orphan directory carrying no marker at all still retires its seed correctly;
+   `run_pool.sh` stamps it `ABORTED` on the next run only so it is diagnosable. **Therefore: mark,
+   never delete.**
 
 **The wave loop.** After each wave, `pg3_manifest.dart --tally` scans `pool/out/packs/` and prints
 plain `<grid> <tier> <count>` lines — one per pool bucket, zeros included; the orchestrator sums
