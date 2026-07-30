@@ -315,11 +315,19 @@ shared. `run_pool.sh` launches shards in **waves of `--concurrency`**.
    shards skip, incomplete shard directories are removed and their seeds retired (invariant A).
 
 **The wave loop.** After each wave, `pg3_manifest.dart --tally` scans `pool/out/packs/` and prints
-plain `tier count` lines; the orchestrator sums them and launches another wave only while a wanted
-tier is short. ⭐ **The arm's shard count is therefore not fixed in advance — it self-corrects
-against the measured yield**, so a mis-sized projection costs one extra wave rather than a re-run.
-JSON parsing stays in the one process that already owns it; the shell does integer arithmetic and
-nothing else.
+plain `<grid> <tier> <count>` lines — one per pool bucket, zeros included; the orchestrator sums
+them and launches another wave only while a wanted **bucket** is short. ⭐ **The arm's shard count
+is therefore not fixed in advance — it self-corrects against the measured yield**, so a mis-sized
+projection costs one extra wave rather than a re-run. JSON parsing stays in the one process that
+already owns it; the shell does integer arithmetic and nothing else.
+
+⚠️ **THREE FIELDS, NOT TWO — THIS DOCUMENT SPECIFIED TWO, AND TWO WAS WRONG.** The pool is six
+buckets, so a tier alone does not name one: an orchestrator reading `hard <count>` sums 6×6 and 9×9
+Hard together and would stop the `6x6-all` arm on inventory the `9x9-mh` arm produced. Each arm
+draws ONE geometry, so the loop must filter the tally by the arm's geometry before comparing against
+target — and the grid field is what lets a shell do that with `read` alone. Zeros are printed so the
+shell never has to handle a missing key. **The tally mechanism is listed REVISABLE in the Status
+section; this is that latitude being used, not a decision being reopened.**
 
 ---
 
@@ -338,14 +346,32 @@ write an unbounded pack into an unattended run. Same job and same justification 
 `SolverBudget.standard` under PG2: it converts an unbounded surprise into a bounded, reported one.
 
 **Lever 2 — DRAW STOP (per arm, orchestrator): where over-delivery is actually solved.** The wave
-loop stops launching once every wanted tier has reached target — which, Hard being scarcest
+loop stops launching once every wanted bucket has reached target — which, Hard being scarcest
 everywhere, means "stop when Hard is satisfied."
 
 **Lever 3 — MANIFEST SELECTION (phase E): what SHIPS, decided separately from what EXISTS.** ⭐ PG1
 defines the manifest as *"which packs make up each tier's shipped pool"* — **a selection, not an
-inventory.** Phase E lists packs per tier in deterministic `packId` order until the tier's target
-is met. Selection overshoots to the nearest pack boundary, because a pack is the granule; packs are
-never trimmed, since trimming would mint `i` gaps for a cosmetic reason.
+inventory.** Phase E lists packs per **BUCKET** in deterministic `packId` order until that bucket's
+target is met. Selection overshoots to the nearest pack boundary, because a pack is the granule;
+packs are never trimmed, since trimming would mint `i` gaps for a cosmetic reason.
+
+⛔ **THE SELECTION KEY IS THE BUCKET `(gridSize, tier)`, NEVER THE TIER ALONE — AND PG1's PHRASING,
+QUOTED ABOVE, IS WHAT MAKES THE MISTAKE EASY.** The pool is **six buckets at 4,000**, so `9x9-hard`
+and `6x6-hard` carry separate targets. A tier-keyed selection holding 4,000 9×9 Hard packs and no
+6×6 Hard packs reads *"hard: 4,000"*, satisfies its target, and writes a manifest in which **6×6
+Hard is simply absent** — nothing throws, every count it prints agrees, and the app ships a tier
+with no puzzles in it. It is the same defect CLAUDE.md flags on `kPoolTargets` (*tier-keyed, and
+correct only because all six buckets carry the same number*). **Phase E is where the second key
+stops being anticipated and becomes required, because phase E is the process that decides ABSENCE.**
+
+⛔ **AN IN-SCOPE BUCKET THAT CANNOT REACH TARGET ABORTS, WITH NOTHING WRITTEN.** No escape flag. A
+manifest listing a three-quarters-full Hard bucket is the partial-pack failure one level up: it
+ships, and every count agrees. `--tally` is the tool for looking at a pool mid-build, and PG4's
+small pool passes `--target 100` rather than asking for a softer bar.
+
+⛔ **A PACK OUTSIDE THE SIX BUCKETS IS RESERVE, REPORTED, NEVER A FAILURE.** A `beginner` or
+`expert` pack has no target and therefore cannot be short. A stray pack must not be able to fail a
+run that is otherwise complete.
 
 | 6×6 Medium, worst case | |
 |---|---|
@@ -404,8 +430,8 @@ run PG4.
 | **3** | Uniqueness — CP-SAT, never the Dart search | only rows phase B returned `UniqueSolution` reach the pack; invariant A makes that set deterministic | phase B (build) **and** PG4 re-adjudicates its sample |
 | **4** | Drift tripwire | `h` = `sha256-128` over the canonical bytes, computed tool-side; shard replay is the `regenerate` path | PG4 and every top-up |
 | **5** | Checked redundancies | `id == format(packId, i)` and nibble-count `== pack.givens` asserted **at write time**; `tierFor(r, config) == pack.tier` holds by construction since routing *is* `tierFor`; geometry duplicated into `p`; `count == puzzles.length` | phase D (write) **and** PG4 re-derives independently |
-| **6** | Global id uniqueness across the whole manifest | strided seeds × per-tier `index` from 0 make it structural; phase E is the one process that sees every pack | phase E **and** PG4 **and** every top-up |
-| **7** | Duplicate-content report | `h` present on every record; phase E reports duplicates across packs | phase E (report) **and** PG4 |
+| **6** | Global id uniqueness across the whole manifest | strided seeds × per-pack `index` from 0 make it structural; phase E is the one process that sees every pack | phase E **and** PG4 **and** every top-up |
+| **7** | Duplicate-content report | `h` present on every record; phase E reports duplicates across packs, distinguishing a **duplicate puzzle** (same `h`, same `p`) from a **hash collision** (same `h`, different `p`) | phase E (report) **and** PG4 |
 
 **Check 5's `tierFor` row is a checked redundancy, not a tautology.** Phase D routes *by* our
 grader's tier, so the equality holds when the writer is correct — and PG4 re-derives it from the
