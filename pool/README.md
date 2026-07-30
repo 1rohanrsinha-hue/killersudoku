@@ -175,17 +175,17 @@ Rohan runs these; nothing here is run from a Claude session.
 
 ```bash
 # See everything without executing anything — start here.
-bash pool/run_pool.sh --arm 9x9-mh --shard-size 5000 --concurrency 4 \
+bash pool/run_pool.sh --arm 9x9-mh --shard-size 5000 --concurrency 8 \
      --out-root pool/out --dry-run
 
 # One arm.
-bash pool/run_pool.sh --arm 9x9-mh   --shard-size 5000 --concurrency 4 --out-root pool/out
-bash pool/run_pool.sh --arm 6x6-all  --shard-size 5000 --concurrency 4 --out-root pool/out
-bash pool/run_pool.sh --arm 9x9-easy --shard-size 5000 --concurrency 4 --out-root pool/out \
+bash pool/run_pool.sh --arm 9x9-mh   --shard-size 5000 --concurrency 8 --out-root pool/out
+bash pool/run_pool.sh --arm 6x6-all  --shard-size 5000 --concurrency 8 --out-root pool/out
+bash pool/run_pool.sh --arm 9x9-easy --shard-size 5000 --concurrency 8 --out-root pool/out \
      --dig-node-budget 100000
 
 # Then, once every arm is built, the manifest — ONCE, at pool level.
-bash pool/run_pool.sh --arm 9x9-mh --shard-size 5000 --concurrency 4 \
+bash pool/run_pool.sh --arm 9x9-mh --shard-size 5000 --concurrency 8 \
      --out-root pool/out --max-waves 0 --finalize
 ```
 
@@ -220,11 +220,39 @@ bounds.** Conflating them is how a run that sizes fine on paper thrashes.
 
 ### Tuned `--concurrency`
 
-> **NOT YET MEASURED.** Run `bash pool/tune_shards.sh --out-root pool/out` and
-> transcribe the chosen value here, with the date and the per-shard skew it was
-> chosen against.
+> ⭐ **TUNED VALUE: `--concurrency 8`** — measured **2026-07-30** by the
+> shard-count run (`pool/tune_shards.sh`) on the **`9x9-mh`** arm, at fixed total
+> work per level.
 >
-> ⛔ **Recorded here, never baked into a script.**
+> | concurrency | total wall | speedup vs c=2 | per-shard wall |
+> |---|---|---|---|
+> | 2 | **127 s** | 1.00 (baseline) | ~31 s |
+> | 4 | **72 s** | **1.76×** | ~35 s |
+> | 8 | **52 s** | **2.44×** | ~51 s |
+>
+> ⭐ **Per-shard wall ROSE as concurrency climbed — 31 → 35 → 51 s — and total
+> throughput rose anyway.** Shards landing on efficiency cores are individually
+> slower but add net throughput, so **the curve did NOT plateau at the 4
+> performance cores.** That was the open question this run existed to answer,
+> and the answer was not the obvious one.
+>
+> ⚠️ **Sub-linear speedup is the expected shape, not a defect:** 4× the
+> concurrency buys 2.44× the throughput *because* per-shard wall rises. Wall
+> clock is `max(shard)`, never `total / N`.
+>
+> **The three rows are internally consistent with batching** — worth one line as
+> a check on the measurement rather than a restatement of it. At c=2 the 8
+> shards run as 4 batches (4 × 31 = 124 s against 127 measured), at c=4 as 2
+> batches (2 × 35 = 70 against 72), at c=8 as a single batch (51 against 52).
+> All three agree within ~3 s of orchestration overhead.
+>
+> **Why 8 and not higher:** it leaves 2 of the 10 cores for the OS on an active
+> machine. ⚠️ **The knee above 8 was NOT measured** — c=10 might be marginally
+> faster, and this record does not claim otherwise.
+>
+> ⛔ **`--concurrency` stays a `run_pool.sh` PARAMETER. Recorded here, never
+> baked into a script** — a tuned constant in `lib.sh` would silently follow this
+> repo onto a machine with a different core layout.
 
 ---
 
@@ -255,7 +283,7 @@ silently matched nothing would stop the loop with a bucket at zero.
 ```bash
 shellcheck -x pool/*.sh     # the analyzer-equivalent gate; must be 0
 bash -n pool/<file>.sh      # syntax
-bash pool/lib_test.sh       # 62 assertions over the pure layer
+bash pool/lib_test.sh       # 74 assertions over the pure layer
 bash pool/run_shard.sh ... --dry-run [--simulate-fail A|B|C|D]
 ```
 
@@ -263,9 +291,16 @@ bash pool/run_shard.sh ... --dry-run [--simulate-fail A|B|C|D]
 production** — cap hits stand at 0 across 12,500+ adjudications — and would otherwise
 ship entirely unexercised. It is dry-run-gated; it is a review aid, not a kill switch.
 
-**What none of this covers, stated rather than papered over:** concurrency behaviour,
-phase B's real memory ceiling, and how the tools behave under load. Those are the
-dry-run-then-one-real-shard path, not a test.
+**What none of this covers, stated rather than papered over:** `run_pool.sh`'s wave
+loop — the waves, the between-wave tally, the four stop conditions — which has still
+never run; phase B's real memory ceiling; and how the tools behave under sustained
+load. Those are the dry-run-then-one-real-shard path, not a test.
+
+⭐ **Concurrency itself has come OFF that list.** The shard-count run drove 8
+concurrent shards live (see the tuned value above), and that is the same
+launch-and-`wait` shape `run_pool.sh` uses — **but `run_pool.sh`'s own loop around
+it remains unexercised**, which is why the wave loop stays listed and concurrency
+no longer is.
 
 ⚠️ **These scripts target bash 3.2** (the macOS system bash — no associative arrays,
 no `mapfile`, no `EPOCHREALTIME`), and regexes are built into variables because 3.2
