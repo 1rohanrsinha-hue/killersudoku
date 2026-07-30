@@ -163,12 +163,35 @@ fi
 # ── one level ──────────────────────────────────────────────────────────────
 #
 # Launches SHARDS shards in batches of LEVEL, times the WHOLE level, and
-# records each shard's own wall to a sidecar so the P/E skew survives into the
-# report.
+# records each shard's own wall so the P/E skew survives into the report.
+#
+# ⛔ RETURNS ITS RESULTS IN GLOBALS, AND IS CALLED AS A PLAIN COMMAND — NEVER IN
+# `$( )`. That is the fix for the defect this function shipped with. It was
+# called as `LEVEL_WALL=$(run_level "$LEVEL")`, which runs the body in a
+# SUBSHELL, so every `K=$(( K + 1 ))` was discarded on return and each level
+# re-drew the PREVIOUS level's seeds. The seed plan printed k=0..7 / 8..15 /
+# 16..23 from a separate main-shell variable and was right; execution replayed
+# k=0..7 three times. Levels 4 and 8 then hit the no-overwrite guard on all
+# eight shards — which is the guard doing its job, and the only reason no
+# duplicate content reached packs/.
+#
+# Two consequences, both deliberate:
+#   - K advances in the MAIN shell, so execution matches the printed plan.
+#   - the function writes NOTHING to stdout. Every diagnostic goes to stderr via
+#     pg3_warn, matching run_pool.sh's tally_filtered, which had this right. If
+#     a future edit wraps this call in `$( )` again, there is no stdout to
+#     capture and therefore nothing to corrupt.
+#
+# Sets: LEVEL_WALL, LEVEL_WALL_LIST, LEVEL_FAILED, LEVEL_FAILED_DETAIL
 run_level() {
   local level=$1
   local launched=0 t_level_start t_level_end
-  local batch pids seeds n j st seed log t0 t1
+  local batch pids seeds n j st seed log t0 t1 w
+
+  LEVEL_WALL=0
+  LEVEL_WALL_LIST=""
+  LEVEL_FAILED=0
+  LEVEL_FAILED_DETAIL=""
 
   t_level_start=$(date +%s)
 
@@ -207,9 +230,33 @@ run_level() {
     while [ "$j" -lt "$n" ]; do
       st=0
       wait "${pids[$j]}" || st=$?
+      log="$TUNE_DIR/c${level}-s${seeds[$j]}.log"
+
       if [ "$st" -ne 0 ]; then
-        say "[tune]   ⛔ genSeed ${seeds[$j]} aborted (exit $st) — seed spent, k moved on"
+        LEVEL_FAILED=$(( LEVEL_FAILED + 1 ))
+        # ⚠️ Reported for WHAT IT IS. This line used to read "aborted (exit $st)
+        # — seed spent, k moved on", and all three clauses were false for the
+        # exit-2 case that actually fired.
+        pg3_warn "[tune]   ⛔ genSeed ${seeds[$j]} — exit $st: $(pg3_shard_exit_label "$st")"
+        pg3_warn "[tune]      log: $log"
+        LEVEL_FAILED_DETAIL="${LEVEL_FAILED_DETAIL}    genSeed ${seeds[$j]}  exit $st  $(pg3_shard_exit_label "$st")
+"
       fi
+
+      # ⚠️ COLLECTED FROM THE SEEDS THIS LEVEL ACTUALLY LAUNCHED, never from a
+      # `c<level>-s*.log.wall` glob. A glob also matches sidecars left by an
+      # EARLIER run of the same level at different seeds — and since a failed
+      # run is followed by a re-run at fresh k, that is the common case, not an
+      # edge one. It would silently mix a dead run's zeros into this run's skew
+      # statistics.
+      if [ -f "$log.wall" ]; then
+        w=$(cat "$log.wall")
+        if pg3_is_integer "$w"; then
+          LEVEL_WALL_LIST="${LEVEL_WALL_LIST}${w}
+"
+        fi
+      fi
+
       j=$(( j + 1 ))
     done
 
@@ -217,7 +264,7 @@ run_level() {
   done
 
   t_level_end=$(date +%s)
-  printf '%s\n' "$(( t_level_end - t_level_start ))"
+  LEVEL_WALL=$(( t_level_end - t_level_start ))
 }
 
 # ── run every level, then report ───────────────────────────────────────────
@@ -232,11 +279,50 @@ run_level() {
 BASE_WALL=""
 for LEVEL in "${LEVEL_ARRAY[@]}"; do
   say "── concurrency $LEVEL"
-  LEVEL_WALL=$(run_level "$LEVEL")
-  [ "$LEVEL_WALL" -gt 0 ] || LEVEL_WALL=1   # integer-second floor, see the caveat
+
+  # ⛔ CALLED AS A PLAIN COMMAND, NOT IN `$( )` — see run_level's header. This
+  # single character of punctuation is the difference between k advancing and
+  # every level replaying the first level's seeds.
+  run_level "$LEVEL"
+
+  # ⛔ ANY NON-ZERO SHARD IS A HARD FAILURE OF THE WHOLE TUNING RUN.
+  #
+  # This replaces a `|| LEVEL_WALL=1` fallback that fabricated a wall of one
+  # second and then emitted a report row from it. The discipline is invariant
+  # A's, one level up: a level in which a shard did not complete has NO valid
+  # max(shard), so there is no number to report — and manufacturing one is
+  # exactly what let a level of eight refusals print 8,000 candidates/second at
+  # a 125x speedup. **Do not manufacture a value when the real one is
+  # undefined.**
+  #
+  # It also stops this script masking a REAL future failure: an invariant-A
+  # abort (exit 1) under concurrency — a genuine CP-SAT cap hit, say — would
+  # otherwise be smoothed into a plausible-looking report row.
+  if [ "$LEVEL_FAILED" -ne 0 ]; then
+    {
+      printf 'RUN ABORTED at concurrency %s — %s of %s shards did not complete.\n' \
+        "$LEVEL" "$LEVEL_FAILED" "$SHARDS"
+      printf '%s' "$LEVEL_FAILED_DETAIL"
+      printf 'No throughput row is written for this level: with a shard missing\n'
+      printf 'there is no valid max(shard), and a fabricated one is worse than none.\n\n'
+    } >> "$REPORT"
+    say ""
+    say "$LEVEL_FAILED_DETAIL"
+    die "concurrency $LEVEL: $LEVEL_FAILED of $SHARDS shards did not complete. No throughput number exists for this level, so none is reported. Partial report at $REPORT"
+  fi
+
+  # Defensive: the wall must be a real integer before it is compared or divided.
+  pg3_is_integer "$LEVEL_WALL" \
+    || die "concurrency $LEVEL: run_level produced a non-integer wall (\"$LEVEL_WALL\"). Refusing to compute a throughput from it."
+
+  # A level too fast for a whole-second clock has no measurable throughput
+  # either. Reported as unmeasurable rather than divided by a floor.
+  if [ "$LEVEL_WALL" -le 0 ]; then
+    die "concurrency $LEVEL completed in under one second, which the whole-second clock cannot measure. Raise --shard-size or --shards and re-run."
+  fi
 
   # Per-shard walls for THIS level, sorted, so min / median / max show the skew.
-  WALLS=$(cat "$TUNE_DIR"/c"${LEVEL}"-s*.log.wall 2>/dev/null | sort -n || true)
+  WALLS=$(printf '%s' "$LEVEL_WALL_LIST" | sort -n)
   WCOUNT=$(printf '%s\n' "$WALLS" | grep -c '^[0-9]' || true)
   if [ "$WCOUNT" -gt 0 ]; then
     WMIN=$(printf '%s\n' "$WALLS" | head -1)

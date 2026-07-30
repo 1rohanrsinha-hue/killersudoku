@@ -326,6 +326,39 @@ pg3_tally_shortfall() {
   printf '%s\n' "$short"
 }
 
+# ── numeric and exit-code discipline ────────────────────────────────────────
+
+# Is the whole string a non-negative decimal integer?
+#
+# ⚠️ THIS EXISTS BECAUSE A NON-INTEGER REACHING `[ -gt ]` IS A DEMONSTRATED
+# DEFECT HERE, not a hypothetical. tune_shards.sh once captured a function that
+# wrote diagnostics to stdout, so a nine-line string reached a numeric test; the
+# test errored, a `|| fallback` manufactured a wall of 1 second, and the report
+# row read 8,000 candidates/second at a 125x speedup — for a level in which
+# every shard had refused to launch. Validate before comparing, and FAIL rather
+# than substitute.
+pg3_is_integer() {
+  local re='^[0-9]+$'
+  [[ ${1:-} =~ $re ]]
+}
+
+# What a `run_shard.sh` exit code MEANS.
+#
+# ⛔ THE DISTINCTION IS LOAD-BEARING AND WAS GOT WRONG ONCE. Exit 2 is
+# run_shard.sh's `die` — the no-overwrite guard REFUSING TO LAUNCH, so the shard
+# never ran and its seed was spent by an EARLIER run. Exit 1 is `abort` — a shard
+# that DID run and failed a phase gate under invariant A, spending its seed here
+# and now. Reporting a refusal as an abort claims this run consumed a seed it
+# did not, and hides the fact that k failed to advance.
+pg3_shard_exit_label() {
+  case "${1:-}" in
+    0) printf 'ok\n' ;;
+    1) printf 'ABORTED (invariant A: the shard RAN and failed a phase gate — zero written, this seed is now spent)\n' ;;
+    2) printf 'REFUSED (the no-overwrite guard would not launch into that directory — the seed was spent by an EARLIER run, and k did not advance)\n' ;;
+    *) printf 'FAILED (unexpected exit)\n' ;;
+  esac
+}
+
 # ── phase-output inspection (invariant A's checks) ──────────────────────────
 
 # A finished phase file ends with {"kind":"trailer",...}. A file with no

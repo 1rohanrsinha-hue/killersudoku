@@ -334,6 +334,55 @@ expect_eq "an over-target bucket does not go negative" "0" \
 expect_eq "empty input reads as satisfied (caller must line-count)" "0" \
   "$(printf '' | pg3_tally_shortfall 4000)"
 
+# ── 10. the tune_shards regression helpers ──────────────────────────────────
+#
+# ⚠️ WHAT THESE DO AND DO NOT GUARD, stated honestly rather than implied.
+#
+# They cover the two defects whose LOGIC is expressible as a pure function: a
+# non-integer reaching a numeric test, and the exit-2-is-a-refusal-not-an-abort
+# distinction.
+#
+# ⛔ THEY DO NOT GUARD THE SUBSHELL DEFECT ITSELF. Whether `k` advances across
+# levels is a property of how run_level is CALLED — a plain command versus
+# `$( )` — and testing it needs either the real launcher or a restructuring of
+# tune_shards.sh into sourceable pieces. A mock that re-implements the level
+# loop would assert the mock, not the script. The real guard against that
+# recurrence is STRUCTURAL: run_level now writes nothing to stdout, so there is
+# no capture to be tempted by and nothing for a capture to corrupt.
+section "10. tune_shards regression helpers (see the caveat in this file)"
+
+expect_ok   "pg3_is_integer accepts 0"          pg3_is_integer 0
+expect_ok   "pg3_is_integer accepts 125"        pg3_is_integer 125
+expect_fail "pg3_is_integer rejects empty"      pg3_is_integer ""
+expect_fail "pg3_is_integer rejects a word"     pg3_is_integer abc
+expect_fail "pg3_is_integer rejects -1"         pg3_is_integer -- -1
+expect_fail "pg3_is_integer rejects '1 2'"      pg3_is_integer "1 2"
+
+# ⭐ THE EXACT SHAPE THAT BROKE IT: run_level's diagnostics were captured along
+# with its result, so a numeric test received a multi-line string whose last
+# line was the real number. It must be rejected, not parsed.
+expect_fail "pg3_is_integer rejects captured-diagnostics-plus-number" \
+  pg3_is_integer "[tune]   ⛔ genSeed 9000000000000 — exit 2
+0"
+
+expect_eq "exit 0 is ok" "ok" "$(pg3_shard_exit_label 0)"
+
+# ⛔ Exit 1 and exit 2 must never be reported as the same thing.
+case "$(pg3_shard_exit_label 1)" in
+  ABORTED*) expect_eq "exit 1 reads ABORTED (invariant A)" "yes" "yes" ;;
+  *)        expect_eq "exit 1 reads ABORTED (invariant A)" "yes" "no"  ;;
+esac
+case "$(pg3_shard_exit_label 2)" in
+  REFUSED*) expect_eq "exit 2 reads REFUSED (the guard, not an abort)" "yes" "yes" ;;
+  *)        expect_eq "exit 2 reads REFUSED (the guard, not an abort)" "yes" "no"  ;;
+esac
+case "$(pg3_shard_exit_label 2)" in
+  *"spent by an EARLIER run"*) expect_eq "exit 2 says the seed was spent EARLIER" "yes" "yes" ;;
+  *)                           expect_eq "exit 2 says the seed was spent EARLIER" "yes" "no"  ;;
+esac
+expect_eq "an unexpected code is not silently ok" "FAILED (unexpected exit)" \
+  "$(pg3_shard_exit_label 137)"
+
 # ── result ──────────────────────────────────────────────────────────────────
 printf '\n════════════════════════════════════════════════════════════\n'
 printf '  %s passed, %s failed\n' "$PASS" "$FAIL"
