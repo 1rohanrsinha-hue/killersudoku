@@ -24,3 +24,5 @@ export 'src/killer_generator.dart';
 export 'src/givens_digger.dart';
 export 'src/pack_format.dart';
 export 'src/kpz1.dart';
+export 'src/seen_state_store.dart';
+export 'src/pool_loader.dart';

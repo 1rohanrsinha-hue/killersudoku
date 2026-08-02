@@ -1,0 +1,422 @@
+import 'dart:convert';
+
+import 'package:killer_engine/engine.dart';
+import 'package:test/test.dart';
+
+import 'pack_fixture.dart';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE POOL LOADER — next-unseen, then LRS (docs/STEP8_POOL_LOADER.md).
+//
+// ⚠️ WRITTEN BEFORE THE IMPLEMENTATION, against a skeleton whose `serve` threw
+// UnimplementedError — every test below failed for that reason, and only that
+// reason, before the body existed. The tests were not written to fit the
+// implementation; the implementation was written to satisfy them.
+//
+// ⭐ THE FIXTURE IS SYNTHETIC AND COMMITTED. `pool/out/` is gitignored, so no
+// test may read the real pool. Records are built by encoding a real
+// KillerPuzzle through Kpz1().encode(), the same discipline pack_dump_test
+// states: a passing test then proves the codec round-trips on data the codec
+// itself produced.
+//
+// ⚠️ EVERY RECORD'S `h` IS DELIBERATE GARBAGE. The content hash is a
+// BUILD-TIME drift tripwire; PG1 is explicit that neither hash is ever what the
+// client keys seen-state on. A loader that reads `h` fails these tests, which
+// is the point — the garbage is a trap, not an oversight.
+// ═══════════════════════════════════════════════════════════════════════════
+
+final GridConfig nine = GridConfig(3, 3);
+const Kpz1 kpz1 = Kpz1();
+
+/// A pack source over an in-memory map — never a file read.
+///
+/// ⛔ `engine/lib` contains no `dart:io` and must not gain any: the app reads
+/// packs from the Flutter asset bundle. That the tests can drive the loader
+/// from a plain Map is the evidence the seam is real.
+class MapPackSource implements PackSource {
+  MapPackSource({required this.manifest, required this.packs});
+
+  final String manifest;
+  final Map<String, String> packs;
+
+  /// Every `readPack` call made, in order — so a test can assert which packs
+  /// were opened, and which were NOT.
+  final List<String> reads = <String>[];
+
+  @override
+  Future<String> readManifest() async => manifest;
+
+  @override
+  Future<String> readPack(String file) async {
+    reads.add(file);
+    final pack = packs[file];
+    if (pack == null) throw StateError('no such pack: $file');
+    return pack;
+  }
+}
+
+/// One pack's JSON, with a record at each index in [indices].
+///
+/// ⛔ [indices] IS NOT `0..count-1`, AND THAT IS THE POINT. `count` is the
+/// number of records; the indices are identities. Passing a gapped list is how
+/// test 3 reproduces a post-generation filter.
+String packJson({
+  required String packId,
+  required List<int> indices,
+  GridConfig? config,
+  String tier = 'easy',
+  int genSeed = 1000000000000,
+  int givens = 0,
+}) {
+  final geometry = config ?? nine;
+  final puzzle = boxValidPuzzle(geometry, givens: givens);
+  final canonical = kpz1.encode(puzzle);
+  final solution = kpz1.packCells(
+    puzzle.solution!,
+    geometry,
+    allowEmpty: false,
+  );
+
+  return jsonEncode(<String, dynamic>{
+    'formatVersion': 1,
+    'packId': packId,
+    'boxRows': geometry.boxRows,
+    'boxCols': geometry.boxCols,
+    'tier': tier,
+    'genSeed': genSeed,
+    'givens': givens,
+    'drawProfile': 'easy',
+    'canonicalLayoutVersion': 1,
+    'hashAlgorithm': 'sha256-128',
+    'generatorVersion': 1,
+    'count': indices.length,
+    'puzzles': [
+      for (final i in indices)
+        <String, dynamic>{
+          'id': formatPuzzleId(packId, i),
+          'i': i,
+          'p': base64.encode(canonical),
+          's': base64.encode(solution),
+          // Deliberate garbage — see the header note.
+          'h': 'AAAAAAAAAAAAAAAAAAAAAA',
+          'r': 2,
+        },
+    ],
+  });
+}
+
+/// A manifest listing [entries] as `(packId, tier, count)`.
+String manifestJson(
+  List<(String, String, int)> entries, {
+  GridConfig? config,
+}) {
+  final geometry = config ?? nine;
+  return jsonEncode(<String, dynamic>{
+    'manifestFormatVersion': 1,
+    'manifestRevision': 1,
+    'minPackFormatVersion': 1,
+    'maxPackFormatVersion': 1,
+    'packs': [
+      for (final (packId, tier, count) in entries)
+        <String, dynamic>{
+          'packId': packId,
+          'tier': tier,
+          'boxRows': geometry.boxRows,
+          'boxCols': geometry.boxCols,
+          'count': count,
+          'file': 'packs/$packId.json',
+          'fileHash': 'AAAAAAAAAAAAAAAAAAAAAA',
+        },
+    ],
+  });
+}
+
+/// A loader over one easy pack whose records sit at [indices].
+(PoolLoader, InMemorySeenStateStore, MapPackSource) loaderOver(
+  List<int> indices, {
+  String packId = '9x9-easy-s1000000000000',
+}) {
+  final source = MapPackSource(
+    manifest: manifestJson([(packId, 'easy', indices.length)]),
+    packs: {'packs/$packId.json': packJson(packId: packId, indices: indices)},
+  );
+  final seen = InMemorySeenStateStore();
+  return (PoolLoader(source: source, seen: seen), seen, source);
+}
+
+DateTime at(int minute) => DateTime.utc(2026, 8, 3, 12, minute);
+
+void main() {
+  group('1 — next-unseen, empty store', () {
+    test('serves the LOWEST id in the tier', () async {
+      final (loader, _, _) = loaderOver([0, 1, 2]);
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(0),
+      );
+
+      expect(served.id, '9x9-easy-s1000000000000-000000');
+      expect(served.puzzle.cages, isNotEmpty);
+    });
+  });
+
+  group('2 — next-unseen, partially seen', () {
+    test('skips seen ids and serves the first ABSENT one', () async {
+      final (loader, seen, _) = loaderOver([0, 1, 2]);
+      seen.stamp('9x9-easy-s1000000000000-000000', at(0));
+      seen.stamp('9x9-easy-s1000000000000-000001', at(1));
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(2),
+      );
+
+      expect(served.id, '9x9-easy-s1000000000000-000002');
+    });
+
+    test('serving STAMPS, so the next call advances', () async {
+      final (loader, seen, _) = loaderOver([0, 1, 2]);
+
+      final first = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(0),
+      );
+      final second = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(1),
+      );
+
+      expect(first.id, isNot(second.id));
+      expect(seen.lastServedAt(first.id), at(0));
+      expect(seen.lastServedAt(second.id), at(1));
+    });
+  });
+
+  group('3 — ⭐ THE KEYSTONE: gaps in `i` are IDENTIFIERS, not offsets', () {
+    // ⛔ THE ONLY TEST HERE THAT FAILS IF IDS ARE SYNTHESIZED FROM `count`.
+    // Every listed pack in the pool built to date is contiguous, so a loader
+    // building ids as `formatPuzzleId(packId, k) for k in 0..count-1` passes
+    // EVERY OTHER TEST IN THIS FILE and ships. It then serves id ...-000002,
+    // which does not exist, and never serves ...-000003 or ...-000007, which
+    // do — corrupting the client's {puzzleId -> lastServedAt} record silently.
+    //
+    // ⭐ THIS TEST SHIPS *BECAUSE* THE LIVE POOL IS CONTIGUOUS, NOT DESPITE IT.
+
+    test('count=4 with indices [0,1,3,7] serves exactly those four ids',
+        () async {
+      final (loader, _, _) = loaderOver([0, 1, 3, 7]);
+
+      final servedIds = <String>[];
+      for (int n = 0; n < 4; n++) {
+        final s = await loader.serve(
+          config: nine,
+          tier: Difficulty.easy,
+          now: at(n),
+        );
+        servedIds.add(s.id);
+      }
+
+      expect(servedIds, [
+        '9x9-easy-s1000000000000-000000',
+        '9x9-easy-s1000000000000-000001',
+        '9x9-easy-s1000000000000-000003',
+        '9x9-easy-s1000000000000-000007',
+      ]);
+    });
+
+    test('the id at the GAP is never produced, even once the tier recycles',
+        () async {
+      final (loader, _, _) = loaderOver([0, 1, 3, 7]);
+
+      final servedIds = <String>[];
+      // Eight serves over a four-puzzle tier: four unseen, then four LRS.
+      for (int n = 0; n < 8; n++) {
+        final s = await loader.serve(
+          config: nine,
+          tier: Difficulty.easy,
+          now: at(n),
+        );
+        servedIds.add(s.id);
+      }
+
+      expect(servedIds, isNot(contains('9x9-easy-s1000000000000-000002')));
+      expect(servedIds.toSet().length, 4, reason: 'exactly four real puzzles');
+    });
+  });
+
+  group('4 — LRS on exhaustion', () {
+    test('every puzzle seen → the OLDEST-served one comes back', () async {
+      final (loader, seen, _) = loaderOver([0, 1, 2]);
+      // Deliberately NOT in id order: the oldest is the middle id.
+      seen.stamp('9x9-easy-s1000000000000-000000', at(5));
+      seen.stamp('9x9-easy-s1000000000000-000001', at(1));
+      seen.stamp('9x9-easy-s1000000000000-000002', at(9));
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(20),
+      );
+
+      expect(served.id, '9x9-easy-s1000000000000-000001');
+    });
+
+    test('exhaustion NEVER throws and never returns nothing', () async {
+      final (loader, _, _) = loaderOver([0]);
+
+      // One puzzle, served repeatedly: the tier must keep serving forever.
+      for (int n = 0; n < 5; n++) {
+        final s = await loader.serve(
+          config: nine,
+          tier: Difficulty.easy,
+          now: at(n),
+        );
+        expect(s.id, '9x9-easy-s1000000000000-000000');
+      }
+    });
+  });
+
+  group('5 — LRS tiebreak is deterministic', () {
+    test('equal timestamps → lexicographically smallest id', () async {
+      final (loader, seen, _) = loaderOver([0, 1, 2]);
+      for (final i in [0, 1, 2]) {
+        seen.stamp(formatPuzzleId('9x9-easy-s1000000000000', i), at(3));
+      }
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(10),
+      );
+
+      expect(served.id, '9x9-easy-s1000000000000-000000');
+    });
+
+    test('the tiebreak is STABLE across repeated independent runs', () async {
+      // ⚠️ Same-millisecond ties are real, so the winner must not depend on
+      // map or file iteration order.
+      final winners = <String>{};
+      for (int run = 0; run < 5; run++) {
+        final (loader, seen, _) = loaderOver([0, 1, 2]);
+        for (final i in [0, 1, 2]) {
+          seen.stamp(formatPuzzleId('9x9-easy-s1000000000000', i), at(3));
+        }
+        final s = await loader.serve(
+          config: nine,
+          tier: Difficulty.easy,
+          now: at(10),
+        );
+        winners.add(s.id);
+      }
+
+      expect(winners.length, 1, reason: 'one winner across all runs: $winners');
+    });
+  });
+
+  group('6 — LRS re-stamps', () {
+    test('the same puzzle is not returned twice running', () async {
+      final (loader, _, _) = loaderOver([0, 1, 2]);
+
+      // Exhaust the tier.
+      for (int n = 0; n < 3; n++) {
+        await loader.serve(config: nine, tier: Difficulty.easy, now: at(n));
+      }
+
+      final a = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(10),
+      );
+      final b = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(11),
+      );
+
+      // Without the re-stamp, `a` would still hold the minimum timestamp and
+      // would be selected again immediately.
+      expect(a.id, isNot(b.id));
+    });
+  });
+
+  group('7 — the MANIFEST is the pool, not the directory', () {
+    test('a pack present in the source but UNLISTED is never served', () async {
+      const listed = '9x9-easy-s2000000000000';
+      // ⚠️ The unlisted pack's ids sort FIRST lexicographically, so a loader
+      // that scanned the source map would serve it before the listed one.
+      const unlisted = '9x9-easy-s1000000000000';
+
+      final source = MapPackSource(
+        manifest: manifestJson([(listed, 'easy', 2)]),
+        packs: {
+          'packs/$listed.json': packJson(packId: listed, indices: [0, 1]),
+          'packs/$unlisted.json': packJson(packId: unlisted, indices: [0, 1]),
+        },
+      );
+      final loader = PoolLoader(
+        source: source,
+        seen: InMemorySeenStateStore(),
+      );
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(0),
+      );
+
+      expect(served.id, startsWith(listed));
+      expect(source.reads, isNot(contains('packs/$unlisted.json')),
+          reason: 'the unlisted pack must never even be OPENED');
+    });
+  });
+
+  group('8 — verify by absence: the loader never PARSES an id', () {
+    // ── STRUCTURAL, and distinct from test 3. Test 3 catches ids being
+    // SYNTHESIZED; this catches them being DECOMPOSED. The source of truth is
+    // the grep set, exactly as killer_generator_test's containment group does
+    // it; this test pins the behaviour that grep set exists to protect, so the
+    // check does not depend on someone remembering to run it:
+    //
+    //   grep -n "split\|substring\|RegExp\|indexOf" engine/lib/src/pool_loader.dart
+    //       -> no occurrence applied to a puzzle id.
+    //
+    // THE BEHAVIOURAL PIN: ordering is lexicographic on the RAW id string, and
+    // a loader that parsed out `genSeed` and compared it NUMERICALLY would
+    // order these two packs the other way round. Seeds 9 and 10 are chosen so
+    // the two orderings DISAGREE: "…-s10-000000" < "…-s9-000000" as strings,
+    // because '1' < '9', while 9 < 10 as integers.
+
+    test('ordering follows the STRING, not a parsed seed', () async {
+      final source = MapPackSource(
+        manifest: manifestJson([
+          ('9x9-easy-s9', 'easy', 1),
+          ('9x9-easy-s10', 'easy', 1),
+        ]),
+        packs: {
+          'packs/9x9-easy-s9.json':
+              packJson(packId: '9x9-easy-s9', indices: [0], genSeed: 9),
+          'packs/9x9-easy-s10.json':
+              packJson(packId: '9x9-easy-s10', indices: [0], genSeed: 10),
+        },
+      );
+      final loader = PoolLoader(
+        source: source,
+        seen: InMemorySeenStateStore(),
+      );
+
+      final served = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(0),
+      );
+
+      expect(served.id, '9x9-easy-s10-000000',
+          reason: 'lexicographic on the raw id; numeric parsing would pick s9');
+    });
+  });
+}
