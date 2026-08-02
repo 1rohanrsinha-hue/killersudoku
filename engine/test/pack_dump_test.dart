@@ -27,11 +27,23 @@ const Kpz1 kpz1 = Kpz1();
 /// the partition tiles the grid and every cage sum is satisfiable.
 KillerPuzzle _puzzle(GridConfig config, {int givens = 0}) {
   final size = config.size;
-  // A Latin-square-shaped solution. Valid rows and columns is all these tests
-  // need — no test here asserts box validity.
+  // ⛔ A BOX-SHIFTED Latin square, DELIBERATELY IDENTICAL to the `_puzzle`
+  // helper in pg4_validate_test.dart — do not "simplify" either one back to the
+  // cyclic `((r + c) % size) + 1`. That form has valid rows and columns but
+  // REPEATING BOXES (box 0 would hold 1,2,3 / 2,3,4 / 3,4,5), so it is not a
+  // legal solved grid. It was inert here, since nothing in this file calls
+  // `Board.isSolved` — but it made pg4_validate_test's clean control assert
+  // that an INVALID solution passes, and two same-named helpers differing in
+  // validity is precisely how that drift returns. Derived from
+  // boxRows/boxCols, so it is correct at 6x6 as well as 9x9 (invariant #4).
   final values = <int>[
     for (int r = 0; r < size; r++)
-      for (int c = 0; c < size; c++) ((r + c) % size) + 1,
+      for (int c = 0; c < size; c++)
+        ((config.boxCols * (r % config.boxRows) +
+                    (r ~/ config.boxRows) +
+                    c) %
+                size) +
+            1,
   ];
   final solution = Board.fromList(config, values);
 
