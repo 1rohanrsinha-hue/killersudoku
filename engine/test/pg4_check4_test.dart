@@ -179,6 +179,134 @@ void main() {
     });
   });
 
+  group('3b — the selected pack must come from the ARM BEING REPLAYED', () {
+    // ⛔ THE BUG THIS GROUP EXISTS FOR. PG1 finding F4: one PG3 shard writes up
+    // to THREE packs — one per tier byproduct — all sharing that shard's
+    // genSeed. So the packId carries the TIER but NOT the ARM, and
+    // `bucket -> arm` is NOT a function.
+    //
+    // Against the built pool, 9 of the 11 listed `9x9-easy` packs were produced
+    // by the `9x9-mh` arm, and `9x9-easy-s1000030000000` sorts FIRST because
+    // '1' < '2'. Bucket-only selection therefore hands the 9x9-easy arm an
+    // mh-produced shard, and findShardDir correctly refuses it. The rule's
+    // documented intent was always "the shard behind that arm's first bucket";
+    // this is the rule corrected to that intent, NOT a retry-until-one-works.
+
+    test('S6: an arm is stripped off a shard directory name by its seed suffix',
+        () {
+      expect(armOfShardDirName('9x9-mh-s1000030000000', '1000030000000'),
+          '9x9-mh');
+      expect(armOfShardDirName('9x9-easy-s2000000000000', '2000000000000'),
+          '9x9-easy');
+      expect(armOfShardDirName('9x9-mh-tune-s9000000000000', '9000000000000'),
+          '9x9-mh-tune');
+      // A name that does not carry this seed is not this shard's directory.
+      expect(armOfShardDirName('9x9-mh-s1000030000000', '2000000000000'),
+          isNull);
+    });
+
+    test('S7: the 9x9-easy arm SKIPS the mh-produced pack that sorts first', () {
+      // The exact shape found in the built pool.
+      final candidates = <String>[
+        '9x9-easy-s1000030000000', // produced by 9x9-mh — sorts FIRST
+        '9x9-easy-s2000000000000', // produced by 9x9-easy
+      ];
+      const arms = <String, String>{
+        '9x9-easy-s1000030000000': '9x9-mh',
+        '9x9-easy-s2000000000000': '9x9-easy',
+      };
+
+      expect(
+        selectArmMatchedPackId(
+          bucketPackIds: candidates,
+          expectedArm: '9x9-easy',
+          armOf: (id) => arms[id],
+        ),
+        '9x9-easy-s2000000000000',
+      );
+    });
+
+    test('S8: arm match is EXACT — 9x9-mh-tune is never taken for 9x9-mh', () {
+      // ⛔ `startsWith` would accept "9x9-mh-tune" for "9x9-mh". The tune pack
+      // is placed FIRST in sort order deliberately, so passing this test cannot
+      // be an accident of ordering the way it is in the real pool.
+      final candidates = <String>[
+        '9x9-hard-s1000000000000', // tune, sorts first here
+        '9x9-hard-s2000000000000', // the real mh shard
+      ];
+      const arms = <String, String>{
+        '9x9-hard-s1000000000000': '9x9-mh-tune',
+        '9x9-hard-s2000000000000': '9x9-mh',
+      };
+
+      expect(
+        selectArmMatchedPackId(
+          bucketPackIds: candidates,
+          expectedArm: '9x9-mh',
+          armOf: (id) => arms[id],
+        ),
+        '9x9-hard-s2000000000000',
+      );
+    });
+
+    test('S9: among arm-matched candidates it is FIRST IN PACKID ORDER, and '
+        'independent of input order', () {
+      const arms = <String, String>{
+        '9x9-hard-s1000000000000': '9x9-mh',
+        '9x9-hard-s1000010000000': '9x9-mh',
+        '9x9-hard-s9000000000000': '9x9-mh-tune',
+      };
+      final forward = arms.keys.toList();
+      final reversed = forward.reversed.toList();
+
+      String pick(List<String> ids) => selectArmMatchedPackId(
+            bucketPackIds: ids,
+            expectedArm: '9x9-mh',
+            armOf: (id) => arms[id],
+          );
+
+      expect(pick(forward), '9x9-hard-s1000000000000');
+      expect(pick(reversed), '9x9-hard-s1000000000000');
+    });
+
+    test('S10: no arm-matched candidate is REFUSED, naming the arm', () {
+      // ⛔ Refused, never widened to "take the first one anyway". A bucket with
+      // no shard from this arm is a fact about the pool, and the check must not
+      // report a pass it did not earn.
+      const arms = <String, String>{'9x9-easy-s1000030000000': '9x9-mh'};
+
+      expect(
+        () => selectArmMatchedPackId(
+          bucketPackIds: arms.keys.toList(),
+          expectedArm: '9x9-easy',
+          armOf: (id) => arms[id],
+        ),
+        throwsA(isA<Check4Abort>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('9x9-easy'), contains('9x9-mh')),
+        )),
+      );
+    });
+
+    test('S11: a candidate whose arm cannot be resolved is skipped, not taken',
+        () {
+      const arms = <String, String?>{
+        '9x9-hard-s1000000000000': null, // no shard dir / no SHARD file
+        '9x9-hard-s2000000000000': '9x9-mh',
+      };
+
+      expect(
+        selectArmMatchedPackId(
+          bucketPackIds: arms.keys.toList(),
+          expectedArm: '9x9-mh',
+          armOf: (id) => arms[id],
+        ),
+        '9x9-hard-s2000000000000',
+      );
+    });
+  });
+
   group('4 — byte-identity, and per-record diagnosis below it', () {
     test('B1: identical bytes pass', () {
       final pack = _pack('9x9-hard-s1', [('9x9-hard-s1-000000', 'AAAA')]);

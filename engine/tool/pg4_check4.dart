@@ -167,7 +167,12 @@ class ShardParams {
 ///
 /// ⛔ REFUSES ON ANYTHING MISSING, naming the file and the field. There is no
 /// default for any value here.
-ShardParams parseShardFile(String text, String sourcePath) {
+/// Splits a SHARD file into its key/value fields.
+///
+/// ⭐ ONE DEFINITION, EXTRACTED UNCHANGED from [parseShardFile]. The verbatim
+/// arm reader and the validating parser must not drift on how a SHARD line is
+/// split, and two copies of a parser is exactly how that happens.
+Map<String, String> parseShardFields(String text) {
   final fields = <String, String>{};
   for (final line in text.split('\n')) {
     final trimmed = line.trim();
@@ -176,6 +181,11 @@ ShardParams parseShardFile(String text, String sourcePath) {
     if (split < 0) continue;
     fields[trimmed.substring(0, split)] = trimmed.substring(split).trim();
   }
+  return fields;
+}
+
+ShardParams parseShardFile(String text, String sourcePath) {
+  final fields = parseShardFields(text);
 
   String require(String key) {
     final value = fields[key];
@@ -276,11 +286,12 @@ String firstBucketFor(String arm) {
   return (List<String>.of(buckets)..sort()).first;
 }
 
-/// The first listed pack of [bucket], in `packId` order.
+/// Every listed pack of [bucket], ascending by `packId`.
 ///
 /// ⛔ LISTED packs only — check 4 asks whether the pipeline still produces what
 /// SHIPS. Reserve packs are `pg4_validate`'s business.
-String selectPackId(List<Map<String, dynamic>> listed, String bucket) {
+List<String> packIdsInBucket(
+    List<Map<String, dynamic>> listed, String bucket) {
   final matching = <String>[];
   for (final entry in listed) {
     final boxRows = entry['boxRows'];
@@ -296,7 +307,64 @@ String selectPackId(List<Map<String, dynamic>> listed, String bucket) {
         'shard can be selected for it.');
   }
   matching.sort();
-  return matching.first;
+  return matching;
+}
+
+/// The first listed pack of [bucket], in `packId` order.
+///
+/// ⚠️ BUCKET ONLY — this does NOT constrain which ARM produced the pack, and on
+/// its own it is NOT the selection rule. See [selectArmMatchedPackId].
+String selectPackId(List<Map<String, dynamic>> listed, String bucket) =>
+    packIdsInBucket(listed, bucket).first;
+
+/// The arm that produced the shard directory named [dirName], or null if that
+/// name does not belong to [genSeed].
+///
+/// A shard directory is `<arm>-s<genSeed>`, so the arm is what remains once the
+/// seed suffix is removed. Pure, so the exact-match rule is testable without a
+/// filesystem.
+String? armOfShardDirName(String dirName, String genSeed) {
+  final suffix = '-s$genSeed';
+  if (!dirName.endsWith(suffix)) return null;
+  return dirName.substring(0, dirName.length - suffix.length);
+}
+
+/// The first pack of a bucket produced by [expectedArm], in `packId` order.
+///
+/// ⛔ WHY THE ARM FILTER EXISTS. PG1 finding F4: one PG3 shard writes up to
+/// THREE packs — one per tier byproduct — ALL SHARING THAT SHARD'S `genSeed`.
+/// The packId carries the TIER but NOT the ARM, so `bucket -> arm` is not a
+/// function. Against the built pool, 9 of the 11 listed `9x9-easy` packs came
+/// from the `9x9-mh` arm and one of them sorts first, so bucket-only selection
+/// hands the `9x9-easy` arm an mh-produced shard.
+///
+/// ⛔ EXACT EQUALITY, NEVER `startsWith`. `'9x9-mh-tune'.startsWith('9x9-mh')`
+/// is true, and the tuning shards' keepers ARE listed inventory — a prefix test
+/// would replay a tune shard as if it were an `9x9-mh` one.
+///
+/// ⚠️ This CORRECTS the rule to its pre-committed intent — "the shard behind
+/// that arm's first bucket" — and is not a search for a shard that happens to
+/// work. Deterministic: arm-matched, then first in `packId` order.
+///
+/// [armOf] returns the producing arm, or null when unresolvable. An
+/// unresolvable candidate is SKIPPED, never taken.
+String selectArmMatchedPackId({
+  required List<String> bucketPackIds,
+  required String expectedArm,
+  required String? Function(String packId) armOf,
+}) {
+  final sorted = List<String>.of(bucketPackIds)..sort();
+  final rejected = <String>[];
+  for (final packId in sorted) {
+    final arm = armOf(packId);
+    if (arm == expectedArm) return packId;
+    rejected.add('$packId → ${arm ?? 'arm unresolvable'}');
+  }
+  _abort('no listed pack in this bucket was produced by arm "$expectedArm", '
+      'so there is no shard for this arm to replay. Candidates considered, in '
+      'packId order: ${rejected.join('; ')}. ⛔ NOT WIDENED to "replay the '
+      'first one anyway" — a pack from another arm is a different shard, and '
+      'replaying it would not test this arm.');
 }
 
 /// `9x9-hard-s1000000000000` → `1000000000000`.
@@ -474,17 +542,59 @@ List<Map<String, dynamic>> loadListedPacks(String poolOut) {
 /// Arms use different directory prefixes and a pack knows only its seed, so the
 /// lookup is by suffix — then the prefix is ASSERTED against the expected arm,
 /// so a mis-mapping refuses rather than silently replaying the wrong shard.
+/// The `arm` a SHARD file records, VERBATIM and UNVALIDATED.
+///
+/// ⛔ DELIBERATELY NOT [parseShardFile]. That aborts on an arm outside
+/// [kArmBuckets], which is right when REPLAYING but wrong when RESOLVING: a
+/// `9x9-mh-tune` shard must resolve to its real arm so exact-equality can SKIP
+/// it. Aborting there would turn a candidate that should simply be filtered out
+/// into a fatal.
+String? readShardArmRaw(String text) => parseShardFields(text)['arm'];
+
+/// The arm that produced [packId], or null if it cannot be resolved.
+///
+/// ⛔ THE DIRECTORY IS MATCHED BY EXACT SEED SUFFIX, NEVER BY PREFIX —
+/// [armOfShardDirName] returns null unless the name ends `-s<genSeed>`. Two
+/// directories sharing a seed is ambiguous provenance and aborts rather than
+/// picking one.
+String? armOfPack(String poolOut, String packId) {
+  final genSeed = genSeedOf(packId);
+  final runs = Directory('$poolOut/runs');
+  if (!runs.existsSync()) _abort('no runs directory at ${runs.path}');
+
+  final matches = <Directory>[];
+  for (final entry in runs.listSync()) {
+    if (entry is! Directory) continue;
+    if (armOfShardDirName(entry.path.split('/').last, genSeed) == null) {
+      continue;
+    }
+    matches.add(entry);
+  }
+  if (matches.isEmpty) return null;
+  if (matches.length > 1) {
+    _abort('genSeed $genSeed has ${matches.length} shard directories '
+        '(${matches.map((d) => d.path.split('/').last).join(', ')}). '
+        'Provenance is ambiguous and this tool will not guess which produced '
+        '"$packId".');
+  }
+  final shardFile = File('${matches.single.path}/SHARD');
+  if (!shardFile.existsSync()) return null;
+  return readShardArmRaw(shardFile.readAsStringSync());
+}
+
 Directory findShardDir(String poolOut, String genSeed, String expectedArm) {
   final runs = Directory('$poolOut/runs');
   if (!runs.existsSync()) _abort('no runs directory at ${runs.path}');
   for (final entry in runs.listSync()) {
     if (entry is! Directory) continue;
     final name = entry.path.split('/').last;
-    if (!name.endsWith('-s$genSeed')) continue;
-    if (!name.startsWith(expectedArm)) {
-      _abort('shard directory "$name" holds genSeed $genSeed but its arm '
-          'prefix disagrees with the expected arm "$expectedArm". Refusing to '
-          'replay a shard the selection rule did not choose.');
+    final arm = armOfShardDirName(name, genSeed);
+    if (arm == null) continue;
+    if (arm != expectedArm) {
+      _abort('shard directory "$name" holds genSeed $genSeed but its arm is '
+          '"$arm", not the expected arm "$expectedArm". Refusing to replay a '
+          'shard the selection rule did not choose. ⛔ EXACT equality — a '
+          'prefix test would accept "9x9-mh-tune" for "9x9-mh".');
     }
     return entry;
   }
@@ -507,7 +617,11 @@ void runPlan({required String poolOut, required String scratchOut}) {
   var step = 0;
   for (final arm in kArmBuckets.keys) {
     final bucket = firstBucketFor(arm);
-    final packId = selectPackId(listed, bucket);
+    final packId = selectArmMatchedPackId(
+      bucketPackIds: packIdsInBucket(listed, bucket),
+      expectedArm: arm,
+      armOf: (id) => armOfPack(poolOut, id),
+    );
     final genSeed = genSeedOf(packId);
     final shardDir = findShardDir(poolOut, genSeed, arm);
 
@@ -595,7 +709,14 @@ int runCompare({required String poolOut, required String scratchOut}) {
 
   for (final arm in kArmBuckets.keys) {
     final bucket = firstBucketFor(arm);
-    final packId = selectPackId(listed, bucket);
+    // ⛔ IDENTICAL TO runPlan's SELECTION, DELIBERATELY. If these two ever
+    // diverge, --compare reads a different pack than --plan replayed, and the
+    // mis-comparison is silent — strictly worse than an abort.
+    final packId = selectArmMatchedPackId(
+      bucketPackIds: packIdsInBucket(listed, bucket),
+      expectedArm: arm,
+      armOf: (id) => armOfPack(poolOut, id),
+    );
     final genSeed = genSeedOf(packId);
     final shardFile = File('${findShardDir(poolOut, genSeed, arm).path}/SHARD');
     final params = parseShardFile(
