@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 // each side against its own idea of the contract.
 import '../tool/pack_dump.dart';
 import '../tool/pg3_pack.dart' show kDumpMarkerKey, parseGrades, PackAbort;
+import 'pack_fixture.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PG4 PACK DUMP — the check-3 seam.
@@ -22,53 +23,6 @@ import '../tool/pg3_pack.dart' show kDumpMarkerKey, parseGrades, PackAbort;
 final GridConfig nine = GridConfig(3, 3);
 final GridConfig six = GridConfig(2, 3);
 const Kpz1 kpz1 = Kpz1();
-
-/// A small but real puzzle: one cage per row, sums taken from the solution, so
-/// the partition tiles the grid and every cage sum is satisfiable.
-KillerPuzzle _puzzle(GridConfig config, {int givens = 0}) {
-  final size = config.size;
-  // ⛔ A BOX-SHIFTED Latin square, DELIBERATELY IDENTICAL to the `_puzzle`
-  // helper in pg4_validate_test.dart — do not "simplify" either one back to the
-  // cyclic `((r + c) % size) + 1`. That form has valid rows and columns but
-  // REPEATING BOXES (box 0 would hold 1,2,3 / 2,3,4 / 3,4,5), so it is not a
-  // legal solved grid. It was inert here, since nothing in this file calls
-  // `Board.isSolved` — but it made pg4_validate_test's clean control assert
-  // that an INVALID solution passes, and two same-named helpers differing in
-  // validity is precisely how that drift returns. Derived from
-  // boxRows/boxCols, so it is correct at 6x6 as well as 9x9 (invariant #4).
-  final values = <int>[
-    for (int r = 0; r < size; r++)
-      for (int c = 0; c < size; c++)
-        ((config.boxCols * (r % config.boxRows) +
-                    (r ~/ config.boxRows) +
-                    c) %
-                size) +
-            1,
-  ];
-  final solution = Board.fromList(config, values);
-
-  final cages = <Cage>[
-    for (int r = 0; r < size; r++)
-      Cage(
-        config,
-        [for (int c = 0; c < size; c++) (r, c)],
-        [for (int c = 0; c < size; c++) values[r * size + c]]
-            .fold(0, (a, b) => a + b),
-      ),
-  ];
-
-  final board = Board.empty(config);
-  for (int i = 0; i < givens; i++) {
-    board.setValue(i ~/ size, i % size, values[i]);
-  }
-
-  return KillerPuzzle(
-    config: config,
-    cages: cages,
-    board: board,
-    solution: solution,
-  );
-}
 
 /// The `p` and `s` a pack record would carry for [puzzle].
 (String, String) _encodeRecord(KillerPuzzle puzzle) => (
@@ -91,7 +45,7 @@ List<String> _nestedGradeLines(Map<String, dynamic> phaseAEnvelope) {
       'sourceEnvelope': phaseAEnvelope,
     },
   };
-  final puzzle = _puzzle(nine);
+  final puzzle = boxValidPuzzle(nine);
   return <String>[
     jsonEncode(phaseC),
     jsonEncode(<String, dynamic>{
@@ -123,7 +77,7 @@ Map<String, dynamic> _envelope({String bucket = '9x9-hard'}) => buildEnvelope(
 void main() {
   group('lossless decode — p + s reconstruct the CP-SAT payload', () {
     test('D1: cages, sums, geometry and the SOLUTION all survive', () {
-      final original = _puzzle(nine);
+      final original = boxValidPuzzle(nine);
       final (p, s) = _encodeRecord(original);
 
       final rebuilt = reconstruct(recordId: 'd/1', p: p, s: s);
@@ -139,7 +93,7 @@ void main() {
     });
 
     test('D2: the GIVEN MASK survives — the 9x9-easy case', () {
-      final original = _puzzle(nine, givens: 12);
+      final original = boxValidPuzzle(nine, givens: 12);
       final (p, s) = _encodeRecord(original);
 
       final rebuilt = reconstruct(recordId: 'd/2', p: p, s: s);
@@ -149,7 +103,7 @@ void main() {
     });
 
     test('D3: 6x6 round-trips too — geometry is DERIVED, never assumed', () {
-      final original = _puzzle(six);
+      final original = boxValidPuzzle(six);
       final (p, s) = _encodeRecord(original);
 
       final rebuilt = reconstruct(recordId: 'd/3', p: p, s: s);
@@ -160,7 +114,7 @@ void main() {
     });
 
     test('D4: the toJson payload carries everything corpus_io parses', () {
-      final (p, s) = _encodeRecord(_puzzle(nine, givens: 12));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine, givens: 12));
       final json = reconstruct(recordId: 'd/4', p: p, s: s).toJson();
 
       // The exact key set `corpus_io.parse_puzzle` reads.
@@ -188,7 +142,7 @@ void main() {
       // Built by swapping two whole cage blocks in a REAL encoding, so the blob
       // stays individually legal: each cage is still strictly ascending, no
       // cell is claimed twice, and nothing overlaps.
-      final (p, s) = _encodeRecord(_puzzle(nine));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine));
       final bytes = base64.decode(p);
       // Header is 9 bytes; each row cage here is 2 (sum) + 1 (count) + 9
       // (cells) = 12 bytes, so blocks 0 and 1 are equal-length and swappable.
@@ -214,7 +168,7 @@ void main() {
       // nibble: the blob decodes to a DIFFERENT puzzle, re-encodes to those
       // same flipped bytes, and round-trips perfectly. Catching this is check
       // 3's job (CP-SAT) and check 2's, never the round trip's.
-      final original = _puzzle(nine, givens: 12);
+      final original = boxValidPuzzle(nine, givens: 12);
       final (p, s) = _encodeRecord(original);
       final bytes = base64.decode(p);
       final givenGridStart = bytes.length - ((nine.totalCells + 1) ~/ 2);
@@ -232,7 +186,7 @@ void main() {
     });
 
     test('D6: a truncated `p` is refused with a decode message', () {
-      final (p, s) = _encodeRecord(_puzzle(nine));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine));
       final bytes = base64.decode(p);
       final truncated = base64.encode(bytes.sublist(0, bytes.length - 4));
 
@@ -244,7 +198,7 @@ void main() {
 
     test('D7: an `s` with an empty cell is refused — a solution has no holes',
         () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final (p, _) = _encodeRecord(puzzle);
       // Pack the (mostly empty) BOARD as though it were the solution.
       final holed = base64.encode(
@@ -384,7 +338,7 @@ void main() {
       // genSeed + gridIndex, and the sample spans many packs anyway.
       expect(envelope['baseSeed'], -1);
 
-      final (p, s) = _encodeRecord(_puzzle(nine));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine));
       final row = buildCandidateRow(DumpSample(
         recordId: 'e/2',
         packId: '9x9-hard-s1000000000000',
@@ -400,7 +354,7 @@ void main() {
 
     test('E3: a row carries every key candidates_io requires, plus provenance',
         () {
-      final (p, s) = _encodeRecord(_puzzle(nine));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine));
       final row = buildCandidateRow(DumpSample(
         recordId: '9x9-hard-s1000000000000-000042',
         packId: '9x9-hard-s1000000000000',
@@ -439,7 +393,7 @@ void main() {
     });
 
     test('E5: the PACK-DUMP-not-DRAW label rides on envelope AND row', () {
-      final (p, s) = _encodeRecord(_puzzle(nine));
+      final (p, s) = _encodeRecord(boxValidPuzzle(nine));
       final row = buildCandidateRow(DumpSample(
         recordId: 'e/5',
         packId: '9x9-hard-s1000000000000',

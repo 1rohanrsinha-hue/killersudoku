@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 import '../tool/pg3_pack.dart' show contentHash;
 import '../tool/pg4_validate.dart';
+import 'pack_fixture.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // PG4 TIER 1 — the whole-pool validator.
@@ -23,51 +24,6 @@ import '../tool/pg4_validate.dart';
 final GridConfig nine = GridConfig(3, 3);
 const Kpz1 kpz1 = Kpz1();
 const TierTable tierTable = TierTable();
-
-/// A real puzzle: one cage per row, sums taken from a VALID solved grid.
-///
-/// ⛔ THE GRID MUST SATISFY BOXES, NOT JUST ROWS AND COLUMNS. A plain cyclic
-/// Latin square — `((r + c) % size) + 1` — has valid rows and columns but
-/// REPEATING BOXES (box 0 would hold 1,2,3 / 2,3,4 / 3,4,5), and check 2 calls
-/// `Board.isSolved`, which walks the classic row/column/BOX peer set. Using one
-/// here made the "clean control" assert that an INVALID solution passes — the
-/// validator was right and the fixture was wrong.
-///
-/// The box-shifted form below is derived from `boxRows`/`boxCols` rather than
-/// hardcoded, so it is correct at 6x6 as well as 9x9 (invariant #4). Every row
-/// remains a permutation of `1..size`, so each per-row cage still sums to
-/// `regionSum` and no cage-sum fixture shifts.
-KillerPuzzle _puzzle(GridConfig config, {int givens = 0}) {
-  final size = config.size;
-  final values = <int>[
-    for (int r = 0; r < size; r++)
-      for (int c = 0; c < size; c++)
-        ((config.boxCols * (r % config.boxRows) +
-                    (r ~/ config.boxRows) +
-                    c) %
-                size) +
-            1,
-  ];
-  final solution = Board.fromList(config, values);
-
-  final cages = <Cage>[
-    for (int r = 0; r < size; r++)
-      Cage(
-        config,
-        [for (int c = 0; c < size; c++) (r, c)],
-        [for (int c = 0; c < size; c++) values[r * size + c]]
-            .fold(0, (a, b) => a + b),
-      ),
-  ];
-
-  final board = Board.empty(config);
-  for (int i = 0; i < givens; i++) {
-    board.setValue(i ~/ size, i % size, values[i]);
-  }
-
-  return KillerPuzzle(
-      config: config, cages: cages, board: board, solution: solution);
-}
 
 /// A well-formed record for [puzzle] at [index], with every field consistent.
 Map<String, dynamic> _record(
@@ -132,7 +88,7 @@ int get _hardRung => tierTable.rungsFor(Difficulty.hard, nine).first;
 void main() {
   group('the CONTROL — a clean pack passes all four checks', () {
     test('V0: zero failures, and every check reports non-zero coverage', () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final pack = _pack('9x9-hard-s1000000000000', [
         _record('9x9-hard-s1000000000000', puzzle, 0, rung: _hardRung),
         _record('9x9-hard-s1000000000000', puzzle, 1, rung: _hardRung),
@@ -151,7 +107,7 @@ void main() {
 
     test('V0b: a 9x9-easy pack with 12 givens passes, and the givens clause '
         'actually RUNS', () {
-      final puzzle = _puzzle(nine, givens: 12);
+      final puzzle = boxValidPuzzle(nine, givens: 12);
       final easyRung = tierTable.rungsFor(Difficulty.easy, nine).first;
       final pack = _pack(
         '9x9-easy-s2000000000000',
@@ -170,7 +126,7 @@ void main() {
 
   group('planted defect 1 — BAD SOLUTION (check 2)', () {
     test('V1: a solution whose cage TOTAL is wrong is caught', () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final record =
           _record('9x9-hard-s1000000000000', puzzle, 0, rung: _hardRung);
 
@@ -195,7 +151,7 @@ void main() {
         'RIGHT', () {
       // ⭐ THE CASE A SUM-ONLY CHECK WOULD PASS. Cage sums are preserved
       // exactly; only the no-repeat constraint is violated.
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final record =
           _record('9x9-hard-s1000000000000', puzzle, 0, rung: _hardRung);
 
@@ -219,7 +175,7 @@ void main() {
   group('planted defect 2 — MISMATCHED TIER (check 5)', () {
     test('V2: an `r` that re-derives a different tier than the pack is caught',
         () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final easyRung = tierTable.rungsFor(Difficulty.easy, nine).first;
       // A hard pack carrying an EASY rung: tierFor(r) disagrees with the pack.
       final record =
@@ -233,7 +189,7 @@ void main() {
     });
 
     test('V2b: an id that disagrees with (packId, i) is caught', () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final record =
           _record('9x9-hard-s1000000000000', puzzle, 0, rung: _hardRung);
       // ⛔ The position-in-pack corruption, arriving through the parser.
@@ -247,7 +203,7 @@ void main() {
 
     test('V2c: a given-nibble count disagreeing with pack.givens is caught', () {
       // The record has no givens; the pack claims 12.
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final record =
           _record('9x9-hard-s1000000000000', puzzle, 0, rung: _hardRung);
 
@@ -261,7 +217,7 @@ void main() {
 
   group('planted defect 3 — BROKEN PARTITION (check 1)', () {
     test('V3: cages that do not tile the grid are caught', () {
-      final full = _puzzle(nine);
+      final full = boxValidPuzzle(nine);
       // Drop the last cage: the remaining cages leave row 8 uncovered, so the
       // partition is incomplete and its sums no longer total size * regionSum.
       final broken = KillerPuzzle(
@@ -282,7 +238,7 @@ void main() {
 
     test('V3b: an undecodable `p` is caught, and 2/5 are marked NOT RUN', () {
       final record =
-          _record('9x9-hard-s1000000000000', _puzzle(nine), 0, rung: _hardRung);
+          _record('9x9-hard-s1000000000000', boxValidPuzzle(nine), 0, rung: _hardRung);
       record['p'] = base64.encode(<int>[1, 2, 3]); // not a KPZ1 blob
 
       final (coverage, failures) = _validate(
@@ -300,7 +256,7 @@ void main() {
       () {
     test('V4: a stored hash that does not match the bytes is caught', () {
       final record =
-          _record('9x9-hard-s1000000000000', _puzzle(nine), 0, rung: _hardRung);
+          _record('9x9-hard-s1000000000000', boxValidPuzzle(nine), 0, rung: _hardRung);
       record['h'] = 'AAAAAAAAAAAAAAAAAAAAAA';
 
       final (_, failures) = _validate(_pack('9x9-hard-s1000000000000', [record]));
@@ -316,7 +272,7 @@ void main() {
     test('V5 — THE LOAD-BEARING TEST: two planted defects BOTH appear', () {
       // A first-abort validator passes every single-defect test above and
       // fails only this one.
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final packId = '9x9-hard-s1000000000000';
 
       final badTier = _record(packId, puzzle, 0,
@@ -338,7 +294,7 @@ void main() {
 
     test('V5b: three defects across three records all appear, and the good '
         'record is not blamed', () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final packId = '9x9-hard-s1000000000000';
 
       final badTier = _record(packId, puzzle, 0,
@@ -361,7 +317,7 @@ void main() {
 
     test('V5c: a pack whose declared count disagrees is caught, and its '
         'records are STILL validated', () {
-      final puzzle = _puzzle(nine);
+      final puzzle = boxValidPuzzle(nine);
       final packId = '9x9-hard-s1000000000000';
       final pack = _pack(packId, [
         _record(packId, puzzle, 0,
