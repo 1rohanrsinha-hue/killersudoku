@@ -52,10 +52,16 @@ import 'package:killer_engine/engine.dart';
 //
 // ── ⛔ ONE ABORT PATH, SEVERAL TRIGGERS ────────────────────────────────────
 //
-// A truncated grades file, a red phase C, a phase-A run that stopped short, and
-// an undecided row all mean the SAME thing on the SAME terms: [PackAbort],
-// nothing written. There is no softer variant, because a shard that cannot be
-// trusted end to end cannot contribute a trustworthy pack.
+// A truncated grades file, a red phase C, a phase-A run that stopped short, an
+// undecided row, and a PG4 PACK DUMP presented as a draw all mean the SAME
+// thing on the SAME terms: [PackAbort], nothing written. There is no softer
+// variant, because a shard that cannot be trusted end to end cannot contribute
+// a trustworthy pack.
+//
+// ⚠️ THE LAST TRIGGER IS OF A DIFFERENT KIND, and is listed with the others
+// only because it shares their terms. The first four say the shard is
+// UNTRUSTWORTHY; the dump marker says the input WAS NEVER A SHARD. See
+// [parseGrades].
 //
 // ── ⛔ WHAT THIS FILE DOES NOT DO ──────────────────────────────────────────
 //
@@ -123,6 +129,18 @@ const String kHashAlgorithm = 'sha256-128';
 /// LOGGED BY TIER, never silently dropped, and the effective value is printed
 /// on every run.
 const int kDefaultEmissionCap = 100000;
+
+/// The phase-A envelope key a PG4 pack dump stamps on everything it emits.
+///
+/// ⛔ ITS PRESENCE ALONE IS THE REFUSAL SIGNAL — the VALUE is never read. A
+/// guard keyed on a value can be defeated by a truthy/falsy mix-up; presence
+/// cannot. See [parseGrades] for the failure this fences out.
+///
+/// ⭐ ONE DEFINITION. `tool/pack_dump.dart` imports this constant rather than
+/// repeating the literal, because the guard is fail-closed only while the
+/// writer and the reader agree on the key — two copies of a string that must
+/// match is exactly the drift PG1's one-definition discipline rejects.
+const String kDumpMarkerKey = 'dumpedFromPack';
 
 /// The verdict string phase B writes for an UNDECIDED candidate.
 ///
@@ -354,6 +372,40 @@ ShardGrades parseGrades(List<String> lines) {
 
   final phaseB = _requireMap(envelope['sourceEnvelope'], "phase B's envelope");
   final phaseA = _requireMap(phaseB['sourceEnvelope'], "phase A's envelope");
+
+  // ── ⛔ A PG4 PACK DUMP IS NOT A DRAW, AND MUST NEVER BE PACKED ───────────
+  //
+  // Checked BEFORE any question about the QUALITY of the draw, because this is
+  // a categorical statement that the input is not a draw at all.
+  //
+  // PG4 validates uniqueness by decoding shipped packs back into phase-A-shaped
+  // JSONL (`tool/pack_dump.dart`) so phase B runs unchanged. That file is
+  // structurally indistinguishable from a draw to everything downstream — which
+  // is the point, and also the hazard. Were one to reach here, phase D would
+  // read `baseSeed`, `difficultyProfile` and `givensTarget` out of this very
+  // envelope and write a pack under an ALREADY-EXISTING packId, re-indexed from
+  // 0 — silently reassigning every id in the shipped pack to a different puzzle.
+  //
+  // ⛔ AND IT WOULD LOOK PERFECT. Nothing throws, `count == puzzles.length`
+  // holds, `id == formatPuzzleId(packId, i)` holds, and PG4 check 5 passes. It
+  // is the LRS-corrupting renumber arriving through the VALIDATOR — the one
+  // direction neither PG1's reader-side warning (never infer `i` from array
+  // position) nor invariant A (never create the gap) covers, because both
+  // assume the input came from a draw.
+  //
+  // ⚠️ PRESENCE, NOT VALUE. The guard is fail-CLOSED: it keys on something only
+  // a dump HAS, never on something a draw is expected to lack. A guard of the
+  // latter shape fails OPEN the moment a future dump grows a field.
+  if (phaseA.containsKey(kDumpMarkerKey)) {
+    _abort('the phase A envelope carries "$kDumpMarkerKey" '
+        '(${phaseA[kDumpMarkerKey]}) — this is a PG4 PACK DUMP, not a draw. '
+        'Packing it would write a pack under an ALREADY-EXISTING packId, '
+        're-indexed from 0, silently reassigning every id in the shipped pack '
+        'to a different puzzle: nothing throws, count == puzzles.length holds, '
+        'id == formatPuzzleId(packId, i) holds, and PG4 check 5 passes. That '
+        'is the LRS-corrupting renumber arriving through the VALIDATOR. '
+        'Nothing is written. A dump is validated, never packed.');
+  }
 
   // ⚠️ DEFENCE IN DEPTH. The real abort for a short phase-A run happens in the
   // ORCHESTRATOR, before phase B ever starts (PG3 commit 5) — a shard whose

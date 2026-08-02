@@ -71,6 +71,7 @@ Map<String, dynamic> _envelope({
   int? givensTarget,
   bool sourceComplete = true,
   String grid = '9x9',
+  String? dumpedFromPack,
 }) =>
     <String, dynamic>{
       'kind': 'envelope',
@@ -97,6 +98,14 @@ Map<String, dynamic> _envelope({
           // in turn why phase D's fallback is 0 rather than an error.
           ...(givensTarget != null
               ? <String, dynamic>{'givensTarget': givensTarget}
+              : <String, dynamic>{}),
+          // ⛔ ABSENT unless a fixture asks for it — the same conditional-spread
+          // shape as givensTarget, and for a sharper reason: the guard keys on
+          // the key's PRESENCE, so a fixture that emitted it as
+          // present-and-null would trip the guard on every ordinary draw and
+          // the control test could never pass.
+          ...(dumpedFromPack != null
+              ? <String, dynamic>{kDumpMarkerKey: dumpedFromPack}
               : <String, dynamic>{}),
         },
       },
@@ -378,9 +387,62 @@ void main() {
       expect(dir.listSync(), isEmpty);
     });
 
-    test('all four triggers share ONE abort path and ONE set of terms', () {
+    test('A9: a PG4 dump-marked envelope refuses, on the SAME terms', () {
+      // ⛔ THE VALIDATOR'S OWN OUTPUT, FENCED OUT OF THE WRITE PATH. A pack dump
+      // is phase-A-SHAPED by design so phase B runs unchanged — which makes it
+      // structurally indistinguishable from a draw to everything downstream.
+      // Packing one would write under an ALREADY-EXISTING packId, re-indexed
+      // from 0, reassigning every shipped id to a different puzzle while
+      // nothing throws and every count still agrees.
+      final dir = _tempDir();
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      expect(
+        () => runPhaseD(
+          gradeLines: _lines(
+            _envelope(dumpedFromPack: '9x9-hard-s1000000000000'),
+            [_solvedRow('k/0', _puzzle(nine), rung: 5)],
+            _trailer(),
+          ),
+          outDir: dir.path,
+        ),
+        throwsA(isA<PackAbort>()
+            .having((e) => e.message, 'message', contains(kDumpMarkerKey))),
+      );
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test('A9-control: an UNMARKED envelope still packs normally', () {
+      // ⭐ THE GUARD'S OTHER HALF. A refusal that also refused real draws would
+      // pass A9 and break the pipeline, so the control is what makes A9 mean
+      // "dumps are refused" rather than "something is refused". Identical
+      // fixture to A9 except the marker is absent.
+      final dir = _tempDir();
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final outcome = runPhaseD(
+        gradeLines: _lines(
+          _envelope(),
+          [_solvedRow('k/1', _puzzle(nine), rung: 5)],
+          _trailer(),
+        ),
+        outDir: dir.path,
+      );
+
+      expect(outcome.packs, hasLength(1));
+      expect(outcome.packs.single.records, hasLength(1));
+      expect(dir.listSync(), isNotEmpty);
+    });
+
+    test('all five triggers share ONE abort path and ONE set of terms', () {
       // One abort path, several triggers — not a softer variant for the milder
       // ones. Every case: PackAbort, and an untouched out-dir.
+      //
+      // ⚠️ THE COUNT IN THIS TEST'S NAME IS A CLAIM ABOUT THE MAP BELOW. It read
+      // "four" until the dump-marker trigger was added. `triggers` is not in the
+      // counted-phrase sweep's noun list, so the sweep CANNOT see this header —
+      // it is verified by hand against the cases, exactly as CLAUDE.md says new
+      // counted headers must be.
       final cases = <String, List<String>>{
         'undecided row': _lines(
             _envelope(), [_skippedRow('j/0', 'CpSatAbandoned')], _trailer()),
@@ -394,6 +456,10 @@ void main() {
           jsonEncode(_envelope()),
           jsonEncode(_solvedRow('j/3', _puzzle(nine), rung: 5)),
         ],
+        'PG4 pack dump': _lines(
+            _envelope(dumpedFromPack: '6x6-medium-s3000000000000'),
+            [_solvedRow('j/4', _puzzle(nine), rung: 5)],
+            _trailer()),
       };
 
       cases.forEach((label, lines) {
