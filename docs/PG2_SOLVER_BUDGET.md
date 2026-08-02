@@ -88,6 +88,22 @@ zero abandoned removals.** That figure is `DigStats.maxUniquenessNodes`, a **max
 cumulative**, so it cannot hide one catastrophic call behind a hundred cheap ones. Every sweep
 column ran at `digNodeBudget: 100000`, exactly `SolverBudget.standard`.
 
+⚠️ **SUPERSEDED BY THE PRODUCTION FILL — AND THE 795 ABOVE IS KEPT, AS THE SWEEP'S TRUE RECORD.**
+PG3's 9×9 Easy arm ran the digger at **ten times the sweep's sample — 5,000 candidates — and the
+worst single uniqueness call was 3,092 nodes, not 795. Headroom against the 100,000-node ceiling is
+therefore 32×, not 126×.**
+
+✅ **PG2's DECISION IS UNAFFECTED. 100,000 is still nowhere near binding**, and the supporting
+evidence got stronger rather than weaker: **`digExhausted` 0 and `removalsAbandoned` 0 across
+5,000 of 5,000 digs**, every one reaching N=12. The constant stays at 100,000 and the net stays.
+
+⚠️ **The number moved the SAFE direction, and the SHAPE of the move is the thing to carry forward:**
+a deeper sample found a worse tail, exactly as the 6×6-hard rate did over the same fill (83.3 at
+n=6 → 78.9 at n=38 → **100 at n=4,000**). **Neither reversed a decision; both say that a maximum
+measured on a small sample is a floor on the real maximum, not an estimate of it.** ⚠️ **A future
+session citing 795 as the worst dig call is citing a superseded figure** — the sweep's max, not the
+pool's.
+
 **The mechanism**: a given collapses a cell and propagates through `unitPeersOf`, which is
 precisely the foothold the branching search lacks on an empty board. Givens are what make the
 search cheap, and the shipping tier has twelve of them.

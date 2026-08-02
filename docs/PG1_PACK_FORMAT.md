@@ -406,6 +406,15 @@ tidiness.**
 *(A validation requirement the format ENABLES — not schema itself. It runs on the ~100/tier PG4
 sample before the multi-day PG3 run, and its id checks re-run at every top-up.)*
 
+⚠️ **TWO CORRECTIONS TO THE SENTENCE ABOVE, and the second is the one that matters.**
+**(a)** *"the multi-day PG3 run"* is superseded: the full fill took **~2 hours, MEASURED**, at
+`--concurrency 8` with shard-size 5,000 — not process-days.
+⛔ **(b) THE ORDERING HAS INVERTED. PG3 HAS ALREADY RUN.** PG4 no longer runs *before* the fill and
+no longer gates it; it validates a ~100/tier sample drawn **FROM THE BUILT PACKS**. The cost of a
+format defect found now is a measured ~2 h re-fill, not the process-days the original ordering was
+written to protect against. **The checks below are unchanged** — only when they run, and against
+what, has moved.
+
 **Seven checks, per record unless stated:**
 
 1. **Well-formed.** `p` decodes; `KillerPuzzle` constructs — its existing constructors already
@@ -493,11 +502,20 @@ decides which locally-minimal given set the dig lands in. **Invariant #6 is what
 possible; PG3 is what must actually deliver it.** Named here so PG3 inherits the obligation
 rather than discovering it.
 
-**On the canonical-bytes builder — the `Cage` cell-sort must be PINNED BY A TEST (REQUIRED, not
-optional).** KPZ1's byte stability depends on `Cage`'s factory sorting cells row-major before
-storing (finding F1). **That obligation lands WITH the builder code, as its own test in the
-same commit** — not with this document. Recorded here so the dependency is on the record even
-though the test comes later.
+✅ **On the canonical-bytes builder — the `Cage` cell-sort PINNING TEST — DISCHARGED.** KPZ1's byte
+stability depends on `Cage`'s factory sorting cells row-major before storing (finding F1). The
+obligation was that it *"lands WITH the builder code, as its own test in the same commit"* — and it
+did: **the pinning test landed in the KPZ1 codec commit `15227e0`, alongside the builder, exactly as
+required.** The hash was never taken over an unpinned assumption. *(Original wording kept above in
+substance so the obligation and its discharge are both on the record.)*
+
+✅ **On the freeze — the F3 amendment is DISCHARGED.** This document recorded that the content
+hash gives the freeze on `cage_partitioner.dart` / `cage_size_profile.dart` **a new reason to
+hold**, and routed the substance to *"CLAUDE.md's freeze block as its own separate `docs(claude):`
+touch."* **That touch is the commit carrying this edit:** CLAUDE.md's freeze block now records the
+de-facto lock — `regenerate(id)` runs `CagePartitioner` over a seeded stream, so lifting the freeze
+would stale every hash in the built pool and fire the PG4 tripwire across 84,581 records — and
+states the freeze as standing on two enumerated reasons.
 
 ✅ **On the engine package — `crypto` as a `dev_dependency` (decision D3) — LANDED with phase D.**
 ⚠️ A pubspec change; CLAUDE.md's *"a pubspec change is not complete until an iOS build has run"*
