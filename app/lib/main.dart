@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:killer_engine/engine.dart';
 
 void main() {
   runApp(const MyApp());
@@ -55,6 +56,16 @@ class MyHomePage extends StatefulWidget {
 
 class _MyHomePageState extends State<MyHomePage> {
   int _counter = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Engine wiring proof — constructs a real engine type so the path
+    // dependency is IMPORTED, not merely resolved. Throwaway: removed when the
+    // real board screen lands.
+    final config = GridConfig.classic9();
+    debugPrint('killer_engine linked: $config regionSum=${config.regionSum}');
+  }
 
   void _incrementCounter() {
     setState(() {
