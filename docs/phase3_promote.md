@@ -213,8 +213,15 @@ never the top-level `users/{uid}` Splendid assumes.**
    ⚠️ **"Tests against a real (small) bundled fixture" also did not happen as written** — no separate
    fixture was bundled. The tests run against a fake bundle plus **the real shipped pool**, which is
    strictly better: a fixture would have proven the class works against a fixture.
-3. **The durable SeenStateStore** — local persistence (load-at-construction, write-behind), behind
-   the existing interface. Tests for load/persist/round-trip.
+3. ✅ **DONE (`507ef34`) — The durable SeenStateStore.** `PrefsSeenStateStore`
+   (`app/lib/pool/seen_state_store_prefs.dart`): load-at-construction via an async `load()`
+   factory outside the interface, sync `lastServedAt` off the resident map, debounced
+   write-behind with an off-interface `flush()`, epoch-millis-UTC blob under a device-global
+   `killer_seen_state` key. 12 tests. **Nothing is injected** — `load()` calls
+   `SharedPreferences.getInstance()` internally and tests drive it with `setMockInitialValues`,
+   matching Splendid, which injects nothing across 14 call sites.
+   ⚠️ **This step carried the project's FIRST pubspec/plugin change**, so the pubspec →
+   iOS-build → `Podfile.lock`-in-the-same-commit rule bound for real and passed.
 4. ⛔ **PHASE 4, NOT PHASE 3 — cloud sync on the durable store** — max-wins merge, account-event
    hooks, write-behind push. Tests for merge semantics (two snapshots, later-wins). **It lands with
    the auth port**, and is listed here because it is the next rung on this store and the build order
