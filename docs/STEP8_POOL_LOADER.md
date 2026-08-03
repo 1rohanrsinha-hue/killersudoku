@@ -213,6 +213,16 @@ mechanism change, and nothing here should be read as having settled it.
 Three residency levels, each holding strictly less than the level the design started from:
 
 1. **Manifest — EAGER.** 43,752 bytes. Pack list only; no puzzle ids exist in it (F2).
+   ⚠️ **EAGER MEANS MEMOISED ON THE FIRST TIER BUILD, NOT READ AT CONSTRUCTION — and the
+   difference is forced, not a shortcut.** `PoolLoader`'s constructor is SYNCHRONOUS and
+   `PackSource.readManifest()` returns a `Future` by necessity (the app reads the Flutter asset
+   bundle), so there is no construction-time moment at which the manifest could be read. Making it
+   literally construction-eager would require an async `init()` that every caller has to remember —
+   a new obligation on the Phase 4 code that constructs the loader, in exchange for nothing. The
+   residency this section specifies is **one parse per loader**, and `_packEntries` delivers exactly
+   that. *(Recorded because the code shipped re-reading the manifest once per TIER — up to six times
+   — while its own comment claimed otherwise; the code was fixed to match this section, and this
+   line is the mechanism the section had skipped.)*
 2. **A tier's id list — LAZY, built on first use of that tier.** Read that tier's listed packs,
    take each record's `id` **from the record** (F3), keep the ids plus a locator back to the
    record. ⛔ **KPZ1 bytes are NOT decoded at this stage.** For the largest tier this is ~5,450
@@ -267,6 +277,14 @@ the codec round-trips on data the codec itself produced.
 | 6 | LRS re-stamps → the same puzzle is not returned twice running | the re-stamp |
 | 7 | unlisted pack present but not in manifest → never served | manifest-is-the-pool |
 | 8 | verify-by-absence: no id is parsed | F1 |
+| 9 | two tiers on one loader → **one** manifest read, both served correctly | the Component 3 memoisation |
+
+⚠️ **ROW 9 WAS NOT WRITTEN BEFORE THE IMPLEMENTATION, AND SAYING SO IS THE POINT OF THIS
+NOTE.** Rows 1–8 were; row 9 was added later, with the fix that made the manifest actually
+held-once, because **no test among rows 1–8 could see the difference** — every one of them
+serves a single `(config, tier)`, so exactly one tier index is ever built and re-reading the
+manifest is indistinguishable from holding it. The header above stays true of rows 1–8; this row
+is a retrofit and is labelled as one rather than quietly folded in.
 
 ⭐ **Test 3 ships EVEN THOUGH the live pool is contiguous — precisely BECAUSE it is
 contiguous.** Every listed pack today satisfies `i == position`, so an implementation that
