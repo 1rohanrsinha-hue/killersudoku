@@ -192,12 +192,27 @@ never the top-level `users/{uid}` Splendid assumes.**
 
 ## Build order (each its own reviewed commit, gated, no `project.pbxproj`)
 
-1. **Promote the assets** — copy the 388 packs + manifest into `app/assets/pool/`, declare them in
-   `app/pubspec.yaml` (directory-form entry), commit the packs + the provenance params file. This is
-   the "reviewed act" the `.gitignore` names. Verify the 188 listed files are present and match the
-   manifest; verify the 388-vs-187 mismatch is intentional and documented at the declaration.
-2. **The real PackSource** — asset-bundle-backed, in `app/`, with the path rebase and error
-   contract. Wire `PoolLoader` to it. Tests against a real (small) bundled fixture.
+1. ✅ **DONE (`e628b2e`) — Promote the assets.** 388 packs + manifest copied into `app/assets/pool/`
+   (`packs/` subdirectory preserved, byte-identical to `pool/out/`), declared in `app/pubspec.yaml`,
+   committed with `docs/POOL_PROVENANCE.md`. The "reviewed act" the `.gitignore` names.
+   ⚠️ **ONE CLAUSE HERE WAS WRONG AND IS CORRECTED RATHER THAN QUIETLY DROPPED: it read
+   "(directory-form entry)", SINGULAR.** Flutter's directory-form entry is **NON-RECURSIVE**, so
+   **TWO** are required — `assets/pool/` *and* `assets/pool/packs/`. One line ships the manifest and
+   **zero** packs, silently at build time. Caught in step 1's recon, before anything was copied.
+2. ✅ **DONE (`73ddcae`) — The real PackSource.** `AssetPackSource`
+   (`app/lib/pool/asset_pack_source.dart`): injectable `AssetBundle` defaulting to `rootBundle`,
+   literal `'assets/pool/' + file` rebase, typed `PackNotFoundException`. 7 tests — fake-bundle for
+   rebase and error contract, plus **one real-bundle test that converts the two-entry pubspec claim
+   above from argued to checked.**
+   ⚠️ **THIS STEP READ "Wire `PoolLoader` to it" AND THAT WAS NOT DONE — DELIBERATELY, NOT MISSED.**
+   There is no consumer: `PoolLoader` is constructed only in `engine/test`, and `main.dart`'s engine
+   reference is the documented throwaway. Wiring it would build ahead of its consumer — the same
+   argument that put cloud sync in Phase 4 — and it needs step 3's durable store first. **The wiring
+   lands in Phase 4, with the screen that serves a puzzle.** *(Original clause preserved above so the
+   change of plan is on the record rather than invisible.)*
+   ⚠️ **"Tests against a real (small) bundled fixture" also did not happen as written** — no separate
+   fixture was bundled. The tests run against a fake bundle plus **the real shipped pool**, which is
+   strictly better: a fixture would have proven the class works against a fixture.
 3. **The durable SeenStateStore** — local persistence (load-at-construction, write-behind), behind
    the existing interface. Tests for load/persist/round-trip.
 4. ⛔ **PHASE 4, NOT PHASE 3 — cloud sync on the durable store** — max-wins merge, account-event
