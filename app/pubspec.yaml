@@ -38,6 +38,14 @@ dependencies:
   killer_engine:
     path: ../engine
 
+  # The durable SeenStateStore's backend (Phase 3 step 3).
+  # ⚠️ THE CONSTRAINT MATCHES SPLENDID'S EXACTLY (its app/pubspec.yaml), which
+  # resolves to 2.5.5 there on the same `sdk: ^3.11.0` — deliberately not a
+  # newer constraint picked blind. ⛔ THIS IS THE APP'S FIRST REAL PLUGIN: it
+  # carries native iOS code, so `pod install` generates app/ios/Podfile.lock,
+  # which commits in the SAME commit as this line (CLAUDE.md's pubspec rule).
+  shared_preferences: ^2.3.5
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
