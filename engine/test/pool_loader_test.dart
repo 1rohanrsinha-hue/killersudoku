@@ -43,8 +43,18 @@ class MapPackSource implements PackSource {
   /// were opened, and which were NOT.
   final List<String> reads = <String>[];
 
+  /// How many times the manifest was read, mirroring [reads] for packs.
+  ///
+  /// ⭐ WITHOUT THIS COUNTER THE MEMOISATION IS INVISIBLE. Held-once and
+  /// read-per-tier are indistinguishable from the outside: both serve the right
+  /// puzzles. Test 9 is the only thing that can see the difference.
+  int manifestReads = 0;
+
   @override
-  Future<String> readManifest() async => manifest;
+  Future<String> readManifest() async {
+    manifestReads++;
+    return manifest;
+  }
 
   @override
   Future<String> readPack(String file) async {
@@ -417,6 +427,67 @@ void main() {
 
       expect(served.id, '9x9-easy-s10-000000',
           reason: 'lexicographic on the raw id; numeric parsing would pick s9');
+    });
+  });
+
+  group('9 — the manifest is parsed ONCE per loader, not once per tier', () {
+    // ── THE WITNESS FOR THE MEMOISATION. Before this test the loader re-read
+    // and re-parsed the manifest inside every _buildIndex — up to six times per
+    // instance on the shipped pool — while its own comment claimed the manifest
+    // was held. NO OTHER TEST IN THIS FILE CAN SEE THAT: all twelve serve a
+    // single (config, tier), so exactly one _buildIndex ever runs and hold-once
+    // is indistinguishable from re-read.
+    //
+    // ⭐ THE COUNT ALONE IS NOT ENOUGH, WHICH IS WHY THIS ASSERTS BOTH HALVES.
+    // A loader that read the manifest once and then reused the FIRST tier's
+    // entries for every subsequent tier would also report manifestReads == 1 —
+    // and would serve the wrong puzzle for the second bucket, or none at all.
+    // So the second serve's id is checked too: the held manifest must still
+    // drive each tier's index independently.
+
+    test('two tiers on one loader → one manifest read, both served correctly',
+        () async {
+      const easyPack = '9x9-easy-s1000000000000';
+      const mediumPack = '9x9-medium-s1000000000000';
+      final source = MapPackSource(
+        manifest: manifestJson([
+          (easyPack, 'easy', 1),
+          (mediumPack, 'medium', 1),
+        ]),
+        packs: {
+          'packs/$easyPack.json':
+              packJson(packId: easyPack, indices: [0]),
+          'packs/$mediumPack.json':
+              packJson(packId: mediumPack, indices: [0], tier: 'medium'),
+        },
+      );
+      final loader = PoolLoader(
+        source: source,
+        seen: InMemorySeenStateStore(),
+      );
+
+      // Two DISTINCT buckets → two _buildIndex calls on the same instance.
+      final easy = await loader.serve(
+        config: nine,
+        tier: Difficulty.easy,
+        now: at(0),
+      );
+      expect(source.manifestReads, 1, reason: 'first build reads it once');
+
+      final medium = await loader.serve(
+        config: nine,
+        tier: Difficulty.medium,
+        now: at(1),
+      );
+
+      // (a) the memoisation itself
+      expect(source.manifestReads, 1,
+          reason: 'the second tier build re-read the manifest');
+
+      // (b) the held manifest still drives BOTH indexes
+      expect(easy.id, '$easyPack-000000');
+      expect(medium.id, '$mediumPack-000000',
+          reason: 'the second bucket resolved from the memoised entries');
     });
   });
 }

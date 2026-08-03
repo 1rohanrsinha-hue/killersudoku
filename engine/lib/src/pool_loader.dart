@@ -103,8 +103,20 @@ class PoolLoader {
   final PackSource _source;
   final SeenStateStore _seen;
 
-  /// Built on first use of a tier and kept — manifest eager, packs lazy.
+  /// One tier's index, built on first use of that tier and kept thereafter.
   final Map<String, _TierIndex> _indexes = <String, _TierIndex>{};
+
+  /// The manifest's `packs` list, parsed ONCE and held for this loader's life.
+  ///
+  /// ⚠️ MEMOISED ON FIRST TIER BUILD, NOT READ AT CONSTRUCTION — and that is
+  /// forced, not a preference. The constructor is synchronous and
+  /// `PackSource.readManifest()` is a `Future` by necessity (the app reads the
+  /// Flutter asset bundle), so "eager at construction" was never implementable
+  /// without an async `init()` every caller would have to remember. This holds
+  /// the same residency the design intends — one parse per loader, not one per
+  /// tier — without adding a construction step. See docs/STEP8_POOL_LOADER.md
+  /// Component 3.
+  List<dynamic>? _packEntries;
 
   static const Kpz1 _kpz1 = Kpz1();
 
@@ -174,13 +186,28 @@ class PoolLoader {
     return built;
   }
 
-  Future<_TierIndex> _buildIndex(GridConfig config, Difficulty tier) async {
+  /// The manifest's `packs` entries, read and parsed at most once per loader.
+  ///
+  /// ⛔ THE `packs`-SHAPE CHECK LIVES HERE SO FIRST-CALL BEHAVIOUR IS
+  /// UNCHANGED: a malformed manifest still throws `FormatException` on the
+  /// first tier build, exactly as it did when the parse sat inline. Nothing is
+  /// cached on the throwing path — `_packEntries` stays null — so a retry
+  /// re-reads rather than serving a half-built cache.
+  Future<List<dynamic>> _manifestEntries() async {
+    final cached = _packEntries;
+    if (cached != null) return cached;
+
     final manifest = _asMap(jsonDecode(await _source.readManifest()),
         'manifest');
     final entries = manifest['packs'];
     if (entries is! List) {
       throw const FormatException('manifest: `packs` must be a list');
     }
+    return _packEntries = entries;
+  }
+
+  Future<_TierIndex> _buildIndex(GridConfig config, Difficulty tier) async {
+    final entries = await _manifestEntries();
 
     final ids = <String>[];
     final locator = <String, _RecordRef>{};
