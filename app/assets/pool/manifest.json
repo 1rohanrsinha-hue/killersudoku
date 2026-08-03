@@ -1,0 +1,1691 @@
+{
+  "manifestFormatVersion": 1,
+  "manifestRevision": 1,
+  "minPackFormatVersion": 1,
+  "maxPackFormatVersion": 1,
+  "packs": [
+    {
+      "packId": "6x6-easy-s3000000000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 146,
+      "file": "packs/6x6-easy-s3000000000000.json",
+      "fileHash": "DJpHhewoCxg6a9qiSPMdzw"
+    },
+    {
+      "packId": "6x6-easy-s3000010000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 235,
+      "file": "packs/6x6-easy-s3000010000000.json",
+      "fileHash": "PE18vckGIBspDg9a-j-DNg"
+    },
+    {
+      "packId": "6x6-easy-s3000020000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 201,
+      "file": "packs/6x6-easy-s3000020000000.json",
+      "fileHash": "dkZvvsW13DhdDugsfC6fIQ"
+    },
+    {
+      "packId": "6x6-easy-s3000030000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 221,
+      "file": "packs/6x6-easy-s3000030000000.json",
+      "fileHash": "DVPu19bSungXoeZymY19AQ"
+    },
+    {
+      "packId": "6x6-easy-s3000040000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 239,
+      "file": "packs/6x6-easy-s3000040000000.json",
+      "fileHash": "GmdIKcPopibHrM0cc9vjFw"
+    },
+    {
+      "packId": "6x6-easy-s3000050000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 222,
+      "file": "packs/6x6-easy-s3000050000000.json",
+      "fileHash": "oxBXTTfmb1sAznkgkJXvTw"
+    },
+    {
+      "packId": "6x6-easy-s3000060000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 243,
+      "file": "packs/6x6-easy-s3000060000000.json",
+      "fileHash": "gF-Te4B4QtlAo01kA4xnqw"
+    },
+    {
+      "packId": "6x6-easy-s3000070000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 193,
+      "file": "packs/6x6-easy-s3000070000000.json",
+      "fileHash": "Dc9f0kkAwNYDM2FPQa7H-w"
+    },
+    {
+      "packId": "6x6-easy-s3000080000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 210,
+      "file": "packs/6x6-easy-s3000080000000.json",
+      "fileHash": "hxWcVJPWqr7Q5Fo4xaOZ8w"
+    },
+    {
+      "packId": "6x6-easy-s3000090000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 233,
+      "file": "packs/6x6-easy-s3000090000000.json",
+      "fileHash": "3Wzawyr50Ut-730xJTHu8A"
+    },
+    {
+      "packId": "6x6-easy-s3000100000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 238,
+      "file": "packs/6x6-easy-s3000100000000.json",
+      "fileHash": "LAHz5xV4wFSEpqoGL-ipVw"
+    },
+    {
+      "packId": "6x6-easy-s3000110000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 222,
+      "file": "packs/6x6-easy-s3000110000000.json",
+      "fileHash": "4P2BsW_j4_tha3nOAKiLrQ"
+    },
+    {
+      "packId": "6x6-easy-s3000120000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 233,
+      "file": "packs/6x6-easy-s3000120000000.json",
+      "fileHash": "9g1FT_EcvQdqV5GjB_oxcA"
+    },
+    {
+      "packId": "6x6-easy-s3000130000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 207,
+      "file": "packs/6x6-easy-s3000130000000.json",
+      "fileHash": "Lxqozdk_nVZHgqUmv2VS7A"
+    },
+    {
+      "packId": "6x6-easy-s3000140000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 229,
+      "file": "packs/6x6-easy-s3000140000000.json",
+      "fileHash": "f_jkVRuw_ue1FBNIyGJt2Q"
+    },
+    {
+      "packId": "6x6-easy-s3000150000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 227,
+      "file": "packs/6x6-easy-s3000150000000.json",
+      "fileHash": "6RPG4dNiMR_C5_4HRcaHjw"
+    },
+    {
+      "packId": "6x6-easy-s3000160000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 201,
+      "file": "packs/6x6-easy-s3000160000000.json",
+      "fileHash": "RcIFczN2BpNPtUiJOq_5hA"
+    },
+    {
+      "packId": "6x6-easy-s3000170000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 236,
+      "file": "packs/6x6-easy-s3000170000000.json",
+      "fileHash": "DPiN2wk20zV_a_7oXMMHoA"
+    },
+    {
+      "packId": "6x6-easy-s3000180000000",
+      "tier": "easy",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 215,
+      "file": "packs/6x6-easy-s3000180000000.json",
+      "fileHash": "wge1cVwqXbruG2FMUJEjzw"
+    },
+    {
+      "packId": "6x6-medium-s3000000000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 326,
+      "file": "packs/6x6-medium-s3000000000000.json",
+      "fileHash": "m9SXr_d4Sv89d8U6auWmIg"
+    },
+    {
+      "packId": "6x6-medium-s3000010000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 573,
+      "file": "packs/6x6-medium-s3000010000000.json",
+      "fileHash": "ZgWOFYpUFXuy_icCyze7TA"
+    },
+    {
+      "packId": "6x6-medium-s3000020000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 541,
+      "file": "packs/6x6-medium-s3000020000000.json",
+      "fileHash": "YNbLrWPZiAPaHMUgqXUgDQ"
+    },
+    {
+      "packId": "6x6-medium-s3000030000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 545,
+      "file": "packs/6x6-medium-s3000030000000.json",
+      "fileHash": "ZtlsKMQKQRJkumtH4E2e4w"
+    },
+    {
+      "packId": "6x6-medium-s3000040000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 531,
+      "file": "packs/6x6-medium-s3000040000000.json",
+      "fileHash": "HLbC4qIY_ob9zHu2UdUt7Q"
+    },
+    {
+      "packId": "6x6-medium-s3000050000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 541,
+      "file": "packs/6x6-medium-s3000050000000.json",
+      "fileHash": "D4FAt6tsM4PYMGl7Ph6Yrw"
+    },
+    {
+      "packId": "6x6-medium-s3000060000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 573,
+      "file": "packs/6x6-medium-s3000060000000.json",
+      "fileHash": "ESyAZgLOGeDsKYa-I7XxvQ"
+    },
+    {
+      "packId": "6x6-medium-s3000070000000",
+      "tier": "medium",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 520,
+      "file": "packs/6x6-medium-s3000070000000.json",
+      "fileHash": "51ZKQ0h0J9TlEs6reJs8hg"
+    },
+    {
+      "packId": "6x6-hard-s3000000000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 38,
+      "file": "packs/6x6-hard-s3000000000000.json",
+      "fileHash": "oQBcH1uIAGsTlXoyZ_exsw"
+    },
+    {
+      "packId": "6x6-hard-s3000010000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 57,
+      "file": "packs/6x6-hard-s3000010000000.json",
+      "fileHash": "C0kcI8getGNezq1JzpesJw"
+    },
+    {
+      "packId": "6x6-hard-s3000020000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 54,
+      "file": "packs/6x6-hard-s3000020000000.json",
+      "fileHash": "At-sQnEiYaQETxP_GAmAmQ"
+    },
+    {
+      "packId": "6x6-hard-s3000030000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000030000000.json",
+      "fileHash": "ge6Fkj3S-m8ujxUyy2Q3Mg"
+    },
+    {
+      "packId": "6x6-hard-s3000040000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000040000000.json",
+      "fileHash": "K3grA-OjTf8BauK4QndIJQ"
+    },
+    {
+      "packId": "6x6-hard-s3000050000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 49,
+      "file": "packs/6x6-hard-s3000050000000.json",
+      "fileHash": "HKeqGRXFVQMBpBbq0bqnXw"
+    },
+    {
+      "packId": "6x6-hard-s3000060000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000060000000.json",
+      "fileHash": "Vrt0s1XAZwiClDOw9qiQNw"
+    },
+    {
+      "packId": "6x6-hard-s3000070000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000070000000.json",
+      "fileHash": "zN6n3srpa6msLUe9LlDvgA"
+    },
+    {
+      "packId": "6x6-hard-s3000080000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 47,
+      "file": "packs/6x6-hard-s3000080000000.json",
+      "fileHash": "MWY2qAKP2PSE40mJ-mm_6w"
+    },
+    {
+      "packId": "6x6-hard-s3000090000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 51,
+      "file": "packs/6x6-hard-s3000090000000.json",
+      "fileHash": "Lnz8UYf59JfpLqazxlfC0A"
+    },
+    {
+      "packId": "6x6-hard-s3000100000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 54,
+      "file": "packs/6x6-hard-s3000100000000.json",
+      "fileHash": "MrkE8M4K6r_jnQsEsDi48Q"
+    },
+    {
+      "packId": "6x6-hard-s3000110000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 57,
+      "file": "packs/6x6-hard-s3000110000000.json",
+      "fileHash": "Q8DIv9sUgJk0oagJENHlPQ"
+    },
+    {
+      "packId": "6x6-hard-s3000120000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000120000000.json",
+      "fileHash": "Gzn7LKfKrR5kUvGwKP18gg"
+    },
+    {
+      "packId": "6x6-hard-s3000130000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 40,
+      "file": "packs/6x6-hard-s3000130000000.json",
+      "fileHash": "wsCwK2uT8ZAwA206JPkIKw"
+    },
+    {
+      "packId": "6x6-hard-s3000140000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 53,
+      "file": "packs/6x6-hard-s3000140000000.json",
+      "fileHash": "qZXcc1iPblvExoGrHK3hww"
+    },
+    {
+      "packId": "6x6-hard-s3000150000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 55,
+      "file": "packs/6x6-hard-s3000150000000.json",
+      "fileHash": "9xd_YVvyIEjpbKvMh7czqw"
+    },
+    {
+      "packId": "6x6-hard-s3000160000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 51,
+      "file": "packs/6x6-hard-s3000160000000.json",
+      "fileHash": "f4RuAW4VQJcyF2KShMW6dQ"
+    },
+    {
+      "packId": "6x6-hard-s3000170000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000170000000.json",
+      "fileHash": "IvWM86Q83wsw6-EpWRqFiA"
+    },
+    {
+      "packId": "6x6-hard-s3000180000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 49,
+      "file": "packs/6x6-hard-s3000180000000.json",
+      "fileHash": "HSu6S8i7G7I1Mr4ao_XTpA"
+    },
+    {
+      "packId": "6x6-hard-s3000190000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 60,
+      "file": "packs/6x6-hard-s3000190000000.json",
+      "fileHash": "bUpH2bwAxwNiptrLWsa-8Q"
+    },
+    {
+      "packId": "6x6-hard-s3000200000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 38,
+      "file": "packs/6x6-hard-s3000200000000.json",
+      "fileHash": "ZkgGYAOFp0Kmde_1VkmsCw"
+    },
+    {
+      "packId": "6x6-hard-s3000210000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000210000000.json",
+      "fileHash": "SHifHqCdjpAISAwbVsLgOg"
+    },
+    {
+      "packId": "6x6-hard-s3000220000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 48,
+      "file": "packs/6x6-hard-s3000220000000.json",
+      "fileHash": "6LxqU1ceIx-uB7kjC4Mysw"
+    },
+    {
+      "packId": "6x6-hard-s3000230000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000230000000.json",
+      "fileHash": "9kLXn_F9UxWiMgiELBZt3g"
+    },
+    {
+      "packId": "6x6-hard-s3000240000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 56,
+      "file": "packs/6x6-hard-s3000240000000.json",
+      "fileHash": "V_OYODO8Osy6z1l_WHxq2g"
+    },
+    {
+      "packId": "6x6-hard-s3000250000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000250000000.json",
+      "fileHash": "wO1p3pfCH5QYakWf_zsQJg"
+    },
+    {
+      "packId": "6x6-hard-s3000260000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000260000000.json",
+      "fileHash": "CTA0q0nDhCUmKyLndfVC6g"
+    },
+    {
+      "packId": "6x6-hard-s3000270000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 47,
+      "file": "packs/6x6-hard-s3000270000000.json",
+      "fileHash": "OBb0l2DuO2kE8DDkTz54xQ"
+    },
+    {
+      "packId": "6x6-hard-s3000280000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 48,
+      "file": "packs/6x6-hard-s3000280000000.json",
+      "fileHash": "dPQ_ImY4IhGSgb72_N46yg"
+    },
+    {
+      "packId": "6x6-hard-s3000290000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 49,
+      "file": "packs/6x6-hard-s3000290000000.json",
+      "fileHash": "0IlVquh6rZRiMotWCYVz8Q"
+    },
+    {
+      "packId": "6x6-hard-s3000300000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000300000000.json",
+      "fileHash": "QK1pRC6cNH-X_2Tayae9Mw"
+    },
+    {
+      "packId": "6x6-hard-s3000310000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000310000000.json",
+      "fileHash": "tPWvB9k9sPs97FRZUs3PfQ"
+    },
+    {
+      "packId": "6x6-hard-s3000320000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000320000000.json",
+      "fileHash": "8DYuttxThNTCc5WGz386JQ"
+    },
+    {
+      "packId": "6x6-hard-s3000330000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 62,
+      "file": "packs/6x6-hard-s3000330000000.json",
+      "fileHash": "DY98ljkpalo6moZ432vglw"
+    },
+    {
+      "packId": "6x6-hard-s3000340000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000340000000.json",
+      "fileHash": "l6h8e0AB6dvhfccHW5E22Q"
+    },
+    {
+      "packId": "6x6-hard-s3000350000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 51,
+      "file": "packs/6x6-hard-s3000350000000.json",
+      "fileHash": "8Nvu0l3m-LU6c5eiMAIrZA"
+    },
+    {
+      "packId": "6x6-hard-s3000360000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000360000000.json",
+      "fileHash": "944-66RzNwPCbmiJQBd5Wg"
+    },
+    {
+      "packId": "6x6-hard-s3000370000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 56,
+      "file": "packs/6x6-hard-s3000370000000.json",
+      "fileHash": "29jHwOydYy0oJmZ4sLIZsg"
+    },
+    {
+      "packId": "6x6-hard-s3000380000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 56,
+      "file": "packs/6x6-hard-s3000380000000.json",
+      "fileHash": "-SDmlGmOe-4OqYFknHp0Mg"
+    },
+    {
+      "packId": "6x6-hard-s3000390000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 47,
+      "file": "packs/6x6-hard-s3000390000000.json",
+      "fileHash": "RoknpqZ7CGju3U7cCHajcg"
+    },
+    {
+      "packId": "6x6-hard-s3000400000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 61,
+      "file": "packs/6x6-hard-s3000400000000.json",
+      "fileHash": "8yUfbtX5MvvvdKjqlK_rZA"
+    },
+    {
+      "packId": "6x6-hard-s3000410000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 40,
+      "file": "packs/6x6-hard-s3000410000000.json",
+      "fileHash": "rkUX70N4bdbqkal6hGSwdQ"
+    },
+    {
+      "packId": "6x6-hard-s3000420000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 35,
+      "file": "packs/6x6-hard-s3000420000000.json",
+      "fileHash": "8LZXLdYoTKQua1ws3GwIKw"
+    },
+    {
+      "packId": "6x6-hard-s3000430000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 48,
+      "file": "packs/6x6-hard-s3000430000000.json",
+      "fileHash": "RMPxiyR968hERoAwidzUDQ"
+    },
+    {
+      "packId": "6x6-hard-s3000440000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000440000000.json",
+      "fileHash": "O4T5Ox9z1zhfgs1Po6muLw"
+    },
+    {
+      "packId": "6x6-hard-s3000450000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 49,
+      "file": "packs/6x6-hard-s3000450000000.json",
+      "fileHash": "u4yZeoyx9m6SqcrD8JOp1w"
+    },
+    {
+      "packId": "6x6-hard-s3000460000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000460000000.json",
+      "fileHash": "kygCEM-pJ3ZoatQ4VaQpag"
+    },
+    {
+      "packId": "6x6-hard-s3000470000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 56,
+      "file": "packs/6x6-hard-s3000470000000.json",
+      "fileHash": "YGc0cf40b5LNMyEffQPbOQ"
+    },
+    {
+      "packId": "6x6-hard-s3000480000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 39,
+      "file": "packs/6x6-hard-s3000480000000.json",
+      "fileHash": "mkpjIbvHlOdUYzK6kMkmCg"
+    },
+    {
+      "packId": "6x6-hard-s3000490000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 51,
+      "file": "packs/6x6-hard-s3000490000000.json",
+      "fileHash": "JghGjfO5fse-tDQNW2wnBA"
+    },
+    {
+      "packId": "6x6-hard-s3000500000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 62,
+      "file": "packs/6x6-hard-s3000500000000.json",
+      "fileHash": "1lyHIdNXreQuYZfFY3zUcA"
+    },
+    {
+      "packId": "6x6-hard-s3000510000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 59,
+      "file": "packs/6x6-hard-s3000510000000.json",
+      "fileHash": "CaGahYLBV5-WEfl8p7bp4g"
+    },
+    {
+      "packId": "6x6-hard-s3000520000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 55,
+      "file": "packs/6x6-hard-s3000520000000.json",
+      "fileHash": "oik6AMcYOc-Pm1qwLeRRsw"
+    },
+    {
+      "packId": "6x6-hard-s3000530000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 54,
+      "file": "packs/6x6-hard-s3000530000000.json",
+      "fileHash": "MOhZ3f8KnvOFQ7yC1LZfmA"
+    },
+    {
+      "packId": "6x6-hard-s3000540000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000540000000.json",
+      "fileHash": "9PxqsTJ3E8nykGEGk449Jg"
+    },
+    {
+      "packId": "6x6-hard-s3000550000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 58,
+      "file": "packs/6x6-hard-s3000550000000.json",
+      "fileHash": "qmN6vRzGyQmazx5wCtoxjQ"
+    },
+    {
+      "packId": "6x6-hard-s3000560000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000560000000.json",
+      "fileHash": "ChrSYFoYSegONV4cW73Q-A"
+    },
+    {
+      "packId": "6x6-hard-s3000570000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000570000000.json",
+      "fileHash": "P5TCBlQa7YPkzruxXyoNag"
+    },
+    {
+      "packId": "6x6-hard-s3000580000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000580000000.json",
+      "fileHash": "sPShF3vKCWMOJbQXetG5dg"
+    },
+    {
+      "packId": "6x6-hard-s3000590000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 51,
+      "file": "packs/6x6-hard-s3000590000000.json",
+      "fileHash": "nDTVDJvZUZ1A53ChGre-4Q"
+    },
+    {
+      "packId": "6x6-hard-s3000600000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 45,
+      "file": "packs/6x6-hard-s3000600000000.json",
+      "fileHash": "-bjPi-1Y9E1xQOQBAVpX1Q"
+    },
+    {
+      "packId": "6x6-hard-s3000610000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 55,
+      "file": "packs/6x6-hard-s3000610000000.json",
+      "fileHash": "_xwItB7_qQM8lBQfTUhzwQ"
+    },
+    {
+      "packId": "6x6-hard-s3000620000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 40,
+      "file": "packs/6x6-hard-s3000620000000.json",
+      "fileHash": "UVyA99y4SAlmPteoMoipjg"
+    },
+    {
+      "packId": "6x6-hard-s3000630000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 46,
+      "file": "packs/6x6-hard-s3000630000000.json",
+      "fileHash": "VaMQ1agh8y-598Axsr5LWQ"
+    },
+    {
+      "packId": "6x6-hard-s3000640000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 41,
+      "file": "packs/6x6-hard-s3000640000000.json",
+      "fileHash": "F0JccjbXOea4lHivfJlUsA"
+    },
+    {
+      "packId": "6x6-hard-s3000650000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 47,
+      "file": "packs/6x6-hard-s3000650000000.json",
+      "fileHash": "xBcyfSsht1EkJpiJDOmaIw"
+    },
+    {
+      "packId": "6x6-hard-s3000660000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 53,
+      "file": "packs/6x6-hard-s3000660000000.json",
+      "fileHash": "rINAT1kT4tNKBWRPIyeqRQ"
+    },
+    {
+      "packId": "6x6-hard-s3000670000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000670000000.json",
+      "fileHash": "ZB8JxYqoQwWTjRIgNIPL4Q"
+    },
+    {
+      "packId": "6x6-hard-s3000680000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000680000000.json",
+      "fileHash": "cY7yOwtJC6tFunP7L4myvw"
+    },
+    {
+      "packId": "6x6-hard-s3000690000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 48,
+      "file": "packs/6x6-hard-s3000690000000.json",
+      "fileHash": "mFiYK8FoXGdSEcGmYac7Wg"
+    },
+    {
+      "packId": "6x6-hard-s3000700000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000700000000.json",
+      "fileHash": "Wcip089Aa_G_wKMauKvmSw"
+    },
+    {
+      "packId": "6x6-hard-s3000710000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 49,
+      "file": "packs/6x6-hard-s3000710000000.json",
+      "fileHash": "a-Yydtc0S2qOqCnQaZem4g"
+    },
+    {
+      "packId": "6x6-hard-s3000720000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 61,
+      "file": "packs/6x6-hard-s3000720000000.json",
+      "fileHash": "vB9fXsSideIgBsAX_A5kvw"
+    },
+    {
+      "packId": "6x6-hard-s3000730000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 53,
+      "file": "packs/6x6-hard-s3000730000000.json",
+      "fileHash": "6fevsmGPIKLihuhgc28LvQ"
+    },
+    {
+      "packId": "6x6-hard-s3000740000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 53,
+      "file": "packs/6x6-hard-s3000740000000.json",
+      "fileHash": "zKYLDZQYuLPibe8fQ0HJLA"
+    },
+    {
+      "packId": "6x6-hard-s3000750000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 54,
+      "file": "packs/6x6-hard-s3000750000000.json",
+      "fileHash": "O-X-InfbkiULz1UXF-vT1A"
+    },
+    {
+      "packId": "6x6-hard-s3000760000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 68,
+      "file": "packs/6x6-hard-s3000760000000.json",
+      "fileHash": "J6-fQ_7PK6FcAO20XB5JLA"
+    },
+    {
+      "packId": "6x6-hard-s3000770000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 58,
+      "file": "packs/6x6-hard-s3000770000000.json",
+      "fileHash": "YwH4M1uf0v2FPBy_8Qt5vw"
+    },
+    {
+      "packId": "6x6-hard-s3000780000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 57,
+      "file": "packs/6x6-hard-s3000780000000.json",
+      "fileHash": "B6TyxtdN3R6Qsem_1vlbIQ"
+    },
+    {
+      "packId": "6x6-hard-s3000790000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 50,
+      "file": "packs/6x6-hard-s3000790000000.json",
+      "fileHash": "7rCvvZFgVkJhDPv2SqHOwQ"
+    },
+    {
+      "packId": "6x6-hard-s3000800000000",
+      "tier": "hard",
+      "boxRows": 2,
+      "boxCols": 3,
+      "count": 44,
+      "file": "packs/6x6-hard-s3000800000000.json",
+      "fileHash": "cEBARyEkXI-HRxL5xckUtA"
+    },
+    {
+      "packId": "9x9-easy-s1000030000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000030000000.json",
+      "fileHash": "iqNaLmmIebj6BKyVr96ERw"
+    },
+    {
+      "packId": "9x9-easy-s1000050000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000050000000.json",
+      "fileHash": "4VQXMGWe5HInHFoDSSaLeg"
+    },
+    {
+      "packId": "9x9-easy-s1000060000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000060000000.json",
+      "fileHash": "2fcOCm9MR52Ovz48_fycxg"
+    },
+    {
+      "packId": "9x9-easy-s1000090000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000090000000.json",
+      "fileHash": "ZDSTBsWWVdeZdRp6Ws6qpQ"
+    },
+    {
+      "packId": "9x9-easy-s1000120000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 2,
+      "file": "packs/9x9-easy-s1000120000000.json",
+      "fileHash": "Y3X-BgDOsCOBR03mdVYuww"
+    },
+    {
+      "packId": "9x9-easy-s1000130000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000130000000.json",
+      "fileHash": "_jy4S8INtIQOLm31s7k1Bw"
+    },
+    {
+      "packId": "9x9-easy-s1000240000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000240000000.json",
+      "fileHash": "Jqy-4jCN_RuECSf4ggwdPA"
+    },
+    {
+      "packId": "9x9-easy-s1000300000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000300000000.json",
+      "fileHash": "YJuuhLrQbw2T1E-dno485Q"
+    },
+    {
+      "packId": "9x9-easy-s1000320000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 1,
+      "file": "packs/9x9-easy-s1000320000000.json",
+      "fileHash": "u1cNnye41SRa8l7PQfTeBg"
+    },
+    {
+      "packId": "9x9-easy-s2000000000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 498,
+      "file": "packs/9x9-easy-s2000000000000.json",
+      "fileHash": "XPiNtwcZeqi_nV8lfvRDgQ"
+    },
+    {
+      "packId": "9x9-easy-s2000010000000",
+      "tier": "easy",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 4942,
+      "file": "packs/9x9-easy-s2000010000000.json",
+      "fileHash": "g8PdBcKXRCOFhpsNNUBf-w"
+    },
+    {
+      "packId": "9x9-medium-s1000000000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 2,
+      "file": "packs/9x9-medium-s1000000000000.json",
+      "fileHash": "C7iwdOuZ91N0X0i4JYW9Fw"
+    },
+    {
+      "packId": "9x9-medium-s1000010000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 19,
+      "file": "packs/9x9-medium-s1000010000000.json",
+      "fileHash": "qDXxbl8VNPgXA2nLl8Hifw"
+    },
+    {
+      "packId": "9x9-medium-s1000020000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 239,
+      "file": "packs/9x9-medium-s1000020000000.json",
+      "fileHash": "X6EdyAP5bk66HLAJVS9nDw"
+    },
+    {
+      "packId": "9x9-medium-s1000030000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 202,
+      "file": "packs/9x9-medium-s1000030000000.json",
+      "fileHash": "H7GG_RaXHzqxpB4Bxy_7uA"
+    },
+    {
+      "packId": "9x9-medium-s1000040000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 255,
+      "file": "packs/9x9-medium-s1000040000000.json",
+      "fileHash": "F2uzm_DygSfsCqSBCK69Aw"
+    },
+    {
+      "packId": "9x9-medium-s1000050000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 239,
+      "file": "packs/9x9-medium-s1000050000000.json",
+      "fileHash": "N5ikiZXl5m5HbX2apA0YqQ"
+    },
+    {
+      "packId": "9x9-medium-s1000060000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 236,
+      "file": "packs/9x9-medium-s1000060000000.json",
+      "fileHash": "1O3PjvOSADpGVmFb4Wd7YQ"
+    },
+    {
+      "packId": "9x9-medium-s1000070000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 253,
+      "file": "packs/9x9-medium-s1000070000000.json",
+      "fileHash": "jSqDxcSO-J6775JF5Pu20g"
+    },
+    {
+      "packId": "9x9-medium-s1000080000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 239,
+      "file": "packs/9x9-medium-s1000080000000.json",
+      "fileHash": "s5NcnOU-Tl_WKNmAQYTtlA"
+    },
+    {
+      "packId": "9x9-medium-s1000090000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 223,
+      "file": "packs/9x9-medium-s1000090000000.json",
+      "fileHash": "73x04zQRQ52OnTwyeT8NvA"
+    },
+    {
+      "packId": "9x9-medium-s1000100000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 222,
+      "file": "packs/9x9-medium-s1000100000000.json",
+      "fileHash": "LYFiFqgc9aWrptxGOCs42w"
+    },
+    {
+      "packId": "9x9-medium-s1000110000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 214,
+      "file": "packs/9x9-medium-s1000110000000.json",
+      "fileHash": "QWZGb8C_h5UXmkk08wi0fQ"
+    },
+    {
+      "packId": "9x9-medium-s1000120000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 247,
+      "file": "packs/9x9-medium-s1000120000000.json",
+      "fileHash": "D6kyrO3r1L9CcF60hTYxCQ"
+    },
+    {
+      "packId": "9x9-medium-s1000130000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 229,
+      "file": "packs/9x9-medium-s1000130000000.json",
+      "fileHash": "PQJBKJMml3dE0pLiCOa3Lw"
+    },
+    {
+      "packId": "9x9-medium-s1000140000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 214,
+      "file": "packs/9x9-medium-s1000140000000.json",
+      "fileHash": "ESqreRGgyJBUnhuJhffLnw"
+    },
+    {
+      "packId": "9x9-medium-s1000150000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 217,
+      "file": "packs/9x9-medium-s1000150000000.json",
+      "fileHash": "oBff4GQxrKCnDf6yXrwDDw"
+    },
+    {
+      "packId": "9x9-medium-s1000160000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 243,
+      "file": "packs/9x9-medium-s1000160000000.json",
+      "fileHash": "LBXsld7duEAQY3R_LkiciA"
+    },
+    {
+      "packId": "9x9-medium-s1000170000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 212,
+      "file": "packs/9x9-medium-s1000170000000.json",
+      "fileHash": "bxykrHlHnpr1A_obi3Iuow"
+    },
+    {
+      "packId": "9x9-medium-s1000180000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 223,
+      "file": "packs/9x9-medium-s1000180000000.json",
+      "fileHash": "A-8gsksg-Syhj6k6VJ8uVg"
+    },
+    {
+      "packId": "9x9-medium-s1000190000000",
+      "tier": "medium",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 212,
+      "file": "packs/9x9-medium-s1000190000000.json",
+      "fileHash": "PQZA_bGjXcVZn-F-2_Bzww"
+    },
+    {
+      "packId": "9x9-hard-s1000000000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 2,
+      "file": "packs/9x9-hard-s1000000000000.json",
+      "fileHash": "wq_janPegc_20Uw-QyALYg"
+    },
+    {
+      "packId": "9x9-hard-s1000010000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 18,
+      "file": "packs/9x9-hard-s1000010000000.json",
+      "fileHash": "QTNlM-sHz4G3G826LkTOlA"
+    },
+    {
+      "packId": "9x9-hard-s1000020000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 102,
+      "file": "packs/9x9-hard-s1000020000000.json",
+      "fileHash": "5GLsU1BrE56Ujq7jnVijog"
+    },
+    {
+      "packId": "9x9-hard-s1000030000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 145,
+      "file": "packs/9x9-hard-s1000030000000.json",
+      "fileHash": "hhbfZnir5s1TaRk1JZiEaA"
+    },
+    {
+      "packId": "9x9-hard-s1000040000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 98,
+      "file": "packs/9x9-hard-s1000040000000.json",
+      "fileHash": "nIB2EjMcEe9X5zGDCEPnEQ"
+    },
+    {
+      "packId": "9x9-hard-s1000050000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 101,
+      "file": "packs/9x9-hard-s1000050000000.json",
+      "fileHash": "RjVtuWmdxZ7IkZK6NSIukA"
+    },
+    {
+      "packId": "9x9-hard-s1000060000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 120,
+      "file": "packs/9x9-hard-s1000060000000.json",
+      "fileHash": "zuJEh51ePYlHEUcJW-Hp9Q"
+    },
+    {
+      "packId": "9x9-hard-s1000070000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 114,
+      "file": "packs/9x9-hard-s1000070000000.json",
+      "fileHash": "1SlVhkZx51ICAWt07FIcCw"
+    },
+    {
+      "packId": "9x9-hard-s1000080000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 115,
+      "file": "packs/9x9-hard-s1000080000000.json",
+      "fileHash": "GtNQrCLdvZRSivdB7bhOcQ"
+    },
+    {
+      "packId": "9x9-hard-s1000090000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 107,
+      "file": "packs/9x9-hard-s1000090000000.json",
+      "fileHash": "fVhCBZIzdA7AxhEtsTUMHA"
+    },
+    {
+      "packId": "9x9-hard-s1000100000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 111,
+      "file": "packs/9x9-hard-s1000100000000.json",
+      "fileHash": "CRp4isWFa8n-FyaSCA2YwA"
+    },
+    {
+      "packId": "9x9-hard-s1000110000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 100,
+      "file": "packs/9x9-hard-s1000110000000.json",
+      "fileHash": "-HmCSE7z9gCmXIZbUQsdIA"
+    },
+    {
+      "packId": "9x9-hard-s1000120000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 119,
+      "file": "packs/9x9-hard-s1000120000000.json",
+      "fileHash": "UCITi0v_SSyfptA1QhblOg"
+    },
+    {
+      "packId": "9x9-hard-s1000130000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 129,
+      "file": "packs/9x9-hard-s1000130000000.json",
+      "fileHash": "MB3uYtT1jeH1Cnnen_nFQg"
+    },
+    {
+      "packId": "9x9-hard-s1000140000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 113,
+      "file": "packs/9x9-hard-s1000140000000.json",
+      "fileHash": "BxHUtj_g5E9zgvQVa3FHIg"
+    },
+    {
+      "packId": "9x9-hard-s1000150000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 119,
+      "file": "packs/9x9-hard-s1000150000000.json",
+      "fileHash": "GRKwnNFHCOYixohTPNNd1A"
+    },
+    {
+      "packId": "9x9-hard-s1000160000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 108,
+      "file": "packs/9x9-hard-s1000160000000.json",
+      "fileHash": "QD8wGCfMb7G0rhFh66jbPw"
+    },
+    {
+      "packId": "9x9-hard-s1000170000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 114,
+      "file": "packs/9x9-hard-s1000170000000.json",
+      "fileHash": "2jreRn4ndAMcI204HhUvoA"
+    },
+    {
+      "packId": "9x9-hard-s1000180000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 97,
+      "file": "packs/9x9-hard-s1000180000000.json",
+      "fileHash": "RDu1iMcBIpCn_fhePKWMDA"
+    },
+    {
+      "packId": "9x9-hard-s1000190000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 109,
+      "file": "packs/9x9-hard-s1000190000000.json",
+      "fileHash": "8eN3DK4xZ7oCtt9zWpbaiQ"
+    },
+    {
+      "packId": "9x9-hard-s1000200000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 110,
+      "file": "packs/9x9-hard-s1000200000000.json",
+      "fileHash": "HPfIgdepb7Ub4hBwz3hBzA"
+    },
+    {
+      "packId": "9x9-hard-s1000210000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 119,
+      "file": "packs/9x9-hard-s1000210000000.json",
+      "fileHash": "nCnEZUL2CLOW9wsZMPU0CQ"
+    },
+    {
+      "packId": "9x9-hard-s1000220000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 135,
+      "file": "packs/9x9-hard-s1000220000000.json",
+      "fileHash": "D-Zse32wiks-40u14e9ZKA"
+    },
+    {
+      "packId": "9x9-hard-s1000230000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 117,
+      "file": "packs/9x9-hard-s1000230000000.json",
+      "fileHash": "ilAD3aEVeUhxNDbzfj4YkA"
+    },
+    {
+      "packId": "9x9-hard-s1000240000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 116,
+      "file": "packs/9x9-hard-s1000240000000.json",
+      "fileHash": "Va0CgwTSCTiq_hUV4Xx4mg"
+    },
+    {
+      "packId": "9x9-hard-s1000250000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 103,
+      "file": "packs/9x9-hard-s1000250000000.json",
+      "fileHash": "-MX694JqPV_9xi8YkHGTiQ"
+    },
+    {
+      "packId": "9x9-hard-s1000260000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 111,
+      "file": "packs/9x9-hard-s1000260000000.json",
+      "fileHash": "isDwsb0CO5Nu-MKMjGJcEg"
+    },
+    {
+      "packId": "9x9-hard-s1000270000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 114,
+      "file": "packs/9x9-hard-s1000270000000.json",
+      "fileHash": "rBawX9vYUopSfn3VrcndMQ"
+    },
+    {
+      "packId": "9x9-hard-s1000280000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 105,
+      "file": "packs/9x9-hard-s1000280000000.json",
+      "fileHash": "yf1srG8Du6KrEpmsRCFxBQ"
+    },
+    {
+      "packId": "9x9-hard-s1000290000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 114,
+      "file": "packs/9x9-hard-s1000290000000.json",
+      "fileHash": "mzrbVQTnErMyNQ3y1zJmMg"
+    },
+    {
+      "packId": "9x9-hard-s1000300000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 138,
+      "file": "packs/9x9-hard-s1000300000000.json",
+      "fileHash": "sl7y69Frr3XqL2PnGDJH3A"
+    },
+    {
+      "packId": "9x9-hard-s1000310000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 128,
+      "file": "packs/9x9-hard-s1000310000000.json",
+      "fileHash": "E17LiHKhSaHrLNTn2ifTHA"
+    },
+    {
+      "packId": "9x9-hard-s1000320000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 108,
+      "file": "packs/9x9-hard-s1000320000000.json",
+      "fileHash": "ypiTkOu8b4BEmy9dEXumcQ"
+    },
+    {
+      "packId": "9x9-hard-s1000330000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 115,
+      "file": "packs/9x9-hard-s1000330000000.json",
+      "fileHash": "hsoUgQVXEwkP7X0EfkWGYQ"
+    },
+    {
+      "packId": "9x9-hard-s9000000000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 23,
+      "file": "packs/9x9-hard-s9000000000000.json",
+      "fileHash": "wkhg--iA-slK_XOtqsNy4Q"
+    },
+    {
+      "packId": "9x9-hard-s9000010000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 25,
+      "file": "packs/9x9-hard-s9000010000000.json",
+      "fileHash": "cC1feX6-2VEKvvIATX0cfA"
+    },
+    {
+      "packId": "9x9-hard-s9000020000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 30,
+      "file": "packs/9x9-hard-s9000020000000.json",
+      "fileHash": "sp_nSdZsw_gKpn1iDs2fsw"
+    },
+    {
+      "packId": "9x9-hard-s9000030000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 21,
+      "file": "packs/9x9-hard-s9000030000000.json",
+      "fileHash": "NjboDkzGZhTv5AfP39f2-A"
+    },
+    {
+      "packId": "9x9-hard-s9000040000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 24,
+      "file": "packs/9x9-hard-s9000040000000.json",
+      "fileHash": "H322lLLiBexK9WYsYV2qEw"
+    },
+    {
+      "packId": "9x9-hard-s9000050000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 20,
+      "file": "packs/9x9-hard-s9000050000000.json",
+      "fileHash": "F8bNhfEX3Bp3SLYBP3Pq4g"
+    },
+    {
+      "packId": "9x9-hard-s9000060000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 27,
+      "file": "packs/9x9-hard-s9000060000000.json",
+      "fileHash": "cZ1njVpVS0zUvob-K2__qw"
+    },
+    {
+      "packId": "9x9-hard-s9000070000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 21,
+      "file": "packs/9x9-hard-s9000070000000.json",
+      "fileHash": "CB14Ws5KCMEW7jL2TohL3A"
+    },
+    {
+      "packId": "9x9-hard-s9000080000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 27,
+      "file": "packs/9x9-hard-s9000080000000.json",
+      "fileHash": "kZgJZ6Gdfwc9Z8SKSngFFQ"
+    },
+    {
+      "packId": "9x9-hard-s9000090000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 24,
+      "file": "packs/9x9-hard-s9000090000000.json",
+      "fileHash": "tCDghHMiQguHW6HZXXTZig"
+    },
+    {
+      "packId": "9x9-hard-s9000100000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 27,
+      "file": "packs/9x9-hard-s9000100000000.json",
+      "fileHash": "4bojnMrLcTKvyo1R6MtUJA"
+    },
+    {
+      "packId": "9x9-hard-s9000110000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 24,
+      "file": "packs/9x9-hard-s9000110000000.json",
+      "fileHash": "-Pe5Cfb8NsOmj6pefdSPYw"
+    },
+    {
+      "packId": "9x9-hard-s9000120000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 20,
+      "file": "packs/9x9-hard-s9000120000000.json",
+      "fileHash": "mUCnFs6DD2gpKsnlxJjOrA"
+    },
+    {
+      "packId": "9x9-hard-s9000130000000",
+      "tier": "hard",
+      "boxRows": 3,
+      "boxCols": 3,
+      "count": 24,
+      "file": "packs/9x9-hard-s9000130000000.json",
+      "fileHash": "JFiByFbcEypDx7ihiZDYHQ"
+    }
+  ]
+}

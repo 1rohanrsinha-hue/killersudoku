@@ -60,10 +60,25 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # ── THE PRE-GENERATED POOL (Phase 3 step 1) ────────────────────────────────
+  #
+  # TWO ENTRIES, AND BOTH ARE REQUIRED. Flutter's directory-form asset entry is
+  # NON-RECURSIVE: it includes files sitting directly in the named directory and
+  # never its subdirectories. `assets/pool/` alone ships manifest.json and NOT
+  # ONE of the 388 packs — a failure that is silent at build time and fatal at
+  # the first readPack.
+  #
+  # ⛔ 388 PACK FILES SHIP; THE MANIFEST LISTS 187. THE MISMATCH IS THE
+  # ON-DEVICE TOP-UP MECHANISM — DO NOT "FIX" IT BY TRIMMING THE BUNDLE. The
+  # loader serves only what the manifest lists ("the manifest is the pool",
+  # PG1), so the 201 unlisted packs ride along inert until a future manifest
+  # revision starts listing them. That is what makes a top-up a manifest
+  # revision rather than an app release. Trimming re-couples top-up to a store
+  # release and discards what PG1's appendable format was built for.
+  # See docs/phase3_promote.md Decision 1 and docs/POOL_PROVENANCE.md.
+  assets:
+    - assets/pool/
+    - assets/pool/packs/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
