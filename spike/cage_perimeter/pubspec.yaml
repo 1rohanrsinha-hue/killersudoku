@@ -1,0 +1,18 @@
+name: cage_perimeter_spike
+description: >-
+  THROWAWAY spike. Prototypes cage-perimeter derivation for the Killer cage
+  board before the board design doc is written. Not shipped, not wired into
+  anything, not a dependency of engine/ or app/.
+publish_to: 'none'
+version: 0.0.0
+
+environment:
+  sdk: ^3.11.0
+
+# Reads the REAL engine types (Cage, GridConfig, CagePartitioner) rather than
+# re-declaring them — the whole point is to prototype against what actually
+# ships. Path dependency in the same direction app/ uses: the engine does not
+# know this exists.
+dependencies:
+  killer_engine:
+    path: ../../engine
