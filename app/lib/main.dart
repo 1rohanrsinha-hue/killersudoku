@@ -1,132 +1,83 @@
 import 'package:flutter/material.dart';
-import 'package:killer_engine/engine.dart';
 
+import 'app_background.dart';
+import 'app_theme.dart';
+import 'screens/shell_placeholder_screen.dart';
+
+// The app skeleton. Deliberately thin: everything above the screens and
+// nothing else.
+//
+// ⛔ WHAT main() DELIBERATELY DOES NOT DO, AND WHY THE LIST MATTERS. Splendid's
+// main() runs a long pre-runApp sequence before it ever calls runApp: Firebase
+// init behind a duplicate-app race guard, a debug-only Auth emulator attach
+// under a 5s timeout, UMP consent resolution under a second 5s timeout,
+// Crashlytics/Analytics wiring, a post-first-frame iOS ATT prompt, AdMob SDK
+// init, an audio-session configuration, and a settings load. NONE of it is
+// here. Each belongs to a later chunk — auth, then monetisation — and each
+// carries its own decisions.
+//
+// ⚠️ The shape of that sequence is itself a constraint worth inheriting when
+// those chunks land: every step of Splendid's is individually failure-tolerant
+// and time-bounded, because an unbounded await before runApp is the documented
+// black-screen-before-first-frame hazard (a native call that HANGS rather than
+// throws is not caught by a try/catch). Do not port it as a straight-line
+// sequence of awaits.
 void main() {
-  runApp(const MyApp());
+  // Seeded from DEFAULTS — themeModeNotifier is ThemeMode.light and
+  // appWallpaperNotifier is AppWallpaper.none at their declarations, so there
+  // is nothing to assign here.
+  //
+  // ⚠️ RESTORING A PERSISTED PREFERENCE IS NOT DONE AND IS NOT FORGOTTEN.
+  // Splendid awaits SettingsRepository().load() here and seeds both notifiers
+  // from it, so a returning player keeps their theme and wallpaper. Killer has
+  // no settings repository yet, and porting a trivial one would mean deciding
+  // the settings model — a seam of its own. Until then every launch starts
+  // light with no wallpaper. That is a real behavioural gap, recorded rather
+  // than hidden: it closes with the settings port, and NOT with the first
+  // screen that merely reads a notifier.
+  runApp(const SudokuApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
-}
-
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // Engine wiring proof — constructs a real engine type so the path
-    // dependency is IMPORTED, not merely resolved. Throwaway: removed when the
-    // real board screen lands.
-    final config = GridConfig.classic9();
-    debugPrint('killer_engine linked: $config regionSum=${config.regionSum}');
-  }
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
+/// The root widget: two notifiers, one [MaterialApp], nothing else.
+///
+/// The tree is Splendid's shape exactly —
+/// `ValueListenableBuilder<ThemeMode>` over
+/// `ValueListenableBuilder<AppWallpaper>` over [MaterialApp] — because the
+/// theme selection below has to react to BOTH, and neither is an
+/// [InheritedWidget]. There is no DI container, no Provider, and no root
+/// state object; these two notifiers are the whole of the shell's root state.
+class SudokuApp extends StatelessWidget {
+  const SudokuApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeModeNotifier,
+      builder: (context, themeMode, _) => ValueListenableBuilder<AppWallpaper>(
+        valueListenable: appWallpaperNotifier,
+        builder: (context, wallpaper, _) {
+          final active = wallpaper != AppWallpaper.none;
+          // ⛔ AN ACTIVE WALLPAPER OVERRIDES THE USER'S LIGHT/DARK CHOICE, AND
+          // IT TAKES ALL THREE LINES TO DO IT. AppTheme.wallpaper goes into
+          // BOTH slots and themeMode is pinned dark, so no combination of
+          // platform brightness and stored preference can resolve back to
+          // light/dark while a wallpaper is up. Setting only `theme:` would
+          // leave a dark-mode user on AppTheme.dark over a photo the palette
+          // was never built for. This is the one place the three-mode design
+          // is expressed; do not "simplify" it to a conditional on one line.
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: active ? AppTheme.wallpaper : AppTheme.light,
+            darkTheme: active ? AppTheme.wallpaper : AppTheme.dark,
+            themeMode: active ? ThemeMode.dark : themeMode,
+            // ⚠️ A PLACEHOLDER, NOT THE REAL ROOT. Splendid's home is AuthGate,
+            // which swaps its child in rather than pushing it — a structural
+            // detail with consequences (a swapped-in screen is not a pushed
+            // route, so a NavigatorObserver never sees it). Killer's auth root
+            // lands with the auth chunk and is recon'd fresh then.
+            home: const ShellPlaceholderScreen(),
+          );
+        },
       ),
     );
   }
