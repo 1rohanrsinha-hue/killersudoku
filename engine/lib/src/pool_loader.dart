@@ -277,7 +277,38 @@ class PoolLoader {
     if (p is! String) {
       throw FormatException('$id: `p` must be a base64 string');
     }
-    return _kpz1.decode(base64.decode(p));
+    final s = record['s'];
+    if (s is! String) {
+      throw FormatException('$id: `s` must be a base64 string');
+    }
+
+    // ⛔ `s` IS REQUIRED, NOT OPTIONAL, AND THE GUARD ABOVE COVERS BOTH ABSENT
+    // AND WRONG-TYPE (a missing key reads as null, which is not a String).
+    // PG1's settled decision 3 stores the solution on every record precisely so
+    // completion-detection and check-my-grid need not solve on load, and every
+    // shipped record carries one — PG4 check 2 validated them element-wise. So
+    // a record without a readable `s` is a CORRUPT PACK, not a servable puzzle,
+    // and admitting it as a solution-less puzzle would push a null branch into
+    // every consumer forever for a case the artifact cannot produce.
+    //
+    // ⚠️ THE ORDER IS FORCED: `p` MUST be decoded before `s` can be unpacked,
+    // because the nibble run's length is only meaningful against a GridConfig
+    // and the record carries no geometry of its own — the pack header does, but
+    // the puzzle's own config is the one the solution must agree with.
+    //
+    // Every failure on this path is a FormatException and NONE is an assert
+    // (the engine's deserialization rule): the two guards above throw directly,
+    // `base64.decode` throws on an undecodable string, and `unpackCells` throws
+    // on a wrong-length run, an out-of-range nibble, an empty cell under
+    // `allowEmpty: false`, or non-zero odd-N padding. Nothing is wrapped or
+    // translated.
+    final puzzle = _kpz1.decode(base64.decode(p));
+    final solution = _kpz1.unpackCells(
+      base64.decode(s),
+      puzzle.config,
+      allowEmpty: false,
+    );
+    return puzzle.copyWith(solution: solution);
   }
 
   static Map<String, dynamic> _asMap(Object? value, String what) {

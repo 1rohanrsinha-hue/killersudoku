@@ -77,6 +77,26 @@ String packJson({
   String tier = 'easy',
   int genSeed = 1000000000000,
   int givens = 0,
+  // ── The `s` knobs (group 10) ───────────────────────────────────────────────
+  //
+  // ⛔ AN OPTIONAL PARAMETER, NOT A FORKED BUILDER. pack_fixture.dart's header
+  // records that seven private `_puzzle` helpers exist across this suite and
+  // TWO OF THEM ALREADY DRIFTED — one silently asserting that an INVALID
+  // solution passed. A second packJson would be that defect again, one level
+  // up, so the corrupt cases are knobs on the one builder every other group
+  // already uses.
+  //
+  /// What to write as each record's `s`. Null (the default) writes the CORRECT
+  /// packed solution; any other value is written verbatim.
+  Object? solutionOverride,
+
+  /// Omit the `s` key entirely.
+  ///
+  /// ⚠️ Kept SEPARATE from [solutionOverride] on purpose: the loader's guard
+  /// treats absent and present-but-wrong-type identically (a missing key reads
+  /// as null, which is not a String), and a fixture that could only express one
+  /// of them would leave that equivalence untested rather than asserted.
+  bool omitSolution = false,
 }) {
   final geometry = config ?? nine;
   final puzzle = boxValidPuzzle(geometry, givens: givens);
@@ -106,7 +126,7 @@ String packJson({
           'id': formatPuzzleId(packId, i),
           'i': i,
           'p': base64.encode(canonical),
-          's': base64.encode(solution),
+          if (!omitSolution) 's': solutionOverride ?? base64.encode(solution),
           // Deliberate garbage — see the header note.
           'h': 'AAAAAAAAAAAAAAAAAAAAAA',
           'r': 2,
@@ -488,6 +508,129 @@ void main() {
       expect(easy.id, '$easyPack-000000');
       expect(medium.id, '$mediumPack-000000',
           reason: 'the second bucket resolved from the memoised entries');
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // 10 — THE RECORD'S `s` IS READ, REQUIRED, AND VALIDATED
+  //
+  // GAME_SCREEN_DESIGN.md §4.1 sub-calls (i) and (ii). Until G1 the loader read
+  // `p` alone and every served puzzle came back with `solution == null`.
+  //
+  // ⛔ REQUIRED, NOT OPTIONAL. Every shipped record carries an `s` (PG4 check 2
+  // validated them element-wise), so a record without a readable one is a
+  // corrupt pack rather than a servable puzzle — and admitting it would push a
+  // null branch into every consumer forever for a case the artifact cannot
+  // produce. The screen's mistake channel and hint depend on the serve path
+  // guaranteeing non-null.
+  //
+  // ⚠️ `KillerPuzzle.solution` STAYS NULLABLE ON THE TYPE, and nothing here
+  // says otherwise: the generator legitimately produces puzzles without one.
+  // What these tests pin is the guarantee on the SERVE path.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  group('10 — the record\'s `s` is read, required, and validated', () {
+    const packId = '9x9-easy-s1000000000000';
+
+    PoolLoader loaderWith({Object? solutionOverride, bool omitSolution = false}) {
+      return PoolLoader(
+        source: MapPackSource(
+          manifest: manifestJson([(packId, 'easy', 1)]),
+          packs: {
+            'packs/$packId.json': packJson(
+              packId: packId,
+              indices: const [0],
+              solutionOverride: solutionOverride,
+              omitSolution: omitSolution,
+            ),
+          },
+        ),
+        seen: InMemorySeenStateStore(),
+      );
+    }
+
+    Future<KillerPuzzle> serveOne(PoolLoader loader) async =>
+        (await loader.serve(config: nine, tier: Difficulty.easy, now: at(0)))
+            .puzzle;
+
+    /// The bytes the fixture writes into `s`, so a test can corrupt them.
+    List<int> packedSolution() =>
+        kpz1.packCells(boxValidPuzzle(nine).solution!, nine, allowEmpty: false);
+
+    test('a valid `s` comes back as the puzzle\'s solution, CELL FOR CELL',
+        () async {
+      final puzzle = await serveOne(loaderWith());
+      final solution = puzzle.solution;
+
+      expect(solution, isNotNull, reason: 'the loader must populate it');
+      expect(solution!.isComplete, isTrue);
+
+      // ⭐ ELEMENT-WISE, NOT MERELY NON-NULL — and that is the point of this
+      // assertion rather than a stronger-sounding restatement of the one above.
+      // A non-null check passes an implementation that unpacked the wrong run
+      // of bytes: the canonical blob's own board is the right SHAPE and the
+      // wrong CONTENT, and at `givens: 0` it is entirely empty. Only comparing
+      // values catches that.
+      final expected = boxValidPuzzle(nine).solution!;
+      for (var r = 0; r < nine.size; r++) {
+        for (var c = 0; c < nine.size; c++) {
+          expect(solution.valueAt(r, c), expected.valueAt(r, c),
+              reason: 'cell ($r, $c)');
+        }
+      }
+    });
+
+    test('the served BOARD is still the puzzle, not the solution', () async {
+      // The companion to the test above: proving the solution arrived is worth
+      // nothing if it arrived by overwriting the board the player must solve.
+      final puzzle = await serveOne(loaderWith());
+      expect(puzzle.board.isComplete, isFalse);
+    });
+
+    test('an ABSENT `s` throws FormatException — never a solution-less puzzle',
+        () async {
+      await expectLater(
+        serveOne(loaderWith(omitSolution: true)),
+        throwsFormatException,
+      );
+    });
+
+    test('a NON-STRING `s` throws FormatException', () async {
+      await expectLater(
+        serveOne(loaderWith(solutionOverride: 42)),
+        throwsFormatException,
+      );
+    });
+
+    test('an UNDECODABLE `s` throws FormatException — base64.decode\'s own',
+        () async {
+      // Propagate-don't-wrap: this one is not our guard at all.
+      await expectLater(
+        serveOne(loaderWith(solutionOverride: 'not base64!!')),
+        throwsFormatException,
+      );
+    });
+
+    test('an `s` of the WRONG LENGTH throws FormatException', () async {
+      final packed = packedSolution();
+      final short = packed.sublist(0, packed.length - 1);
+      await expectLater(
+        serveOne(loaderWith(solutionOverride: base64.encode(short))),
+        throwsFormatException,
+      );
+    });
+
+    test('an `s` holding an EMPTY cell throws — allowEmpty is false', () async {
+      // Zeroing the first HIGH nibble empties cell (0, 0). A solution with a
+      // hole in it is exactly what `allowEmpty: false` exists to reject, and it
+      // is the corruption that would otherwise reach the screen as a cell whose
+      // "correct" value is 0 — every entry there a mistake.
+      final packed = packedSolution();
+      final holed = packed.sublist(0)..[0] = packed[0] & 0x0F;
+      await expectLater(
+        serveOne(loaderWith(solutionOverride: base64.encode(holed))),
+        throwsFormatException,
+      );
     });
   });
 }
