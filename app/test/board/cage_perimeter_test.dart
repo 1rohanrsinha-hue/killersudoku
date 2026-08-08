@@ -348,6 +348,70 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
+  // §1.6 — THE LABEL CELL
+  // ══════════════════════════════════════════════════════════════════════════
+  group('labelCell', () {
+    final config = GridConfig.classic9();
+    Cage cage(List<Lattice> cells, int sum) => Cage(config, cells, sum);
+
+    test('is the min-row, then-min-col cell', () {
+      expect(labelCell(cage(domino, 5)), (0, 0));
+      expect(labelCell(cage(lTromino, 15)), (0, 0));
+      expect(labelCell(cage(shift(lTromino, 3, 3), 15)), (3, 3));
+    });
+
+    test('is NOT simply the leftmost cell — the ROW comparison wins first', () {
+      // ⛔ THE CASE THAT PROVES THE SORT CONTRACT RATHER THAN A HAPPY PATH.
+      // The plus-pentomino's leftmost cell is (1,0), in column 0; its label
+      // cell is (0,1), which is in column 1. A "leftmost cell" implementation
+      // passes every other case in this group and fails this one.
+      expect(plusPentomino.map((c) => c.$2).reduce((a, b) => a < b ? a : b), 0,
+          reason: 'the shape really does reach column 0 …');
+      expect(labelCell(cage(plusPentomino, 25)), (0, 1),
+          reason: '… and the label cell is still the top-row one');
+
+      // Same shape of trap: the S-tetromino reaches column 0 at (1,0).
+      expect(labelCell(cage(sTetromino, 20)), (0, 1));
+    });
+
+    test('is independent of the order the cage was constructed with', () {
+      // Cage's factory sorts, so this is the type's guarantee, not luck.
+      final forwards = cage(plusPentomino, 25);
+      final backwards = cage(plusPentomino.reversed.toList(), 25);
+      expect(labelCell(backwards), labelCell(forwards));
+      expect(labelCell(backwards), (0, 1));
+    });
+
+    test('its top and left edges are ALWAYS emitted — the corner property', () {
+      // §1.6's proof, exercised on every shape: min row => nothing above it, so
+      // the top edge emits; min col within that row => nothing left of it, so
+      // the left edge emits. Holds for any cell set, connected or not — the
+      // ring and the diagonal pair are in here deliberately.
+      final shapes = <String, List<Lattice>>{
+        'domino': domino,
+        'L-tromino': lTromino,
+        'T-tetromino': tTetromino,
+        'S-tetromino': sTetromino,
+        'plus-pentomino': plusPentomino,
+        'U-pentomino': uPentomino,
+        'boundary-hugging L': boundaryL,
+        'ring (malformed)': ring,
+        'diagonal pair (malformed)': diagonalPair,
+      };
+
+      shapes.forEach((name, cells) {
+        final (r, c) = cells
+            .reduce((a, b) => (a.$1 != b.$1 ? a.$1 < b.$1 : a.$2 < b.$2) ? a : b);
+        final edges = perimeterOf(cells.toSet());
+        expect(edges, contains(PerimeterEdge((r, c), (r, c + 1))),
+            reason: '$name: the top edge of its label cell must emit');
+        expect(edges, contains(PerimeterEdge((r, c), (r + 1, c))),
+            reason: '$name: the left edge of its label cell must emit');
+      });
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
   // The composer — the whole pipeline over real `Cage` objects.
   // ══════════════════════════════════════════════════════════════════════════
   group('cageOutlineRuns', () {

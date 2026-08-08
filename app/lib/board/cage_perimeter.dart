@@ -359,3 +359,24 @@ List<PerimeterEdge> cageOutlineRuns(GridConfig config, Iterable<Cage> cages) {
 
   return mergeRuns(dedupeEdges(all));
 }
+
+/// The cell a cage's sum label is anchored in: `cage.cells.first` (§1.6).
+///
+/// ⭐ IT IS FREE FROM THE TYPE, AND THAT MATTERS MORE THAN THE SAVING.
+/// `Cage`'s factory sorts its cells row-then-column and stores them
+/// `List.unmodifiable`, so `cells.first` IS the min-row, then-min-col cell —
+/// no scan, and no SECOND definition of the convention that could drift from
+/// the one the engine already commits to.
+///
+/// ⚠️ THAT IS THE TOP-LEFT CELL IN READING ORDER, NOT THE LEFTMOST CELL. A
+/// plus-pentomino's leftmost cell sits in the middle row; its label cell is the
+/// one on the top row. The row comparison wins before the column is consulted.
+///
+/// ⭐ THE ANCHOR IS ALWAYS A PERIMETER CORNER, AND THIS IS PROVABLE RATHER THAN
+/// OBSERVED: the cell has the minimum row over the whole cage, so no cage cell
+/// sits at `row - 1` and [perimeterOf] always emits its TOP edge; and it has
+/// the minimum column within that row, so no cage cell sits at `col - 1` and
+/// the LEFT edge always emits. Both hold for ANY cell set, connected or not —
+/// which is why the sum label and the border stroke contend for that corner by
+/// construction, and why §2 reserves space for it in every cell.
+Lattice labelCell(Cage cage) => cage.cells.first;

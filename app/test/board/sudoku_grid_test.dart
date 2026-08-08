@@ -13,6 +13,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/board/cage_perimeter.dart';
 import 'package:killer_app/board/grid_colors.dart';
 import 'package:killer_app/board/grid_painter.dart';
 import 'package:killer_app/board/sudoku_grid.dart';
@@ -74,6 +75,7 @@ void main() {
         await tester.pumpWidget(host(SudokuGrid(
           puzzle: puzzle,
           board: puzzle.board.copy(),
+          cageRuns: cageOutlineRuns(puzzle.config, puzzle.cages),
           isGiven: noGivens(config),
           notes: noNotes(config),
           selected: null,
@@ -108,6 +110,7 @@ void main() {
       await tester.pumpWidget(host(SudokuGrid(
         puzzle: puzzle,
         board: board,
+        cageRuns: cageOutlineRuns(puzzle.config, puzzle.cages),
         isGiven: givens,
         notes: notes,
         selected: (0, 0),
@@ -141,6 +144,7 @@ void main() {
       return SudokuGrid(
         puzzle: puzzle,
         board: puzzle.board.copy(),
+        cageRuns: cageOutlineRuns(puzzle.config, puzzle.cages),
         isGiven: noGivens(config),
         notes: noNotes(config),
         selected: null,
@@ -191,6 +195,7 @@ void main() {
       await tester.pumpWidget(host(SudokuGrid(
         puzzle: puzzle,
         board: puzzle.board.copy(),
+        cageRuns: cageOutlineRuns(puzzle.config, puzzle.cages),
         isGiven: noGivens(config),
         notes: noNotes(config),
         selected: null,
@@ -217,7 +222,7 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // §6.8 (at 9 fields) — THE SILENT-REPAINT GUARD
+  // §6.8 (at 13 fields) — THE SILENT-REPAINT GUARD
   //
   // ⛔ ONE FIELD AT A TIME, NOT ONE REPRESENTATIVE. GridColors' equality is
   // hand-written, and GridPainter.shouldRepaint compares two of them — so a
@@ -226,8 +231,8 @@ void main() {
   // ink. A single representative case passes while the field added LAST is
   // missing, which is exactly the one most likely to be forgotten.
   //
-  // ⚠️ THIS HARNESS GROWS TO 13 IN 2b, when cageBorder, cageBorderSelected,
-  // cageBorderConflict and cageSumText land.
+  // ⚠️ AT THIRTEEN SINCE 2b — cageBorder, cageBorderSelected,
+  // cageBorderConflict and cageSumText joined the nine.
   // ══════════════════════════════════════════════════════════════════════════
   group('GridColors equality', () {
     const sentinel = Color(0xFF00FF00);
@@ -243,6 +248,10 @@ void main() {
       Color? givenText,
       Color? enteredText,
       Color? conflictText,
+      Color? cageBorder,
+      Color? cageBorderSelected,
+      Color? cageBorderConflict,
+      Color? cageSumText,
     }) => GridColors(
       zoneHighlight: zoneHighlight ?? b.zoneHighlight,
       selectedCell: selectedCell ?? b.selectedCell,
@@ -253,6 +262,10 @@ void main() {
       givenText: givenText ?? b.givenText,
       enteredText: enteredText ?? b.enteredText,
       conflictText: conflictText ?? b.conflictText,
+      cageBorder: cageBorder ?? b.cageBorder,
+      cageBorderSelected: cageBorderSelected ?? b.cageBorderSelected,
+      cageBorderConflict: cageBorderConflict ?? b.cageBorderConflict,
+      cageSumText: cageSumText ?? b.cageSumText,
     );
 
     final base = GridColors.light();
@@ -271,11 +284,22 @@ void main() {
           (g) => g.enteredText),
       ('conflictText', variant(base, conflictText: sentinel),
           (g) => g.conflictText),
+      // ── The four cage fields (2b) ───────────────────────────────────────
+      ('cageBorder', variant(base, cageBorder: sentinel), (g) => g.cageBorder),
+      ('cageBorderSelected', variant(base, cageBorderSelected: sentinel),
+          (g) => g.cageBorderSelected),
+      // ⛔ THE ONE MOST LIKELY TO BE FORGOTTEN — it was added last, and omitting
+      // it from == means the cage's conflict ink stops repainting on a theme
+      // change while every other colour still updates.
+      ('cageBorderConflict', variant(base, cageBorderConflict: sentinel),
+          (g) => g.cageBorderConflict),
+      ('cageSumText', variant(base, cageSumText: sentinel),
+          (g) => g.cageSumText),
     ];
 
     test('the harness covers every field the class has', () {
-      expect(fields.length, 9,
-          reason: 'nine fields today; 2b takes both the class and this to 13');
+      expect(fields.length, 13,
+          reason: 'nine at 2a, thirteen once the cage layer landed');
     });
 
     for (final (name, differing, read) in fields) {

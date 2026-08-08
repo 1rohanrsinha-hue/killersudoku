@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
+import 'cage_perimeter.dart';
 import 'grid_colors.dart';
 import 'grid_painter.dart';
 
@@ -19,6 +20,7 @@ class SudokuGrid extends StatelessWidget {
     super.key,
     required this.puzzle,
     required this.board,
+    required this.cageRuns,
     required this.isGiven,
     required this.notes,
     required this.selected,
@@ -36,6 +38,19 @@ class SudokuGrid extends StatelessWidget {
 
   /// The player's in-progress grid.
   final Board board;
+
+  /// The finished BASE cage outline, in lattice coordinates.
+  ///
+  /// ⛔ CAPTURED AT SERVE AND PASSED IN, like [isGiven] — NOT computed here.
+  /// §1.5 derives it ONCE PER PUZZLE from immutable data, and this widget is a
+  /// StatelessWidget rebuilt whenever its parent rebuilds, so computing it in
+  /// `build` would fake per-build as per-puzzle. Its correct home is the future
+  /// GameScreen's state, which computes it on serve and holds it; until that
+  /// exists the obligation lives here, at the boundary, where GameScreen will
+  /// satisfy it.
+  ///
+  /// Build it with `cageOutlineRuns(puzzle.config, puzzle.cages)`.
+  final List<PerimeterEdge> cageRuns;
 
   /// Which cells came with the puzzle, captured AT SERVE TIME.
   ///
@@ -85,6 +100,7 @@ class SudokuGrid extends StatelessWidget {
             painter: GridPainter(
               puzzle: puzzle,
               board: board,
+              cageRuns: cageRuns,
               isGiven: isGiven,
               notes: notes,
               selected: selected,

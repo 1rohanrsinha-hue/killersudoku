@@ -2,8 +2,12 @@
 //
 // COPY-ADAPTED from Splendid's `_GridColors` (its app/lib/main.dart), per
 // docs/TRANSFER_MANIFEST.md's copy-clean mechanism: into THIS repo, never a
-// shared package. The nine fields, the three factories and their values are
-// Splendid's unchanged.
+// shared package. The nine PORTED fields, the three factories and their values
+// are Splendid's unchanged.
+//
+// ⚠️ THE FOUR CAGE FIELDS ADDED IN 2b HAVE NO SPLENDID ANALOGUE — Splendid's
+// board is a plain grid with no cage concept — so nothing about them inherits
+// its tuning or its contrast checks. See the block above their declarations.
 //
 // ⛔ PUBLIC HERE, PRIVATE THERE — a deliberate deviation, not a slip. Splendid's
 // is library-private in a 3,264-line main.dart, so nothing outside that file
@@ -22,8 +26,10 @@ import 'package:flutter/material.dart';
 /// old ink until something else happens to dirty the painter — invisible in
 /// every test that does not check for it.
 ///
-/// ⛔ SO A NEW FIELD MOVES IN FOUR PLACES TOGETHER: the constructor, the field
-/// list, [operator ==] and [hashCode] — plus all three factories.
+/// ⛔ SO A NEW FIELD MOVES IN FIVE PLACES TOGETHER: the constructor, the field
+/// list, [operator ==], [hashCode], and all three factories. The class went
+/// from 9 fields to 13 when the cage layer landed, and `Object.hash` takes up
+/// to 20 positional arguments, so 13 is still well inside a plain call.
 class GridColors {
   const GridColors({
     required this.zoneHighlight,
@@ -35,6 +41,10 @@ class GridColors {
     required this.givenText,
     required this.enteredText,
     required this.conflictText,
+    required this.cageBorder,
+    required this.cageBorderSelected,
+    required this.cageBorderConflict,
+    required this.cageSumText,
   });
 
   final Color zoneHighlight;
@@ -47,6 +57,33 @@ class GridColors {
   final Color enteredText;
   final Color conflictText;
 
+  // ── The cage layer (step 2b) ───────────────────────────────────────────────
+  //
+  // ⚠️ THESE FOUR VALUES ARE CAGE_BOARD_DESIGN.md §4's, WHICH IT LABELS
+  // "proposed, to be verified not adopted". They are adopted here because the
+  // layer has to paint something, and they remain UNVERIFIED against a real
+  // board — CLAUDE.md records that cage outlines and sum labels are two ink
+  // classes Splendid never measured. The wallpaper row is the weakest: those
+  // contrast numbers were checked per cell against entered DIGITS, and a stroke
+  // over a photo is not a glyph on a fill.
+  //
+  // ⛔ cageBorderConflict CANNOT REUSE conflictText. That is a glyph colour
+  // tuned for a digit sitting on a cell fill; this is a stroke drawn over grid
+  // lines and possibly a photo.
+
+  /// The resting dashed outline.
+  final Color cageBorder;
+
+  /// The selected cage's brightened outline (§5.1 — the cage speaks through its
+  /// border, and adds no competing zone fill).
+  final Color cageBorderSelected;
+
+  /// The sum-conflicting cage's outline (§5.2 channel B).
+  final Color cageBorderConflict;
+
+  /// The sum label glyph.
+  final Color cageSumText;
+
   factory GridColors.light() => GridColors(
     zoneHighlight: const Color(0xFFD4E4FF),
     selectedCell: const Color(0xFF9BBFFF),
@@ -57,6 +94,10 @@ class GridColors {
     givenText: Colors.black,
     enteredText: const Color(0xFF1A6FC4),
     conflictText: const Color(0xFFD32F2F),
+    cageBorder: const Color(0xFF5A6478),
+    cageBorderSelected: const Color(0xFF1A6FC4),
+    cageBorderConflict: const Color(0xFFD32F2F),
+    cageSumText: const Color(0xFF1A1A2E),
   );
 
   factory GridColors.dark() => GridColors(
@@ -69,6 +110,10 @@ class GridColors {
     givenText: const Color(0xFFE4E8F5),
     enteredText: const Color(0xFF4A9FE4),
     conflictText: const Color(0xFFEF5350),
+    cageBorder: const Color(0xFF7A88A8),
+    cageBorderSelected: const Color(0xFF4A9FE4),
+    cageBorderConflict: const Color(0xFFEF5350),
+    cageSumText: const Color(0xFFE4E8F5),
   );
 
   // Same as .dark() except the grid lines: dark-toned lines disappear against
@@ -88,6 +133,10 @@ class GridColors {
     givenText: const Color(0xFFE4E8F5),
     enteredText: const Color(0xFF4A9FE4),
     conflictText: const Color(0xFFEF5350),
+    cageBorder: const Color(0xFFE6E9F2),
+    cageBorderSelected: const Color(0xFF6FB1FF),
+    cageBorderConflict: const Color(0xFFFF6B6B),
+    cageSumText: const Color(0xFFFFFFFF),
   );
 
   @override
@@ -102,7 +151,11 @@ class GridColors {
           thickLine == other.thickLine &&
           givenText == other.givenText &&
           enteredText == other.enteredText &&
-          conflictText == other.conflictText;
+          conflictText == other.conflictText &&
+          cageBorder == other.cageBorder &&
+          cageBorderSelected == other.cageBorderSelected &&
+          cageBorderConflict == other.cageBorderConflict &&
+          cageSumText == other.cageSumText;
 
   @override
   int get hashCode => Object.hash(
@@ -115,5 +168,9 @@ class GridColors {
     givenText,
     enteredText,
     conflictText,
+    cageBorder,
+    cageBorderSelected,
+    cageBorderConflict,
+    cageSumText,
   );
 }
