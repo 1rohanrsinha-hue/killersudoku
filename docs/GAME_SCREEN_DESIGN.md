@@ -116,17 +116,32 @@ exactly as Splendid derives it. It is a parameter of the widget, not state of th
 
 ### 2.1 The shape, copied exactly
 
-Splendid's mutation path is uniform across six entry points and **the uniformity is the
+Splendid's mutation path is uniform across every entry point and **the uniformity is the
 feature**. Every one is:
 
 ```
 guard → _pushUndo() → setState { mutate; _boardVersion++ } → _persist()
 ```
 
-⛔ **THE SHAPE IS PORTED VERBATIM AND MUST NOT BE "TIDIED" PER-CALLER.** §5.4 names the six
-mutation paths — digit, erase, undo, redo, hint, restore — as exactly the set a stored cage
-flag would have to be invalidated on. That list is only trustworthy while all six go through
-one shape.
+⛔ **THE SHAPE IS PORTED VERBATIM AND MUST NOT BE "TIDIED" PER-CALLER.** §5.4 needs exactly
+the set a stored cage flag would have to be invalidated on, and **the uniformity is what
+supplies it without an enumeration**: every path that mutates the board bumps `_boardVersion`,
+by construction, so a derived value can never be silently missed.
+
+⛔ **THE SET OF MUTATING PATHS IS OPEN — DO NOT WRITE IT DOWN AS A COUNT.** It grows with the
+surfaces that own each path: hint arrives with G4, restore with persistence, and **reset
+(`_onResetGame`) arrives with Settings and the game-over dialog** — a real board mutation that
+zeroes every non-given cell. An earlier draft of this section enumerated "six mutation paths
+(digit, erase, undo, redo, hint, restore)" at three sites here, one in `CAGE_BOARD_DESIGN.md`
+§5.4 and one in `grid_painter.dart`'s own comment, and **it omitted reset — so the count was
+wrong for Splendid, which has seven.** ⚠️ **NO SINGLE INTEGER WAS EVER CORRECT FOR BOTH
+CODEBASES AT ONCE** — Killer at G3 has four — **which is the tell that the enumeration was the
+defect and not the number.** ⛔ **And the counted-phrase sweep could never have caught it:**
+`paths` is not among its nouns, and `CLAUDE.md` forbids widening the grep. It was found by
+reading the port source.
+
+*Illustrative only, **explicitly NOT exhaustive** and not to be relied on as a checklist:
+today the built paths are digit, erase, undo and redo.*
 
 ### 2.2 Per entry point
 
@@ -471,10 +486,16 @@ Splendid's flat cell lists.
 **`_persist()` is called at the tail of every mutating path from the first commit, and its
 initial body is empty with a doc comment saying so.**
 
-⭐ **THE REASON IS §2.1's SIX PATHS.** Retrofitting the save call later means touching all six
-mutation sites — and a save that is wired into five of six is a corruption that only shows up
-as a lost move. Writing the call sites once, when the mutation path is being designed anyway,
-costs nothing.
+⭐ **THE REASON IS §2.1's UNIFORM SHAPE.** Retrofitting the save call later means revisiting
+every mutation site — and a save wired into all but one of them is a corruption that only
+shows up as a lost move. Writing the call sites once, when the mutation path is being designed
+anyway, costs nothing.
+
+⚠️ **AND THE PARTIAL-WIRING HAZARD ARRIVES BY SCHEDULE HERE, NOT BY OVERSIGHT.** G3 wires the
+seam into the paths it builds — digit, erase, undo, redo — and **hint must join it in G4,
+restore when persistence lands.** That is the same shape this section warns about, so
+`_persist()`'s doc comment names its current callers and the ones still to come; the gap is
+made visible rather than left latent.
 
 ⛔ **AN EMPTY `_persist()` IS ITSELF A TRAP IF IT IS NOT LOUD.** A method that looks like it
 saves and does not is worse than no method. Its doc comment must state plainly that this

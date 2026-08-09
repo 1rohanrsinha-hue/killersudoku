@@ -216,9 +216,17 @@ class GridPainter extends CustomPainter {
     // ⚠️ It is a PURE FUNCTION of (board, cages) and nothing stores it. Moving
     // sum conflicts into the border channel looks like it introduces cage state
     // — a "this cage is in conflict" bit — but a stored flag would need
-    // invalidating on six mutation paths (digit, erase, undo, redo, hint,
-    // restore), which is exactly the staleness boardVersion exists to make
-    // impossible.
+    // invalidating on EVERY path that mutates the board, which is exactly the
+    // staleness boardVersion exists to make impossible.
+    //
+    // ⛔ THAT SET IS OPEN, AND THIS COMMENT DELIBERATELY DOES NOT LIST IT. Every
+    // mutating setState bumps boardVersion by construction, so a derived value
+    // is covered by the idiom and not by a checklist — and new paths arrive with
+    // the surfaces that own them (hint with G4, restore with persistence, reset
+    // with Settings). This comment DID name "six mutation paths (digit, erase,
+    // undo, redo, hint, restore)" and omitted reset, a real board mutation; no
+    // integer was right for both codebases at once. Cache anything here and it
+    // is boardVersion you rely on, never a count. See CAGE_BOARD_DESIGN.md §5.4.
     // (The tally is built inside cageLayers, which is called EXACTLY ONCE here.)
     final layers = cageLayers();
 

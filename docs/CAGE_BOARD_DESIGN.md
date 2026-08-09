@@ -516,9 +516,17 @@ REGRESSION.** Moving sum conflicts into the border channel looks like it introdu
 state — a "this cage is in conflict" bit — but it does not. The per-cage running total is
 **recomputed from the board each paint**, so the red border is a pure function of
 `(board, cages)` and the existing `boardVersion` bump on every mutation already dirties it.
-**A stored conflict flag would be new mutable state that has to be invalidated on six
-mutation paths** (digit, erase, undo, redo, hint, restore) — the exact shape of the staleness
-`boardVersion` exists to make impossible. This mirrors `_exhaustedDigits()`, which Splendid
+**A stored conflict flag would be new mutable state that has to be invalidated on EVERY path
+that mutates the board** — the exact shape of the staleness `boardVersion` exists to make
+impossible. ⛔ **AND THE ARGUMENT DELIBERATELY DOES NOT ENUMERATE THOSE PATHS, BECAUSE THE
+ENUMERATION IS WHAT ROTS.** `boardVersion` is bumped inside every mutating `setState` **by
+construction**, so a derived value is covered by the idiom rather than by a checklist — and
+the SET is open, growing with the surfaces that own each path (hint with G4, restore with
+persistence, reset with Settings). An earlier draft named "six mutation paths (digit, erase,
+undo, redo, hint, restore)" and **omitted reset, which is a real board mutation** — no integer
+was correct for both codebases at once (Splendid has seven, Killer at G3 has four), which is
+why the count is gone rather than corrected. See `GAME_SCREEN_DESIGN.md` §2.1. This mirrors
+`_exhaustedDigits()`, which Splendid
 recomputes every build for the same stated reason rather than caching it.
 
 ⚠️ **Compute the per-cage tally ONCE per paint, into a paint-local map keyed by cage** —
