@@ -109,6 +109,9 @@ implementation's shape — it is not a free choice:
   bounded by pool size (≤ 25,940 entries across all six listed buckets), so it grows but never
   unbounded; no pruning is needed.
 
+⚠️ **The interface property below still holds and is why nothing needs undoing; the "seen-state
+syncs with the account" plan does NOT — see CLAUDE.md decision 6.**
+
 **Cloud sync fits the interface signatures unchanged — the sync logic lives entirely in the
 concrete class.** Because v1-accounts is firm, seen-state syncs with the account so it follows a
 user across devices. The merge policy is **max-wins on timestamp**: for any id, the later
@@ -222,7 +225,10 @@ never the top-level `users/{uid}` Splendid assumes.**
    matching Splendid, which injects nothing across 14 call sites.
    ⚠️ **This step carried the project's FIRST pubspec/plugin change**, so the pubspec →
    iOS-build → `Podfile.lock`-in-the-same-commit rule bound for real and passed.
-4. ⛔ **PHASE 4, NOT PHASE 3 — cloud sync on the durable store** — max-wins merge, account-event
+4. ⚠️ **SUPERSEDED — cloud sync was REMOVED FROM SCOPE by CLAUDE.md decision 6 (2026-08-10). This
+   step is historical, not outstanding work.** The original text is kept below as the record of the
+   plan it replaced.
+   ⛔ **PHASE 4, NOT PHASE 3 — cloud sync on the durable store** — max-wins merge, account-event
    hooks, write-behind push. Tests for merge semantics (two snapshots, later-wins). **It lands with
    the auth port**, and is listed here because it is the next rung on this store and the build order
    is where a reader will look for it. See "The sequencing decision."
@@ -236,6 +242,10 @@ reachable, seen-state locally durable — and sync layers on in Phase 4 alongsid
 ---
 
 ## The sequencing decision
+
+⛔ **THIS DECISION IS SUPERSEDED. CLAUDE.md decision 6 (2026-08-10) removes cloud sync from scope
+entirely — it is not a Phase 4 item, it is not happening.** What follows is the reasoning as it
+stood; the rationale for why deferral was free is also the reason removal costs nothing.
 
 ⭐ **DECIDED (Rohan's call, recorded): CLOUD SYNC IS A PHASE 4 ITEM.** Step 4 lands **alongside the
 auth port**, when the account system it syncs to exists. ⛔ **Phase 3 ships pool-reachable +
