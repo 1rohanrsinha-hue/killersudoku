@@ -596,7 +596,12 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
    which the screen does not hold. **Options:** lift the rule to a free function or a
    `KillerPuzzle` method that both the painter and the screen call; or have `SudokuGrid`
    expose it. ⛔ **What is NOT an option is the screen re-deriving it** — that is two copies
-   of §5.2 (a). **Settled by:** the G3 build, as a small design call taken in the diff.
+   of §5.2 (a). ✅ **SETTLED — AND EARLIER THAN THIS ITEM PREDICTED.** Not by "the G3 build as
+   a small design call in the diff", but by **G2a (`d7f507e`), which lifted the rule to
+   `KillerPuzzle.digitRepeatsAt`** — one of the options listed above — so `GridPainter`
+   delegates and carries no copy, and the screen reaches the same definition through the
+   `_puzzle` it already holds. ⚠️ **What remains is a CONSUMER, not the seam:** nothing fires
+   the shake until G3d wires `_onDigit`. The reachability problem this item was about is gone.
 2. ⚠️ **THE PoolLoader LIFETIME (§5.3).** Narrowed to the selection flow, not settled.
    **Settled by:** the selection-screen design, plus a measurement — index construction reads
    up to 81 packs for 6×6-hard, and nobody has timed it.
@@ -609,6 +614,28 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
 5. ⏸ **THE COMPLETION DIALOG'S CONTENT** beyond "you won" — best time, stats, replay — depends
    on the stats repository, which is out of scope here. The dialog lands with its structure
    and minimal content; **the stats port fills it.**
+6. ⚠️ **THE STATUS REGION'S HEIGHT IS STABLE ONLY WHILE ITS LABELS DO NOT WRAP — and nothing
+   structural guarantees that.** The region has no explicit height: it is
+   `lineHeight(15) + 2 + lineHeight(22)`, produced by two `Text` widgets existing at those
+   sizes. The board's side is `min(availableWidth, availableHeight)` with this region
+   subtracted from the height, so **a wrapped label silently SHRINKS THE BOARD.** Measured
+   under `flutter_test`'s em-square fallback font: `"Difficulty"` needs 150pt in a ~119.7pt
+   column, and the region swells **54 → 106**, taking 52 points off the board.
+
+   ⛔ **SPLENDID CONSTRAINS NEITHER `Text` — no `maxLines`, `overflow`, `softWrap` or
+   `FittedBox` — so this is INHERITED, NOT INTRODUCED, and there was no upstream answer to
+   copy.** G3b constrains its placeholder with `maxLines: 1` + `overflow: ellipsis`, which
+   makes the region's height a function of structure alone. ⛔ **G4's REAL `_StatusTable` MUST
+   CARRY THE SAME CONSTRAINT.** Without it the board moves at G4 **while every G3d assertion
+   still passes** — the board-size gate pins G3b↔G3d, and nothing downstream of it re-checks
+   the status region.
+
+   ⏸ **OPEN: what should happen at LARGE TEXT SCALE.** Ellipsis keeps the board stable and
+   costs legibility; letting the region grow keeps the labels and shrinks the board. ⚠️ **The
+   Roboto width estimates that say nothing truncates on-device at default scale ARE
+   ESTIMATES**, and neither option has been evaluated on a device. **Settled by:** the
+   settings / accessibility work, together with invariant #7's on-device prototype — the same
+   prototype that owes `kLabelInsetRatio` and the cage-stroke constants.
 
 ---
 
