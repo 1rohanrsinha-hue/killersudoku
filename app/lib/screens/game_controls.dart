@@ -95,12 +95,32 @@ class ControlButton extends StatelessWidget {
           children: [
             Icon(icon, size: 20, color: fgColor),
             const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: fgColor,
+            // ⛔ FLEXIBLE + ONE LINE + ELLIPSIS — A LAYOUT CONSTRAINT, NOT
+            // TYPOGRAPHY, AND THE SAME FIX `_StatusColumn` CARRIES. Three
+            // controls share a row, so each button's inner width is about a
+            // third of the screen minus padding; an unconstrained label
+            // OVERFLOWS it rather than shrinking. That is a real defect this
+            // file shipped with at cc189d1 — it went unseen because G3b mounted
+            // the control row under `Visibility(maintainSize:)`, and `RenderFlex`
+            // reports overflow when it PAINTS, not when it lays out. Un-hiding
+            // the surface in G3d is what surfaced it.
+            //
+            // ⭐ THIS SHAPE CANNOT MOVE THE BOARD, which is why it is the right
+            // fix: `Flexible` constrains WIDTH only, and the height is pinned by
+            // the `Container(height: 40)` above. The board's side is
+            // min(availableWidth, availableHeight) with this block's HEIGHT
+            // subtracted — untouched here. Shortening labels, shrinking the font
+            // or recomposing the row would all put that at risk.
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: fgColor,
+                ),
               ),
             ),
           ],
@@ -141,12 +161,19 @@ class NotesToggle extends StatelessWidget {
           children: [
             Icon(Icons.edit_outlined, size: 20, color: iconLabelColor),
             const SizedBox(width: 5),
-            Text(
-              'Notes',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: iconLabelColor,
+            // Same constraint, same reason as [ControlButton]'s — and "Notes" is
+            // one of the two labels that overflowed furthest, since it is five
+            // characters against a four-character budget.
+            Flexible(
+              child: Text(
+                'Notes',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: iconLabelColor,
+                ),
               ),
             ),
           ],
