@@ -117,16 +117,25 @@ void main() {
         expect(find.byType(SudokuGrid), findsOneWidget);
         expect(painterOf(tester).selected, isNull,
             reason: 'nothing is selected before the first tap');
-        // The status structure is present, with Difficulty live.
+        // The status structure is present, and all three columns are live.
         expect(find.text('Difficulty'), findsOneWidget);
         expect(find.text('Medium'), findsOneWidget);
         expect(find.text('Mistakes'), findsOneWidget);
         expect(find.text('Hints'), findsOneWidget);
-        // ⚠️ U+2014 EM DASH, the same codepoint as _StatusTable.placeholder —
-        // verified byte-wise (e2 80 94), not by eye. An en dash or hyphen here
-        // would fail on an invisible character.
-        expect(find.text('—'), findsNWidgets(2),
-            reason: 'Mistakes and Hints are placeholders until G4');
+        // ⭐ THE TWO COUNTERS RENDER DIFFERENT STRINGS AT REST, which is what
+        // makes this assertion discriminating: mistakes ACCUMULATE from 0 and
+        // hints are SPENT from the budget, so at `host`'s defaults (limit 3,
+        // budget 3) they read '0/3' and '3/3'. A table that wired both columns
+        // to the same counter would collapse them to one string and fail here.
+        expect(find.text('0/3'), findsOneWidget,
+            reason: 'Mistakes: none made, limit 3');
+        expect(find.text('3/3'), findsOneWidget,
+            reason: 'Hints: none spent, budget 3');
+        // ⛔ AND THE PLACEHOLDER IS GONE. U+2014 EM DASH, verified byte-wise
+        // (e2 80 94), not by eye — an en dash or hyphen would make this pass on
+        // an invisible character. A column left un-wired would still render it.
+        expect(find.text('—'), findsNothing,
+            reason: '⛔ an em dash here means a column is still a placeholder');
       });
     }
   });
@@ -951,6 +960,114 @@ void main() {
 
       expect(hintOnTap(tester), isNull,
           reason: 'hints in hand, but the game is over');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // G4 — THE STATUS TABLE
+  //
+  // ⭐ THE MOUNT TESTS ABOVE PIN THE TABLE AT REST; THESE PIN THAT IT MOVES.
+  // A table wired to nothing renders '0/3' and '3/3' at mount and passes every
+  // at-rest assertion forever — the only thing that separates a live counter
+  // from a hardcoded string is watching it CHANGE.
+  //
+  // ⚠️ Read through `find.text`, not through the widget's fields: the rendered
+  // string is what the player sees, and asserting `_StatusTable.mistakeCount`
+  // (were it reachable) would pass even if the column formatted it wrongly.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('G4 — the status table', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('the Mistakes column counts up as mistakes are made',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      final right = f.solution.valueAt(4, 4);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blank: const (4, 4),
+        mistakeLimit: 5,
+      ));
+
+      expect(find.text('0/5'), findsOneWidget,
+          reason: 'the limit comes from the widget, not from a literal');
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/5'), findsOneWidget,
+          reason: '⛔ if this is still 0/5 the column is not wired to '
+              '_mistakeCount');
+      expect(find.text('0/5'), findsNothing);
+    });
+
+    testWidgets('⛔ a CORRECT digit does not move the Mistakes column',
+        (tester) async {
+      // The counter's other half: it must not simply count PLACEMENTS. This
+      // fails if the column is wired to _boardVersion, to the undo depth, or to
+      // anything else that ticks on every move.
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blank: const (4, 4),
+        mistakeLimit: 5,
+      ));
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+
+      expect(find.text('0/5'), findsOneWidget,
+          reason: '⛔ a correct placement is not a mistake');
+    });
+
+    testWidgets('the Hints column counts DOWN as hints are spent',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        hintBudget: 2,
+      ));
+
+      expect(find.text('2/2'), findsOneWidget,
+          reason: 'the budget comes from the widget, not from a literal');
+
+      await tapControl(tester, 'Hint');
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/2'), findsOneWidget,
+          reason: '⛔ hints are SPENT — the left number falls, the right one '
+              'is the budget and does not');
+      expect(find.text('2/2'), findsNothing);
+    });
+
+    testWidgets('the two columns are independent', (tester) async {
+      // ⭐ THE CROSS-WIRING GUARD. Distinct limit and budget mean no single
+      // string can satisfy both columns, so a table that fed one counter to
+      // both cannot pass: after a mistake and a hint the correct render is
+      // '1/5' and '1/2', and any crossed wiring produces a pair that is not
+      // those two.
+      final f = solvedPuzzleFor(config);
+      final right = f.solution.valueAt(4, 4);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 5,
+        hintBudget: 2,
+      ));
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+      await tapControl(tester, 'Hint');
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/5'), findsOneWidget, reason: 'Mistakes: 1 of 5');
+      expect(find.text('1/2'), findsOneWidget, reason: 'Hints: 1 of 2 left');
     });
   });
 }

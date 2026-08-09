@@ -725,7 +725,13 @@ class _GameScreenState extends State<GameScreen>
                   const SizedBox(height: 12),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: _StatusTable(difficultyLabel: _difficultyLabel),
+                    child: _StatusTable(
+                      difficultyLabel: _difficultyLabel,
+                      mistakeCount: _mistakeCount,
+                      mistakeLimit: widget.mistakeLimit,
+                      hintsRemaining: _hintsRemaining,
+                      hintBudget: widget.hintBudget,
+                    ),
                   ),
                   const SizedBox(height: 22),
                   Flexible(
@@ -927,29 +933,40 @@ class _PadRow extends StatelessWidget {
       );
 }
 
-/// The status header — Difficulty / Mistakes / Hints.
+/// The status header — Difficulty / Mistakes / Hints, all three live.
 ///
-/// ⭐ THE STRUCTURE IS PORTED SO ITS HEIGHT IS CORRECT BY CONSTRUCTION, not
-/// pinned to a measured number. This region has no explicit height: it is
-/// `lineHeight(15) + 2 + lineHeight(22)`, produced by the two `Text` widgets
-/// existing at those sizes. A `SizedBox` guess would move the board the moment
-/// G4 replaced it with the real table; the real skeleton cannot.
+/// ⭐ THE HEIGHT IS STRUCTURAL, NOT MEASURED. This region has no explicit height:
+/// it is `lineHeight(15) + 2 + lineHeight(22)`, produced by the two `Text`
+/// widgets inside each `_StatusColumn` existing at those sizes. Nothing here is
+/// pinned to a number, so nothing here can drift from one.
 ///
-/// ⚠️ HEIGHT DEPENDS ON STRUCTURE, NOT ON VALUES — any non-empty string at those
-/// font sizes yields the same height, which is what makes the placeholder safe.
+/// ⚠️ HEIGHT DEPENDS ON STRUCTURE, NOT ON VALUES — every column renders exactly
+/// one label line and one value line whatever the strings say, so a counter
+/// running from "0/3" to "10/99" cannot move the board. ⛔ That property is
+/// enforced in `_StatusColumn` by `maxLines: 1`, and it is a LAYOUT constraint
+/// rather than typography: the board's side is
+/// `min(availableWidth, availableHeight)` with this region subtracted from the
+/// height, so a wrapped line SHRINKS THE BOARD. `kBoardSideAtSE` in the suite is
+/// the gate on it.
 ///
-/// ⏸ Difficulty is LIVE. Mistakes and Hints carry a neutral em dash until G4
-/// wires `_mistakeCount` / `_mistakeLimit` and `_hintsRemaining` / `_hintBudget`.
-/// ⛔ Deliberately NOT "0/3": a counter-shaped placeholder implies a live counter
-/// sitting at zero, which is a claim this screen cannot make — it has no mistake
-/// channel at all.
+/// ⚠️ THE TWO COUNTERS RUN IN OPPOSITE DIRECTIONS and that is deliberate:
+/// mistakes ACCUMULATE toward their limit ("0/3" at the start), hints are
+/// SPENT from a budget ("3/3" at the start). Reading either as the other
+/// inverts what the player is being told.
 class _StatusTable extends StatelessWidget {
-  const _StatusTable({required this.difficultyLabel});
+  const _StatusTable({
+    required this.difficultyLabel,
+    required this.mistakeCount,
+    required this.mistakeLimit,
+    required this.hintsRemaining,
+    required this.hintBudget,
+  });
 
   final String difficultyLabel;
-
-  /// The value shown for a column whose counter does not exist yet.
-  static const String placeholder = '—';
+  final int mistakeCount;
+  final int mistakeLimit;
+  final int hintsRemaining;
+  final int hintBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -958,11 +975,17 @@ class _StatusTable extends StatelessWidget {
         Expanded(
           child: _StatusColumn(label: 'Difficulty', value: difficultyLabel),
         ),
-        const Expanded(
-          child: _StatusColumn(label: 'Mistakes', value: placeholder),
+        Expanded(
+          child: _StatusColumn(
+            label: 'Mistakes',
+            value: '$mistakeCount/$mistakeLimit',
+          ),
         ),
-        const Expanded(
-          child: _StatusColumn(label: 'Hints', value: placeholder),
+        Expanded(
+          child: _StatusColumn(
+            label: 'Hints',
+            value: '$hintsRemaining/$hintBudget',
+          ),
         ),
       ],
     );
