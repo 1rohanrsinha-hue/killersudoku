@@ -114,19 +114,36 @@ exactly as Splendid derives it. It is a parameter of the widget, not state of th
 
 ## 2 — The mutation path
 
-### 2.1 The shape, copied exactly
+### 2.1 The shape — one invariant, two forms
 
-Splendid's mutation path is uniform across every entry point and **the uniformity is the
-feature**. Every one is:
+Every path that mutates the board DURING PLAY shares ONE invariant, and it is the only thing
+that is uniform: **each bumps `_boardVersion` inside its own `setState`, and each tails into
+`_persist()`.** That is the whole of what §5.4 relies on — a stored cage flag has to be
+invalidated on exactly the set of paths that change the board, and the `_boardVersion` bump
+marks that set by construction, so a derived value can never be silently missed.
+
+The two shapes that share the invariant but NOT the sequence around it:
 
 ```
-guard → _pushUndo() → setState { mutate; _boardVersion++ } → _persist()
+fresh move:      guard → _pushUndo() → setState { mutate; _boardVersion++ } → _persist()
+undo / redo:     guard → setState { push snapshot to OPPOSITE stack; pop own;
+                         restore; _boardVersion++ } → _persist()
 ```
 
-⛔ **THE SHAPE IS PORTED VERBATIM AND MUST NOT BE "TIDIED" PER-CALLER.** §5.4 needs exactly
-the set a stored cage flag would have to be invalidated on, and **the uniformity is what
-supplies it without an enumeration**: every path that mutates the board bumps `_boardVersion`,
-by construction, so a derived value can never be silently missed.
+⛔ **THE INVARIANT IS THE BUMP-AND-PERSIST, NOT A SHARED CALL SEQUENCE.** A fresh move calls
+`_pushUndo()`; `_undo`/`_redo` MUST NOT — `_pushUndo()` clears the redo stack, which is
+correct for a new move and fatal at the head of an undo (it would wipe redo on every undo).
+⛔ **DO NOT "TIDY" THE PATHS TOWARD ONE TEMPLATE.** The uniformity §5.4 needs is the bump, not
+the sequence; collapsing the two shapes into one to make them "match" reintroduces exactly the
+redo bug the separate shapes exist to avoid.
+
+⚠️ **"DURING PLAY" IS LOAD-BEARING, AND RESTORE IS THE KNOWN EXCEPTION.** Splendid's
+`_restoreFromSnapshot` runs inside `initState` — before the first build — assigns
+`_boardVersion = 1` outright rather than incrementing, and does not call persist. It is a
+mount-time path, not a play mutation, and it is deliberately outside the invariant above.
+⛔ **It is not a counterexample and must not be "fixed" into one** — do not wrap it in a
+`setState` it does not need or add a persist call at mount. Every path that mutates the board
+AFTER the first build obeys the invariant.
 
 ⛔ **THE SET OF MUTATING PATHS IS OPEN — DO NOT WRITE IT DOWN AS A COUNT.** It grows with the
 surfaces that own each path: hint arrives with G4, restore with persistence, and **reset
@@ -164,7 +181,8 @@ Killer puts the guard in BOTH places**, matching `_onDigit`, because a counter's
 enforced where the counter is mutated and not only where it is offered.
 
 **`_undo()` / `_redo()`** — pop one stack, push the current snapshot to the other, restore
-board and notes, bump `boardVersion`. Ported unchanged.
+board and notes, bump `boardVersion`, persist. The two-stack shape is ported unchanged, and
+⛔ **NOT through `_pushUndo()`**, which clears the redo stack (§2.1).
 
 **`_onHint()`** — prefers the selected cell if it is a non-given empty cell, else the first
 empty non-given cell in row-major order; fills it from `_solution`, clears that cell's notes,
