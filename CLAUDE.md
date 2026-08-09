@@ -2,6 +2,8 @@
 
 Project context for Claude Code. This file is auto-loaded each session. It defines what we are building, the scope boundary, conventions, and the correctness invariants. Read it fully before scaffolding or writing code.
 
+⭐ **PLANNING SESSIONS (chat): read `docs/UPLOAD_GUIDE.md` FIRST.** The chat side has a hard 20-file upload ceiling, and that guide says which docs to upload per work-stream — selection screen, pool top-up, engine/solver — plus the eight closed gates to skip. ⚠️ **It is the only route to `docs/G4_DESIGN.md`, which nothing else in this file references.**
+
 This is a **brand-new, SEPARATE app** from Splendid Sudoku (classic Sudoku, shipped separately under the same publisher). Splendid is DONE and must **NOT** be reopened, referenced as live state, or treated as a dependency. Killer reuses code from Splendid by **copy-adapt into this repo** — never by a shared package that Splendid depends on. See "Reuse policy" below.
 
 ---

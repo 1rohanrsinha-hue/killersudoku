@@ -5,8 +5,14 @@ Paper design for G4, written against `app/lib/screens/game_screen.dart` at HEAD 
 where the brief asserted something the code contradicts, it is **not** transcribed here — it is
 raised in **Pushback / open questions** at the end.
 
-⛔ **NOTHING IS BUILT FROM THIS YET.** It is the design-confirm artifact; the build prompt
-follows approval.
+✅ **G4 HAS SHIPPED.** Built in two reviewed `feat(app):` commits — `fcef2bc` (stage 2: the win
+check, the completion dialog, the mistake counter, the loss condition, the game-over dialog, the
+hint button) and `00e9411` (stage 3: the live status table) — with `0f27c4a` as the paired
+`docs(claude):` reconcile. The screen renders, plays and ends.
+
+⏸ **WHAT G4 DID NOT BUY IS STILL OWED, AND R6 IS THE ONE THIS DOC HANDS ON:** the dialogs ship
+**dismiss-only**, so terminal navigation — new game, restart — lands with the **selection screen**
+as its own chunk. See R6. ⛔ Read a dialog whose only action closes it as scope, not omission.
 
 **Scope.** G4 makes the game *end*: win detection, the mistake channel and loss, the hint
 button, the two dialogs, the real `_StatusTable`. G3d left the screen playable but unendable
