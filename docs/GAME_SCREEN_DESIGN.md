@@ -146,7 +146,7 @@ mount-time path, not a play mutation, and it is deliberately outside the invaria
 AFTER the first build obeys the invariant.
 
 ⛔ **THE SET OF MUTATING PATHS IS OPEN — DO NOT WRITE IT DOWN AS A COUNT.** It grows with the
-surfaces that own each path: hint arrives with G4, restore with persistence, and **reset
+surfaces that own each path: hint HAS arrived (G4), restore still comes with persistence, and **reset
 (`_onResetGame`) arrives with Settings and the game-over dialog** — a real board mutation that
 zeroes every non-given cell. An earlier draft of this section enumerated "six mutation paths
 (digit, erase, undo, redo, hint, restore)" at three sites here, one in `CAGE_BOARD_DESIGN.md`
@@ -170,7 +170,7 @@ watches `selected`.
 notes mode: refuses if the cell holds a value, then toggles the digit into `_notes[r][c]`.
 Otherwise: skips the no-op re-entry (so it never pollutes the undo stack), arms `_gameStarted`
 on the **first digit** (§2.4), places the value, clears that cell's notes, evaluates the
-mistake channel (§4.3), bumps `boardVersion`, fires haptics, fires the shake (§4.4), then
+mistake channel (§4.3), bumps `boardVersion`, fires the shake (§4.4), then
 `_checkLoss()` and `_checkWin()`.
 
 **`_onErase()`** — guards on `_isGiven`, and on the mode-appropriate emptiness (nothing to
@@ -407,10 +407,11 @@ greps all of `app/lib` — but being caught by a test is not the reason to avoid
 **The shake fires off channel A — the same rule the painter uses to redden the digit** — so
 the ink and the animation cannot disagree about what a conflict is.
 
-⚠️ **THIS NEEDS A SEAM AND THE SEAM DOES NOT EXIST YET.** `digitConflictAt` is a method on
+✅ **THE SEAM EXISTS — SETTLED BY G2a, as §10 item 1 records.** `digitConflictAt` is a method on
 `GridPainter`, which the screen constructs indirectly through `SudokuGrid` and does not hold a
-reference to. **Named as an open item in §10** — the screen must not solve it by re-deriving
-the rule, which is the whole point.
+reference to — so the rule was lifted to `KillerPuzzle.digitRepeatsAt`: the painter delegates to
+it, and the screen calls it directly. ⛔ **Neither re-derives it.** One definition, which was the
+whole point.
 
 ⚠️ **`showErrors` GATES THE INK, NOT THE COUNTER.** `digitConflictAt` and `_cageConflicts`
 both gate on `showErrors` — it is the player's "show me my mistakes" setting. **The mistake
@@ -459,8 +460,13 @@ a successful serve and does not own it.
 ### 5.3 What is OWED
 
 - **No selection screen exists.** It is the next recon-then-design step after this one.
-- **`PoolLoader` is constructed nowhere in `app/lib`.** The loader wiring commit (§9) changes
-  what `serve` returns, not who calls it.
+- **Nothing in the SHIPPED app constructs a `PoolLoader` or calls `serve`.** `main.dart`'s
+  `home:` is still `ShellPlaceholderScreen`. ⚠️ **The throwaway debug entrypoint
+  `main_g3_debug.dart` DOES both** — it builds a loader over `AssetPackSource` +
+  `PrefsSeenStateStore`, serves one real puzzle and mounts `GameScreen` on it. **The true claim
+  is "no product path calls it", not "constructed nowhere".** The loader wiring commit (§9)
+  changed what `serve` returns and not who calls it; the caller arrived later, and it is a
+  development surface whose removal trigger is the selection screen.
 - ⚠️ **The loader-lifetime call is still OPEN** — one loader held across taps, versus one per
   tap. `docs/STEP8_POOL_LOADER.md` says "measure before optimising" and it is still unmeasured.
   **This design narrows it (the owner is in the selection flow) without settling it.**
@@ -509,9 +515,9 @@ every mutation site — and a save wired into all but one of them is a corruptio
 shows up as a lost move. Writing the call sites once, when the mutation path is being designed
 anyway, costs nothing.
 
-⚠️ **AND THE PARTIAL-WIRING HAZARD ARRIVES BY SCHEDULE HERE, NOT BY OVERSIGHT.** G3 wires the
-seam into the paths it builds — digit, erase, undo, redo — and **hint must join it in G4,
-restore when persistence lands.** That is the same shape this section warns about, so
+⚠️ **AND THE PARTIAL-WIRING HAZARD ARRIVES BY SCHEDULE HERE, NOT BY OVERSIGHT.** G3 wired the
+seam into the paths it built — digit, erase, undo, redo — and **hint HAS joined it (G4); restore
+joins when persistence lands.** That is the same shape this section warns about, so
 `_persist()`'s doc comment names its current callers and the ones still to come; the gap is
 made visible rather than left latent.
 
@@ -556,10 +562,10 @@ copy-clean: the structure transfers, the interleaved services do not.
 
 | # | commit | contains | depends on |
 |---|---|---|---|
-| **G1** | loader wiring | `_decode` reads and expands `s`, throws on missing/malformed; `copyWith(solution:)` attaches it. Engine tests. | — |
-| **G2** | the win condition | `KillerPuzzle.isSolvedBy`, headless tests including the cage-violating filled grid. | — |
-| **G3** | the screen plays | mount `SudokuGrid`, state inventory, mutation path, undo/redo, number pad, control row, `_cageRuns`, the `_persist()` seam. **No terminal states.** | G1 (constructor takes the solution) |
-| **G4** | the game ends | win check wired, completion dialog, mistake counter, loss condition, game-over dialog, hint button. | G1, G2, G3 |
+| **G1** ✅ **LANDED** | loader wiring | `_decode` reads and expands `s`, throws on missing/malformed; `copyWith(solution:)` attaches it. Engine tests. | — |
+| **G2** ✅ **LANDED** | the win condition | `KillerPuzzle.isSolvedBy`, headless tests including the cage-violating filled grid. | — |
+| **G3** ✅ **LANDED** | the screen plays | mount `SudokuGrid`, state inventory, mutation path, undo/redo, number pad, control row, `_cageRuns`, the `_persist()` seam. **No terminal states.** | G1 (constructor takes the solution) |
+| **G4** ✅ **LANDED** | the game ends | win check wired, completion dialog, mistake counter, loss condition, game-over dialog, hint button — **plus the live status table**. ⛔ Dialogs are dismiss-only; terminal navigation is owed to the selection screen. | G1, G2, G3 |
 | **G5** | *(independent, owed)* | the grep and seam-4 widening — §3.4. **Not blocking; not part of the screen.** | — |
 
 **G1 and G2 are engine commits and go first** because both are small, both are independently
@@ -596,11 +602,15 @@ is refused; notes mode toggles rather than replaces; erase respects mode; **`_pu
 the redo stack**; undo/redo round-trips board *and* notes; the no-op re-entry does not push
 undo; `boardVersion` increases on every mutating path and **not** on selection.
 
-**9.4 Terminal states (screen, G4).** A completed correct grid triggers the completion dialog
-exactly once (the once-only guard); a completed grid with a cage violation does **not**;
-`_mistakeCount` increments on a wrong digit and **not** on a conflicting-but-correct one;
-`_mistakeCount` does **not** increment on a cage-border conflict; reaching `_mistakeLimit`
-fires the loss; **`showErrors: false` silences the ink but the counter still counts.**
+**9.4 Terminal states (screen, G4).** ✅ **BUILT, AND COVERED EXCEPT WHERE NOTED.** A completed
+correct grid triggers the completion dialog exactly once (the once-only guard); `_mistakeCount`
+increments on a wrong digit and **not** on a conflicting-but-correct one; reaching
+`_mistakeLimit` fires the loss; **`showErrors: false` silences the ink but the counter still
+counts**; and after either terminal state the input seam refuses further digits. ⛔ **NOT COVERED
+BY A SCREEN TEST: `_mistakeCount` must not increment on a cage-border (channel-B) conflict.**
+That clause is spec-only — the screen suite has no channel-B case — and it is stated here rather
+than left to read as passing. A completed grid with a cage violation failing to win is covered at
+the ENGINE level by `isSolvedBy`'s tests, not by this suite.
 
 **9.5 Containment (screen).** §6.7's existing grep test covers `app/lib` and needs no change —
 but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check in the engine and
@@ -643,10 +653,11 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
    ⛔ **SPLENDID CONSTRAINS NEITHER `Text` — no `maxLines`, `overflow`, `softWrap` or
    `FittedBox` — so this is INHERITED, NOT INTRODUCED, and there was no upstream answer to
    copy.** G3b constrains its placeholder with `maxLines: 1` + `overflow: ellipsis`, which
-   makes the region's height a function of structure alone. ⛔ **G4's REAL `_StatusTable` MUST
-   CARRY THE SAME CONSTRAINT.** Without it the board moves at G4 **while every G3d assertion
-   still passes** — the board-size gate pins G3b↔G3d, and nothing downstream of it re-checks
-   the status region.
+   makes the region's height a function of structure alone. ✅ **THE LIVE `_StatusTable` CARRIES
+   IT.** Both `Text`s keep `maxLines: 1` + `overflow: ellipsis`, so the region's height stays a
+   function of structure, and the board-size gate **measured 319.0** unchanged after the counters
+   went live. ⛔ **It must keep carrying it** — nothing downstream of that gate re-checks the
+   status region.
 
    ⏸ **OPEN: what should happen at LARGE TEXT SCALE.** Ellipsis keeps the board stable and
    costs legibility; letting the region grow keeps the labels and shrinks the board. ⚠️ **The
@@ -667,8 +678,8 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
 2. **G2** — `KillerPuzzle.isSolvedBy(Board)`, with §9.1's tests.
 3. **G3** — the screen: mount, state, mutation path, undo/redo, controls, `_cageRuns`, the
    documented-empty `_persist()` seam.
-4. **G4** — terminal states: win, completion dialog, mistake counter, loss, game-over dialog,
-   hint.
+4. ✅ **G4 — DONE** — terminal states: win, completion dialog, mistake counter, loss, game-over
+   dialog, hint, live status table.
 5. **G5** — *(independent of the screen)* the §6.7 grep and `CLAUDE.md` seam-4 widening to name
    all four classic-only members, plus the structural-blind-spot note.
 

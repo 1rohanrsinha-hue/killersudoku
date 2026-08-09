@@ -1,13 +1,17 @@
-// The game screen — G3d: it renders, selects, and PLAYS.
+// The game screen — it renders, selects, plays, and ends.
 //
 // What this suite protects: selection behaves; the mutation path is correct
 // (digits, notes, erase, undo/redo, the `boardVersion` discipline of §2.5); the
-// input surface is live at the height G3b reserved for it; and the board is the
-// size the reserve was built to hold.
+// input surface is live at the height it was reserved for, and the board is the
+// size that reserve was built to hold; the game ENDS correctly — a win through
+// `isSolvedBy`, a loss at the mistake limit, a hint from the solution, and the
+// terminal guards that make a finished game refuse further input; the MISTAKE
+// channel and the CONFLICT channel stay separate; and the status table's
+// columns are live and move independently.
 //
-// ⛔ IT DOES NOT TEST WINNING, LOSING OR HINTS, because the screen still cannot
-// do any of them — no mistake channel, no `_checkWin`/`_checkLoss`, no hint
-// budget. Those are G4, and nothing here should be read as covering them.
+// ⛔ THE BOARD-SIZE GATE CATCHES WHAT NOTHING ELSE HERE DOES — `kBoardSideAtSE`,
+// measured on a height-bound surface. If it goes red, find what changed the
+// board size; never re-pin the number.
 //
 // Selection is asserted through `GridPainter.selected` rather than by reaching
 // into the private State — the painter is the screen's observable output, and

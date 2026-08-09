@@ -1,9 +1,13 @@
-// The game screen — G3d: it renders a served puzzle, selects cells, and PLAYS.
+// The game screen — it renders a served puzzle, plays, and ends.
 //
-// ⛔ IT STILL CANNOT END. No mistake channel, no win check, no loss condition,
-// no hint, no dialogs — all G4. A screen that takes input and never ends looks
-// finished in a simulator; it is not. What G3d adds is the mutation path:
-// digits, notes, erase, undo and redo.
+// Selection, digits, notes, erase and undo/redo drive the board; a completed
+// correct grid wins, accumulated mistakes lose, and a hint fills from the
+// solution.
+//
+// ⛔ THE DIALOGS ARE DISMISS-ONLY — there is no navigation out of a finished
+// game, because the surface that would own it (the selection screen) does not
+// exist yet. And `_persist()` is call-wired but body-empty, so nothing here
+// survives a relaunch. Neither is an oversight; both are named at their sites.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
 // app/lib/main.dart), per docs/TRANSFER_MANIFEST.md — but under the
@@ -1012,8 +1016,10 @@ class _StatusColumn extends StatelessWidget {
           // min(availableWidth, availableHeight) with this region subtracted
           // from the height. A wrapped label therefore SHRINKS THE BOARD.
           // Splendid constrains neither Text and inherits the same hazard.
-          // ⛔ G4's REAL _StatusTable MUST CARRY THIS SAME CONSTRAINT — without
-          // it the board moves at G4 while every G3d assertion still passes.
+          // ⛔ THE LIVE _StatusTable CARRIES THIS, AND MUST KEEP IT — one line
+          // per Text is what makes the region's height structural, so a counter
+          // running from "0/3" to "10/99" cannot move the board.
+          // `kBoardSideAtSE` is the gate on it.
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
