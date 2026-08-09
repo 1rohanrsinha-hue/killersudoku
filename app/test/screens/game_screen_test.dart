@@ -1,10 +1,13 @@
-// The game screen — G3b: renders and selects, takes no input.
+// The game screen — G3d: it renders, selects, and PLAYS.
 //
-// ⛔ THERE IS NOTHING HERE ABOUT DIGITS, UNDO OR WINNING, BECAUSE THE SCREEN
-// CANNOT DO ANY OF IT YET. The mutation path is G3d and the terminal states are
-// G4. What this suite protects is the two things G3b actually claims: selection
-// behaves, and the board is the size it will still be once the input surface
-// goes live.
+// What this suite protects: selection behaves; the mutation path is correct
+// (digits, notes, erase, undo/redo, the `boardVersion` discipline of §2.5); the
+// input surface is live at the height G3b reserved for it; and the board is the
+// size the reserve was built to hold.
+//
+// ⛔ IT DOES NOT TEST WINNING, LOSING OR HINTS, because the screen still cannot
+// do any of them — no mistake channel, no `_checkWin`/`_checkLoss`, no hint
+// budget. Those are G4, and nothing here should be read as covering them.
 //
 // Selection is asserted through `GridPainter.selected` rather than by reaching
 // into the private State — the painter is the screen's observable output, and
@@ -19,7 +22,7 @@ import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/number_pad.dart';
 import 'package:killer_engine/engine.dart';
 
-/// ⭐ THE BOARD'S SIDE ON A 375x667 SURFACE — THE NUMBER G3d MUST REPRODUCE.
+/// ⭐ THE BOARD'S SIDE ON A 375x667 SURFACE — PINNED IN G3b, REPRODUCED IN G3d.
 ///
 /// ⛔ MEASURED OFF THE RUN, NOT REASONED. Three reasoned-or-wrapped numbers came
 /// before it and all three were wrong: 359 (the width-bound arithmetic, which
@@ -30,16 +33,20 @@ import 'package:killer_engine/engine.dart';
 ///
 /// ⚠️ A TEST-FONT FIGURE, NOT THE ON-DEVICE BOARD SIZE. `flutter_test` falls
 /// back to an em-square monospace font, so text metrics here are a worst case.
-/// It is valid as a G3b↔G3d comparator because both run under that same font;
-/// it is NOT a claim about what an iPhone SE renders.
+/// It held as the G3b↔G3d comparator because both ran under that same font; it
+/// is NOT a claim about what an iPhone SE renders.
+///
+/// ⛔ IT STAYS A GATE, NOT A RECORD. G4 and everything after must reproduce it
+/// too — if it ever fails, find what changed the board size rather than
+/// re-pinning the number.
 const double kBoardSideAtSE = 319.0;
 
 /// A puzzle with two real cages and one given at (0, 0).
 ///
 /// Partial cover is legal — `KillerPuzzle`'s own doc says cages need not cover
-/// every cell — and it is all G3b needs. ⚠️ G4 will need a COMPLETE cover
-/// instead, because `isSolvedBy` asserts `coversAllCells`; do not inherit this
-/// fixture there.
+/// every cell — and it is all the render and mutation paths need. ⚠️ G4 will
+/// need a COMPLETE cover instead, because `isSolvedBy` asserts `coversAllCells`;
+/// do not inherit this fixture there.
 KillerPuzzle puzzleFor(GridConfig config) => KillerPuzzle(
   config: config,
   cages: [
@@ -65,6 +72,25 @@ GridPainter painterOf(WidgetTester tester) {
     find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GridPainter),
   );
   return paint.painter! as GridPainter;
+}
+
+/// Taps a pad digit by its label, then settles.
+///
+/// ⚠️ `find.text('$d')` would also match a digit PAINTED on the board — except
+/// the board is a CustomPaint, so its digits are not Text widgets and cannot be
+/// found this way. Scoping to [NumberPad] anyway, because that stops being true
+/// the moment anything else on this screen renders a bare numeral.
+Future<void> tapDigit(WidgetTester tester, int d) async {
+  await tester.tap(
+    find.descendant(of: find.byType(NumberPad), matching: find.text('$d')),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Taps a control-row button by its label, then settles.
+Future<void> tapControl(WidgetTester tester, String label) async {
+  await tester.tap(find.widgetWithText(ControlButton, label));
+  await tester.pumpAndSettle();
 }
 
 /// The centre of cell (row, col), in global coordinates.
@@ -166,15 +192,22 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // THE HIDDEN RESERVE — laid out at full size, painted nowhere, inert
+  // THE INPUT SURFACE — LIVE as of G3d, and still at its reserved height
+  //
+  // ⭐ THE HEIGHT ASSERTIONS ARE THE SAME ONES G3b MADE AGAINST THE HIDDEN
+  // WIDGETS. G3b mounted the pad and controls under
+  // Visibility(maintainSize:) precisely so un-hiding them in G3d would not move
+  // the board; keeping the height checks after the wrapper is gone is what
+  // proves the un-hide was an un-hide and not a re-layout.
   // ══════════════════════════════════════════════════════════════════════════
-  group('the hidden input surface', () {
+  group('the input surface', () {
     final config = GridConfig.classic9();
 
-    testWidgets('is in the tree at its real height', (tester) async {
+    testWidgets('is at its reserved height, unchanged by going live',
+        (tester) async {
       await tester.pumpWidget(host(config));
       expect(tester.getSize(find.byType(NumberPad)).height, 56,
-          reason: 'the pad reserves its real height or the board grows');
+          reason: 'the pad holds its height or the board grows');
       // Four ControlButtons (Undo, Redo, Hint, Erase) plus one NotesToggle,
       // each 40 high — the two rows that make the control block 96 with its
       // padding.
@@ -187,42 +220,298 @@ void main() {
       expect(tester.getSize(find.byType(NotesToggle)).height, 40);
     });
 
-    testWidgets('carries all three maintain flags, and stays non-interactive',
+    testWidgets('the reserve wrapper is GONE — nothing is hidden any more',
         (tester) async {
       await tester.pumpWidget(host(config));
-      for (final finder in [
-        find.byType(NumberPad),
-        find.byType(NotesToggle),
-      ]) {
-        final v = tester.widget<Visibility>(
-          find.ancestor(of: finder, matching: find.byType(Visibility)).first,
-        );
-        expect(v.visible, isFalse);
-        expect(v.maintainSize, isTrue);
-        expect(v.maintainAnimation, isTrue,
-            reason: 'maintainSize asserts it — omitting it throws');
-        expect(v.maintainState, isTrue,
-            reason: 'and maintainAnimation asserts this one in turn');
-        expect(v.maintainInteractivity, isFalse,
-            reason: '⛔ FALSE IS WHAT MAKES IT INERT: Visibility wraps the '
-                'subtree in an IgnorePointer when this is false. Opacity(0) '
-                'would leave it hit-testable and it would swallow taps');
-      }
+      // ⛔ The un-hide is asserted by ABSENCE. If a Visibility(visible: false)
+      // survived around either block the widgets would still lay out at full
+      // height and every other test here would pass — while no tap reached
+      // them, because Visibility wraps an invisible subtree in an
+      // IgnorePointer.
+      final hidden = tester
+          .widgetList<Visibility>(find.byType(Visibility))
+          .where((v) => !v.visible);
+      expect(hidden, isEmpty);
     });
 
-    testWidgets('a tap over the pad changes nothing and throws nothing',
-        (tester) async {
+    testWidgets('Hint renders disabled — it is G4', (tester) async {
+      await tester.pumpWidget(host(config));
+      final hint = tester.widget<ControlButton>(
+        find.widgetWithText(ControlButton, 'Hint'),
+      );
+      expect(hint.onTap, isNull,
+          reason: 'no hint budget and no _solution read on this screen yet; a '
+              'live-looking button that did nothing would be a tap-trap');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // §9.3 — THE MUTATION PATH
+  // ══════════════════════════════════════════════════════════════════════════
+  group('digits and notes', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('a digit lands in the selected cell', (tester) async {
       await tester.pumpWidget(host(config));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
-      expect(painterOf(tester).selected, (4, 4), reason: 'precondition');
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).board.valueAt(4, 4), 7);
+    });
 
-      await tester.tapAt(tester.getCenter(find.byType(NumberPad)));
+    testWidgets('⭐ a digit into a GIVEN is refused', (tester) async {
+      // Selection is not gated on isGiven — INPUT is, and this is that guard.
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
       await tester.pump();
+      expect(painterOf(tester).selected, (0, 0), reason: 'the given selects');
+
+      await tapDigit(tester, 7);
+      // ⛔ DERIVED FROM THE FIXTURE, NOT A LITERAL. Hardcoding `3` here would be
+      // two sources for one value: retune `puzzleFor` and this test keeps
+      // asserting the old given while still passing for the wrong reason.
+      expect(painterOf(tester).board.valueAt(0, 0),
+          puzzleFor(config).board.valueAt(0, 0),
+          reason: 'the given must be untouched, whatever the fixture makes it');
+    });
+
+    testWidgets('with nothing selected, a digit is a no-op', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tapDigit(tester, 7);
       expect(tester.takeException(), isNull);
-      expect(painterOf(tester).selected, (4, 4),
-          reason: 'the hidden pad neither swallows the tap into an action nor '
-              'disturbs the selection');
+      expect(painterOf(tester).boardVersion, 0);
+    });
+
+    testWidgets('notes mode writes a note, and toggles it off', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).notes[4][4], {7});
+      expect(painterOf(tester).board.valueAt(4, 4), 0,
+          reason: 'a note is not a value');
+
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).notes[4][4], isEmpty,
+          reason: 'the same digit toggles the note OFF');
+    });
+
+    testWidgets('a value clears that cell\'s notes', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).notes[4][4], {7}, reason: 'precondition');
+
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, 5);
+      expect(painterOf(tester).board.valueAt(4, 4), 5);
+      expect(painterOf(tester).notes[4][4], isEmpty);
+    });
+  });
+
+  group('erase', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('clears the value in value mode', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 7);
+      await tapControl(tester, 'Erase');
+      expect(painterOf(tester).board.valueAt(4, 4), 0);
+    });
+
+    testWidgets('clears the note in notes mode', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      // Notes mode on, one note into (4,4), then erase WHILE STILL IN NOTES
+      // MODE — the note clears. That is the whole claim: erase follows the
+      // MODE, not the cell's contents.
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).notes[4][4], {7}, reason: 'precondition');
+
+      await tapControl(tester, 'Erase');
+      expect(painterOf(tester).notes[4][4], isEmpty);
+    });
+
+    testWidgets('⭐ erase in notes mode leaves a VALUE alone', (tester) async {
+      // ⛔ THE ONE ASSERTION THAT DISCRIMINATES A MODE BUG, and the reason it
+      // has to be shaped this way: a single cell can never hold both a note and
+      // a value — `_onDigit`'s notes branch refuses a note on a filled cell
+      // ("invisible under the digit"), and its value branch clears that cell's
+      // notes. So "leaves the value alone" cannot mean "the note went and the
+      // value stayed" in one cell, and a SECOND cell would prove nothing
+      // either: erase only ever touches `_selected`, so an untouched cell
+      // surviving is guaranteed by scope, not by mode.
+      //
+      // What DOES discriminate: erase in NOTES mode on a cell holding a VALUE
+      // and no notes. `_onErase`'s `_notesMode && _notes[r][c].isEmpty` guard
+      // makes it a no-op, so the value survives BECAUSE erase respected the
+      // mode. An erase that ignored `_notesMode` would wipe the 7.
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).board.valueAt(4, 4), 7, reason: 'precondition');
+
+      // Captured AFTER the digit — the cell has already been mutated once, so
+      // the version is > 0 and comparing against 0 would prove nothing.
+      final before = painterOf(tester).boardVersion;
+
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapControl(tester, 'Erase');
+
+      expect(painterOf(tester).board.valueAt(4, 4), 7,
+          reason: 'erase in notes mode must not touch the VALUE channel');
+      // ⭐ THE SHARP HALF. The guard's early return precedes `_pushUndo`, so a
+      // bump here would prove erase fell THROUGH the guard and mutated —
+      // catching the fall-through even if the value happened to survive it.
+      expect(painterOf(tester).boardVersion, before,
+          reason: 'a no-op must not bump; a bump means the guard was skipped');
+    });
+
+    testWidgets('erasing an already-empty cell is not a move', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapControl(tester, 'Erase');
+      expect(painterOf(tester).boardVersion, 0,
+          reason: 'nothing to erase must not bump the version or push undo');
+    });
+  });
+
+  group('undo and redo', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('undo restores the board, redo re-applies it', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).board.valueAt(4, 4), 7);
+
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).board.valueAt(4, 4), 0);
+
+      await tapControl(tester, 'Redo');
+      expect(painterOf(tester).board.valueAt(4, 4), 7);
+    });
+
+    testWidgets('undo round-trips NOTES too, deep-copied', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, 7);
+      await tapDigit(tester, 5);
+      expect(painterOf(tester).notes[4][4], {7, 5});
+
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).notes[4][4], {7},
+          reason: 'one note per move, so one undo removes exactly the 5');
+
+      await tapControl(tester, 'Redo');
+      expect(painterOf(tester).notes[4][4], {7, 5});
+    });
+
+    testWidgets('⭐ _pushUndo CLEARS the redo stack — a fresh move kills the '
+        'redone future', (tester) async {
+      // ⛔ THE REGRESSION GUARD FOR THE TWO-SHAPES FORK. §2.1 states one shape
+      // (guard -> _pushUndo -> setState -> _persist) and it is tempting to
+      // apply it to all four paths — but _pushUndo calls _redoStack.clear(),
+      // which is correct for a fresh move and FATAL in _undo, where it would
+      // wipe redo on every undo. This test goes red if undo is ever "tidied"
+      // back toward that template, and it is the only thing that would.
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 7);
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).board.valueAt(4, 4), 0, reason: 'precondition');
+
+      // A FRESH move while a redo is pending.
+      await tapDigit(tester, 5);
+      expect(painterOf(tester).board.valueAt(4, 4), 5);
+
+      // Redo must now be unavailable — the future it pointed at is gone.
+      final redo = tester.widget<ControlButton>(
+        find.widgetWithText(ControlButton, 'Redo'),
+      );
+      expect(redo.onTap, isNull,
+          reason: '⛔ if this is non-null, _pushUndo stopped clearing the redo '
+              'stack — or _undo started calling _pushUndo, which is the same '
+              'bug from the other end');
+    });
+
+    testWidgets('undo and redo are disabled when their stacks are empty',
+        (tester) async {
+      await tester.pumpWidget(host(config));
+      for (final label in ['Undo', 'Redo']) {
+        final b = tester.widget<ControlButton>(
+          find.widgetWithText(ControlButton, label),
+        );
+        expect(b.onTap, isNull, reason: '$label starts with an empty stack');
+      }
+    });
+  });
+
+  group('boardVersion discipline (§2.5)', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('bumps on every mutating path, never on selection',
+        (tester) async {
+      await tester.pumpWidget(host(config));
+      expect(painterOf(tester).boardVersion, 0);
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      expect(painterOf(tester).boardVersion, 0,
+          reason: 'selection is NOT a mutation — shouldRepaint watches '
+              '`selected` on its own');
+
+      await tapDigit(tester, 7);
+      final afterDigit = painterOf(tester).boardVersion;
+      expect(afterDigit, greaterThan(0), reason: 'digit bumps');
+
+      await tapControl(tester, 'Erase');
+      final afterErase = painterOf(tester).boardVersion;
+      expect(afterErase, greaterThan(afterDigit), reason: 'erase bumps');
+
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).boardVersion, greaterThan(afterErase),
+          reason: 'undo bumps — it is a board mutation like any other');
+    });
+
+    testWidgets('a no-op re-entry does not bump or push undo', (tester) async {
+      await tester.pumpWidget(host(config));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 7);
+      final after = painterOf(tester).boardVersion;
+
+      // The same digit into the same cell — Splendid skips this so it never
+      // pollutes the undo stack.
+      await tapDigit(tester, 7);
+      expect(painterOf(tester).boardVersion, after,
+          reason: 'a no-op must not bump');
+
+      // And the undo stack must hold ONE entry, not two: undoing once returns
+      // to empty rather than to the same 7.
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).board.valueAt(4, 4), 0,
+          reason: '⛔ if this is 7, the no-op pushed a duplicate snapshot');
     });
   });
 

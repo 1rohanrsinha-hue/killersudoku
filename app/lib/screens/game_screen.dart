@@ -1,9 +1,9 @@
-// The game screen — G3b: it renders a served puzzle and selects cells.
+// The game screen — G3d: it renders a served puzzle, selects cells, and PLAYS.
 //
-// ⛔ IT TAKES NO INPUT, AND THAT IS THE WHOLE SCOPE LINE. No digit entry, no
-// erase, no undo/redo, no notes mode, no hint, no win or loss. The mutation path
-// is G3d and the terminal states are G4. A screen that renders a real board and
-// responds to taps looks finished in a simulator; it is not.
+// ⛔ IT STILL CANNOT END. No mistake channel, no win check, no loss condition,
+// no hint, no dialogs — all G4. A screen that takes input and never ends looks
+// finished in a simulator; it is not. What G3d adds is the mutation path:
+// digits, notes, erase, undo and redo.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
 // app/lib/main.dart), per docs/TRANSFER_MANIFEST.md — but under the
@@ -12,13 +12,15 @@
 // input path. The structure transfers; those do not. See GAME_SCREEN_DESIGN.md
 // §8.1 for the exclusion set.
 //
-// ⛔ THE INPUT SURFACE IS PRESENT BUT HIDDEN, WHICH IS A LAYOUT DECISION AND NOT
-// A PLACEHOLDER FOR ITS OWN SAKE. The board is sized by `AspectRatio(1)` inside
-// a `Flexible`, so its side is min(availableWidth, availableHeight) — and on a
-// height-bound device (the 375x667 SE) the number pad's and control row's height
-// is part of what sets it. Dropping them until G3d would render a LARGER board
-// here that shrinks when they land, which reads as a layout bug. They are
-// therefore mounted for real and made invisible.
+// ⭐ THE INPUT SURFACE WAS MOUNTED-BUT-HIDDEN IN G3b AND IS LIVE NOW, and the
+// order matters: the board is `AspectRatio(1)` inside a `Flexible`, so its side
+// is min(availableWidth, availableHeight), and on a height-bound device the pad
+// and control row are part of what sets it. G3b mounted them at full height
+// under a `Visibility(maintainSize:)` so the board would be the SAME SIZE once
+// they went live. G3d removed that wrapper and wired the callbacks into the SAME
+// widgets — it did not re-compose them. `kBoardSideAtSE` in the test suite is
+// what holds that: ⛔ if it ever goes red, find what changed the board size.
+// Never re-pin the number.
 
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
@@ -27,6 +29,19 @@ import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
 import 'game_controls.dart';
 import 'number_pad.dart';
+
+/// One undo/redo entry: a deep copy of the board and the notes.
+///
+/// ⭐ NO CAGE STATE, AND THAT IS CORRECT (§2.3). Cages are immutable for the life
+/// of the puzzle — the player writes digits and notes into cells, never into a
+/// cage — so a snapshot has no partition to copy and `_pushUndo` does not
+/// deep-copy one.
+class _GameSnapshot {
+  const _GameSnapshot(this.board, this.notes);
+
+  final Board board;
+  final List<List<Set<int>>> notes;
+}
 
 /// Plays one already-served puzzle.
 ///
@@ -58,7 +73,7 @@ class GameScreen extends StatefulWidget {
   /// guarantee is enforced ONCE, at that seam, so this screen carries no
   /// nullable-solution path anywhere.
   ///
-  /// ⏸ NOT READ IN G3b. It is the mistake channel's input and arrives with G4.
+  /// ⏸ STILL NOT READ. It is the mistake channel's input and arrives with G4.
   final Board solution;
 
   /// The tier, for the status header's label and (later) the stats key.
@@ -68,7 +83,7 @@ class GameScreen extends StatefulWidget {
   /// items 3 and 4. Killer has no settings repository, and Splendid resolves
   /// these in its selection screen specifically to avoid racing an async load
   /// against `initState`. [showErrors] is read here; the other two are declared
-  /// for G3d/G4 and are not consumed yet.
+  /// for G4 and are not consumed yet.
   final bool showErrors;
   final int mistakeLimit;
   final int hintBudget;
@@ -77,11 +92,8 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-/// ⚠️ `SingleTickerProviderStateMixin` ONLY.
-///
-/// It is here for [_shakeController], whose animation nothing fires until G3d
-/// wires the conflict shake — the painter requires an `Animation<double>`, so
-/// the controller must exist even while it is inert.
+/// ⚠️ `SingleTickerProviderStateMixin` ONLY — for [_shakeController], which G3d
+/// now actually fires.
 ///
 /// ⛔ `WidgetsBindingObserver` IS DELIBERATELY NOT MIXED IN. Splendid uses it for
 /// `didChangeAppLifecycleState`, which drives the anti-cheat pause and the
@@ -96,9 +108,6 @@ class _GameScreenState extends State<GameScreen>
   // as its own parameter; Killer's arrives inside the puzzle, so a stored copy
   // would be a second source that could disagree. `GridPainter` already derives
   // its `config` from `puzzle.config` for exactly this reason.
-  //
-  // The getter form is deliberate: the ported body reads `_puzzle` and `_config`
-  // in many places and every one of those lines transfers unchanged.
   KillerPuzzle get _puzzle => widget.puzzle;
   GridConfig get _config => _puzzle.config;
   bool get _showErrors => widget.showErrors;
@@ -116,9 +125,13 @@ class _GameScreenState extends State<GameScreen>
   /// ⭐ A COPY, NOT `_puzzle.board` MUTATED IN PLACE (§1.2). `GridPainter`'s
   /// `shouldRepaint` omits `puzzle` on the stated grounds that it is "immutable
   /// for the life of a game"; mutating the served board would make that
-  /// rationale false. Two things fall out: `_puzzle.board` stays the pristine
-  /// givens grid, so a reset is a re-copy rather than a re-serve.
-  late final Board _board;
+  /// rationale false. `_puzzle.board` therefore stays the pristine givens grid.
+  ///
+  /// ⚠️ NOT `final`, AND UNDO IS WHY. `_undo`/`_redo` REBIND this to a snapshot's
+  /// board rather than copying values into the existing one — Splendid's shape,
+  /// ported. Nothing depends on the reference's identity: `shouldRepaint` reads
+  /// `_boardVersion`, not the board.
+  late Board _board;
 
   /// Which cells came with the puzzle, captured at serve.
   ///
@@ -127,7 +140,8 @@ class _GameScreenState extends State<GameScreen>
   /// derivable would couple that contract to a caller's implementation detail.
   late final List<List<bool>> _isGiven;
 
-  late final List<List<Set<int>>> _notes;
+  /// ⚠️ NOT `final`, for the same reason as [_board]: undo/redo rebind it.
+  late List<List<Set<int>>> _notes;
 
   /// The base cage outline, derived ONCE from immutable data (§6).
   late final List<PerimeterEdge> _cageRuns;
@@ -135,8 +149,34 @@ class _GameScreenState extends State<GameScreen>
   late final AnimationController _shakeController;
   late final Animation<double> _shakeAnimation;
 
-  /// The only mutable field on this screen — [_onCellTap] reassigns it.
   (int, int)? _selected;
+
+  /// Notes mode — the [NotesToggle]'s state, owned here because the toggle is
+  /// stateless and reports rather than remembers.
+  bool _notesMode = false;
+
+  /// ⛔ THE MONOTONIC REPAINT PROXY, AND THE ONLY THING THAT DIRTIES THE PAINTER
+  /// (§2.5). `Board` is mutable and mutated in place, so `old.board != board` can
+  /// never fire in `shouldRepaint` — the reference is identical across a move.
+  /// EVERY mutating `setState` bumps this, without exception. A mutable
+  /// structure that does not produces a silently stale board, not a crash.
+  int _boardVersion = 0;
+
+  /// The cell the shake animation is anchored to, or null.
+  (int, int)? _shakingCell;
+
+  /// True once the player has entered their first DIGIT (§2.4) — not on opening
+  /// the puzzle, and ⚠️ NOT on a note (the gate sits below the notes branch,
+  /// deliberately).
+  ///
+  /// ⏸ ITS CONSUMERS ARE G4 — the stats "started" event and the abandon-confirm
+  /// dialog. It is armed here because the arming is a mutation-path rule, and
+  /// retrofitting it later would mean re-reading `_onDigit`'s branch structure to
+  /// find the one correct line.
+  bool _gameStarted = false;
+
+  final List<_GameSnapshot> _undoStack = [];
+  final List<_GameSnapshot> _redoStack = [];
 
   @override
   void initState() {
@@ -147,18 +187,16 @@ class _GameScreenState extends State<GameScreen>
       (r) => List.generate(_config.size, (c) => !_puzzle.board.isEmpty(r, c)),
     );
     // ⛔ `List.generate` PER CELL, NEVER `List.filled`. A filled list stores ONE
-    // Set reference in every slot, so the first note written in G3d would appear
-    // in all 81 cells at once. Nothing in G3b writes a note, which is exactly
-    // why this is worth stating: the bug would be invisible here and total
-    // there. Do not "simplify" this.
+    // Set reference in every slot, so the first note written would appear in all
+    // 81 cells at once. G3d writes notes for real now, so this is live.
     _notes = List.generate(
       _config.size,
       (_) => List.generate(_config.size, (_) => <int>{}),
     );
     // ⛔ ONCE, HERE — NEVER IN `build` (§6). `SudokuGrid` is a StatelessWidget
-    // rebuilt on every selection change, and `cageOutlineRuns` runs
-    // `validatePerimeter` (which asserts) plus real per-cage emission, dedupe
-    // and merge work. Computing it per build would fake per-build as per-puzzle.
+    // rebuilt on every selection change and every keystroke, and
+    // `cageOutlineRuns` runs `validatePerimeter` (which asserts) plus real
+    // per-cage emission, dedupe and merge work.
     _cageRuns = cageOutlineRuns(_config, _puzzle.cages);
 
     _shakeController = AnimationController(
@@ -180,6 +218,41 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
+  // ── The mutation path ─────────────────────────────────────────────────────
+  //
+  // ⛔ THERE ARE TWO SHAPES HERE, NOT ONE, AND CONFLATING THEM BREAKS REDO.
+  // §2.1's INVARIANT is uniform and is the whole of what is uniform: every
+  // mutating path bumps `_boardVersion` inside its `setState` and tails into
+  // `_persist()`. The STACK HANDLING is not:
+  //
+  //   _onDigit / _onErase : guard -> _pushUndo() -> setState{ mutate; bump }
+  //                         -> _persist()
+  //   _undo / _redo       : guard -> setState{ push snapshot to the OPPOSITE
+  //                         stack; pop own; restore; bump } -> _persist()
+  //
+  // See [_pushUndo] for why undo cannot call it.
+
+  _GameSnapshot _snapshot() => _GameSnapshot(
+        _board.copy(),
+        List.generate(
+          _config.size,
+          (r) => List.generate(_config.size, (c) => Set.of(_notes[r][c])),
+        ),
+      );
+
+  /// Records the pre-move state for a FRESH move.
+  ///
+  /// ⛔ IT CLEARS THE REDO STACK, AND THAT IS WHY `_undo`/`_redo` MUST NOT CALL
+  /// IT. Clearing is correct here — a new move invalidates any redone future —
+  /// and fatal in undo, which has to preserve the opposite stack. Calling this
+  /// at the head of `_undo` would wipe redo on every undo and redo would
+  /// silently never work. A test asserts the clearing behaviour precisely
+  /// because "tidying" the two shapes into one template is the tempting edit.
+  void _pushUndo() {
+    _undoStack.add(_snapshot());
+    _redoStack.clear();
+  }
+
   /// Selection. Tapping the selected cell deselects it.
   ///
   /// ⛔ NOT A MUTATION (§2.2): no undo push and no `boardVersion` bump —
@@ -187,12 +260,180 @@ class _GameScreenState extends State<GameScreen>
   /// makes the toggle work; Dart records compare structurally.
   ///
   /// ⚠️ SELECTION IS NOT GATED ON `_isGiven`. A player may select a given to see
-  /// its highlights; what a given refuses is INPUT, and that guard lives in
-  /// `_onDigit` (G3d).
+  /// its highlights; what a given refuses is INPUT, and that guard is in
+  /// [_onDigit].
   void _onCellTap(int row, int col) {
     setState(() {
       _selected = (_selected == (row, col)) ? null : (row, col);
     });
+  }
+
+  void _onDigit(int digit) {
+    // ⏸ G4 adds the `_completed`/`_failed` short-circuit here when it owns the
+    // writers. Those fields deliberately do not exist yet: a writerless field
+    // that reads as a working guard is the same trap as a silent `_persist()`,
+    // and nothing in G3d can win or lose, so no reachable state would fire it.
+    if (_selected == null) return;
+    final (r, c) = _selected!;
+    if (_isGiven[r][c]) return;
+
+    if (_notesMode) {
+      // A note on a filled cell would be invisible under the digit.
+      if (!_board.isEmpty(r, c)) return;
+      _pushUndo();
+      setState(() {
+        if (!_notes[r][c].add(digit)) _notes[r][c].remove(digit);
+        _boardVersion++;
+      });
+      _persist();
+      return;
+    }
+
+    // Skip the no-op re-entry so it never pollutes the undo stack.
+    if (_board.valueAt(r, c) == digit) return;
+
+    // §2.4: a game starts on the first DIGIT, and this gate sits BELOW the notes
+    // branch on purpose — notes do not start a game.
+    if (!_gameStarted) _gameStarted = true;
+
+    _pushUndo();
+    setState(() {
+      _board.setValue(r, c, digit);
+      _notes[r][c].clear();
+      _boardVersion++;
+    });
+
+    // ⭐ THE SHAKE FIRES OFF CHANNEL A DIRECTLY (§4.4) — the same rule the
+    // painter reddens the digit with, reached through the engine rather than
+    // through `GridPainter.digitConflictAt`, which this screen cannot see.
+    // ⛔ NOT `Board.isValidPlacement`: that is the classic, cage-blind check, and
+    // porting Splendid's trigger verbatim would shake on row/column/box repeats
+    // and stay silent on a cage repeat.
+    //
+    // ⚠️ `_shakingCell` IS ASSIGNED OUTSIDE A `setState`. The PLACEMENT is
+    // ported from Splendid (its main.dart:957), which does not comment it. It
+    // is safe because the `setState` above has already marked this element
+    // dirty, so this synchronous assignment lands before the rebuild and the
+    // pending build sees both — but that reasoning is RECONSTRUCTED here, not
+    // inherited. Do not read it as the port source's rationale.
+    if (_puzzle.digitRepeatsAt(_board, r, c)) {
+      _shakingCell = (r, c);
+      _shakeController.forward(from: 0);
+    }
+    _persist();
+  }
+
+  void _onErase() {
+    // ⏸ G4 adds the `_completed`/`_failed` short-circuit here too — see
+    // [_onDigit]. §2.2 requires the guard in BOTH the handler and the button,
+    // because a ceiling is enforced where state is mutated and not only where it
+    // is offered; Splendid's erase had it only on the button, which was a latent
+    // gap.
+    if (_selected == null) return;
+    final (r, c) = _selected!;
+    if (_isGiven[r][c]) return;
+    // Mode-appropriate emptiness: nothing to erase is not a move.
+    if (_notesMode && _notes[r][c].isEmpty) return;
+    if (!_notesMode && _board.isEmpty(r, c)) return;
+
+    _pushUndo();
+    setState(() {
+      if (_notesMode) {
+        _notes[r][c].clear();
+      } else {
+        _board.setValue(r, c, 0);
+      }
+      _boardVersion++;
+    });
+    _persist();
+  }
+
+  void _undo() {
+    if (_undoStack.isEmpty) return;
+    setState(() {
+      _redoStack.add(_snapshot());
+      final s = _undoStack.removeLast();
+      _board = s.board;
+      // Deep-copied per cell on the way out as well as in — a shared Set would
+      // let a later edit mutate the snapshot that is still on the other stack.
+      _notes = List.generate(
+        _config.size,
+        (r) => List.generate(_config.size, (c) => Set.of(s.notes[r][c])),
+      );
+      _boardVersion++;
+    });
+    _persist();
+  }
+
+  void _redo() {
+    if (_redoStack.isEmpty) return;
+    setState(() {
+      _undoStack.add(_snapshot());
+      final s = _redoStack.removeLast();
+      _board = s.board;
+      _notes = List.generate(
+        _config.size,
+        (r) => List.generate(_config.size, (c) => Set.of(s.notes[r][c])),
+      );
+      _boardVersion++;
+    });
+    _persist();
+  }
+
+  /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body
+  /// is empty ON PURPOSE and this comment is the only thing that keeps that from
+  /// being a lie — a method that looks like it saves and does not is worse than
+  /// no method at all (§7.2).
+  ///
+  /// ⭐ THE CALL SITES EXIST FROM DAY ONE BECAUSE RETROFITTING THEM IS THE RISK.
+  /// A save wired into all but one mutating path is a corruption that shows up
+  /// only as a lost move, so the calls are written while the mutation path is
+  /// being designed rather than afterwards.
+  ///
+  /// ⚠️ ITS CURRENT CALLERS ARE `_onDigit`, `_onErase`, `_undo` and `_redo`.
+  /// **Hint must join them in G4, and restore when persistence lands** — that
+  /// partial wiring is by schedule, not oversight, and naming it here is what
+  /// keeps it visible.
+  ///
+  /// ⚠️ THERE IS NOTHING TO CALL YET, WHICH IS WHY IT IS EMPTY RATHER THAN
+  /// UNWRITTEN. `SeenStateStore` is the LRS seen-map — which puzzle was served
+  /// when — and knows nothing about a board, notes or an undo stack. No
+  /// `GameStateRepository` analogue exists anywhere in Killer. The persistence
+  /// step (§7.3) composes `KillerPuzzle`'s JSON with the play board, notes,
+  /// stacks and counters.
+  void _persist() {
+    // Intentionally empty. See the doc comment above.
+  }
+
+  /// Digits the player has placed `size`-many times — greyed in the pad.
+  ///
+  /// ⛔ COUNTS PLACED CELLS, NEVER CELLS THAT MATCH THE SOLUTION, and this must
+  /// not be "improved" into a correctness check: counting correctness would leak
+  /// the solution. A player could place nine 7s, see the button stay black, and
+  /// learn for free that one is wrong — a free error-checker that defeats the
+  /// mistake limit before G4 even builds it. The button reflects what the player
+  /// DID, not what is true.
+  ///
+  /// ⭐ RECOMPUTED IN `build`, NEVER CACHED. Every mutation already goes through
+  /// `setState`, so a derived value costs 81 int reads and can never go stale — a
+  /// cached set would be new state to invalidate on every mutating path, which is
+  /// exactly the staleness `_boardVersion` exists to make impossible.
+  ///
+  /// Givens fall in for free (non-zero cells like any other). Notes do NOT count:
+  /// they live in `_notes`, which this never reads.
+  Set<int> _exhaustedDigits() {
+    final counts = List<int>.filled(_config.size + 1, 0);
+    for (var r = 0; r < _config.size; r++) {
+      for (var c = 0; c < _config.size; c++) {
+        final v = _board.valueAt(r, c);
+        if (v != 0) counts[v]++;
+      }
+    }
+    final exhausted = <int>{};
+    for (var d = 1; d <= _config.size; d++) {
+      if (counts[d] >= _config.size) exhausted.add(d);
+    }
+    return exhausted;
   }
 
   @override
@@ -221,7 +462,7 @@ class _GameScreenState extends State<GameScreen>
           children: [
             // Header — 56 high and CONTENT-INDEPENDENT: the Padding and the
             // SizedBox fix it, and the Stack inside cannot move the board no
-            // matter what it holds. G3b fills only the slot it can serve.
+            // matter what it holds.
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: SizedBox(
@@ -239,9 +480,9 @@ class _GameScreenState extends State<GameScreen>
                           minWidth: 40,
                           minHeight: 40,
                         ),
-                        // ⚠️ `maybePop`, NOT `pop`. In G3b this screen is pumped
-                        // directly with nothing beneath it, where `maybePop` is
-                        // a no-op; once G3c pushes it, it pops correctly. The
+                        // ⚠️ `maybePop`, NOT `pop`. In a widget test this screen
+                        // is pumped directly with nothing beneath it, where
+                        // `maybePop` is a no-op; pushed for real, it pops. The
                         // abandon-confirm dialog and its `_gameStarted` gate are
                         // G4 — this button is a plain back.
                         onPressed: () => Navigator.maybePop(context),
@@ -275,8 +516,6 @@ class _GameScreenState extends State<GameScreen>
                       // `cellSize` from maxWidth while the painter strokes the
                       // outer border across both dimensions, so in a non-square
                       // box the grid renders stretched with mis-aligned taps.
-                      // Its own doc comment records that the two derivations
-                      // "agree only because the caller keeps the box square".
                       child: AspectRatio(
                         aspectRatio: 1,
                         child: ClipRRect(
@@ -290,17 +529,8 @@ class _GameScreenState extends State<GameScreen>
                             selected: _selected,
                             highlightedDigit: highlightedDigit,
                             showErrors: _showErrors,
-                            // ⏸ LITERALS, NOT FIELDS, IN G3b. Nothing here
-                            // mutates the board, so a `_boardVersion` field
-                            // would never be reassigned and a `_shakingCell`
-                            // field would never be non-null — both would trip
-                            // `prefer_final_fields`, and a `final` version of
-                            // either would be a lie about intent. G3d promotes
-                            // them to fields when it has writers: the version
-                            // bumps inside every mutating setState (§2.5), and
-                            // the cell is set when the conflict shake fires.
-                            boardVersion: 0,
-                            shakingCell: null,
+                            boardVersion: _boardVersion,
+                            shakingCell: _shakingCell,
                             shakeAnimation: _shakeAnimation,
                             onCellTap: _onCellTap,
                           ),
@@ -309,8 +539,28 @@ class _GameScreenState extends State<GameScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const _HiddenReserve(child: _ControlRow()),
-                  _HiddenReserve(child: _PadRow(config: _config)),
+                  // ⭐ LIVE NOW — and these are the SAME widgets G3b mounted
+                  // hidden, with the `Visibility(maintainSize:)` wrapper removed
+                  // and real callbacks threaded in. They were NOT re-composed:
+                  // their height is what sets the board's side on a height-bound
+                  // device, and `kBoardSideAtSE` in the suite is the gate on
+                  // that. ⛔ If it goes red, find what changed the size.
+                  _ControlRow(
+                    // Null when the stack is empty — `ControlButton` derives
+                    // enabled purely from `onTap != null`, so this greys the
+                    // button and blocks the tap in one expression.
+                    onUndo: _undoStack.isEmpty ? null : _undo,
+                    onRedo: _redoStack.isEmpty ? null : _redo,
+                    onErase: _onErase,
+                    notesMode: _notesMode,
+                    onToggleNotes: () =>
+                        setState(() => _notesMode = !_notesMode),
+                  ),
+                  _PadRow(
+                    config: _config,
+                    onDigit: _onDigit,
+                    exhausted: _exhaustedDigits(),
+                  ),
                 ],
               ),
             ),
@@ -321,63 +571,60 @@ class _GameScreenState extends State<GameScreen>
   }
 }
 
-/// Holds a subtree's LAYOUT while removing its ink and its touches.
-///
-/// ⛔ `Visibility` WITH ALL THREE `maintain*` FLAGS, NOT `Opacity(0)`. Opacity
-/// lays the child out and paints it transparent, but leaves it HIT-TESTABLE — an
-/// invisible number pad would swallow every tap in the region below the board.
-/// `Visibility` leaves `maintainInteractivity` at its `false` default, so its
-/// build wraps the subtree in an `IgnorePointer`: laid out at full size, painted
-/// invisible, and inert.
-///
-/// ⚠️ THE THREE FLAGS ARE REQUIRED TOGETHER, NOT BELT-AND-BRACES. The constructor
-/// asserts a chain — `maintainSize` needs `maintainAnimation`, which needs
-/// `maintainState` — so passing `maintainSize` alone throws at construction.
-class _HiddenReserve extends StatelessWidget {
-  const _HiddenReserve({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Visibility(
-        visible: false,
-        maintainState: true,
-        maintainAnimation: true,
-        maintainSize: true,
-        child: child,
-      );
-}
-
-/// The control row's LAYOUT — two rows of 40 plus a 6 gap and 10 of padding.
+/// The control row — two rows of 40 plus a 6 gap and 10 of padding.
 ///
 /// ⚠️ THE COMPOSITION IS THE SCREEN'S, NOT A G3a WIDGET'S. G3a shipped
-/// [ControlButton] and [NotesToggle]; the rows, the gap and the padding that
-/// turn them into 96 points of board-affecting height live here. That is why
-/// reserving this space means mounting the real arrangement rather than pinning
-/// a number — a hard-coded 96 could drift from what G3d actually builds.
-///
-/// ⏸ EVERY CALLBACK IS A STUB. `ControlButton.onTap: null` renders the disabled
-/// palette, which is invisible under [_HiddenReserve] and correct in substance:
-/// there is nothing to undo. G3d supplies the real handlers.
-///
-/// ⚠️ DATA-FREE ON PURPOSE, UNLIKE [_PadRow] — nothing here depends on the
-/// geometry, so it stays `const`. The two deliberately differ.
+/// [ControlButton] and [NotesToggle]; the rows, the gap and the padding that turn
+/// them into 96 points of board-affecting height live here. ⛔ Changing that
+/// composition changes the board's size on a height-bound device — see
+/// `kBoardSideAtSE`.
 class _ControlRow extends StatelessWidget {
-  const _ControlRow();
+  const _ControlRow({
+    required this.onUndo,
+    required this.onRedo,
+    required this.onErase,
+    required this.notesMode,
+    required this.onToggleNotes,
+  });
+
+  /// Null disables — [ControlButton] derives enabled purely from `onTap != null`
+  /// and there is deliberately no `enabled` flag anywhere in that chain.
+  final VoidCallback? onUndo;
+  final VoidCallback? onRedo;
+  final VoidCallback? onErase;
+
+  final bool notesMode;
+  final VoidCallback onToggleNotes;
 
   @override
   Widget build(BuildContext context) {
-    const row1 = Row(
+    final row1 = Row(
       children: [
         Expanded(
-          child: Center(child: ControlButton(icon: Icons.undo, label: 'Undo')),
+          child: Center(
+            child: ControlButton(
+              icon: Icons.undo,
+              label: 'Undo',
+              onTap: onUndo,
+            ),
+          ),
         ),
-        SizedBox(width: 6),
+        const SizedBox(width: 6),
         Expanded(
-          child: Center(child: ControlButton(icon: Icons.redo, label: 'Redo')),
+          child: Center(
+            child: ControlButton(
+              icon: Icons.redo,
+              label: 'Redo',
+              onTap: onRedo,
+            ),
+          ),
         ),
-        SizedBox(width: 6),
-        Expanded(
+        const SizedBox(width: 6),
+        // ⏸ HINT IS G4 AND ITS onTap IS NULL, so it renders in the disabled
+        // palette. That is honest rather than decorative: there is no hint
+        // budget and no `_solution` read on this screen yet, and a button that
+        // looked live and did nothing would be a tap-trap.
+        const Expanded(
           child: Center(
             child: ControlButton(icon: Icons.lightbulb_outline, label: 'Hint'),
           ),
@@ -386,22 +633,25 @@ class _ControlRow extends StatelessWidget {
     );
     final row2 = Row(
       children: [
-        const Expanded(
+        Expanded(
           child: Center(
             child: ControlButton(
               icon: Icons.backspace_outlined,
               label: 'Erase',
+              onTap: onErase,
             ),
           ),
         ),
         const SizedBox(width: 6),
         Expanded(
-          child: Center(child: NotesToggle(active: false, onToggle: () {})),
+          child: Center(
+            child: NotesToggle(active: notesMode, onToggle: onToggleNotes),
+          ),
         ),
         // ⏸ Splendid's third slot on this row is its rewarded-ad "+1 Hint"
         // control, which §8.1 excludes from the whole G3 chunk. The slot is kept
-        // EMPTY rather than removed so the row keeps its three-across geometry;
-        // what fills it, if anything, is G3d's call.
+        // EMPTY rather than removed so the row keeps its three-across geometry —
+        // and so this block keeps the height the board is sized against.
         const Expanded(child: SizedBox.shrink()),
       ],
     );
@@ -414,28 +664,33 @@ class _ControlRow extends StatelessWidget {
   }
 }
 
-/// The number pad's LAYOUT — 56 of pad plus 24 of padding.
+/// The number pad — 56 of pad plus 24 of padding.
 ///
 /// ⚠️ [config] IS PASSED IN, NOT LOOKED UP. It is in scope at the one call site
 /// (the screen's `build`), so threading it through the constructor keeps this a
 /// plain widget — no ancestor lookup, no null assertion, no dependency on being
 /// mounted under a particular State.
-///
-/// ⏸ `onDigit` IS A NO-OP AND `exhausted` IS EMPTY. Neither changes a dimension:
-/// the pad's height is fixed by its own `SizedBox(56)` and `exhausted` only
-/// selects a colour. G3d wires `_onDigit` and the real `_exhaustedDigits()`.
 class _PadRow extends StatelessWidget {
-  const _PadRow({required this.config});
+  const _PadRow({
+    required this.config,
+    required this.onDigit,
+    required this.exhausted,
+  });
 
   final GridConfig config;
+  final void Function(int digit) onDigit;
+
+  /// ⛔ GREYED BUT STILL TAPPABLE — see [NumberPad.exhausted]. Grey means "you
+  /// have placed all of these", not "you may not press this".
+  final Set<int> exhausted;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
         child: NumberPad(
           config: config,
-          onDigit: (_) {},
-          exhausted: const <int>{},
+          onDigit: onDigit,
+          exhausted: exhausted,
         ),
       );
 }
