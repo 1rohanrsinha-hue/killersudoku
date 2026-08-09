@@ -555,4 +555,197 @@ void main() {
       );
     });
   });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // digitRepeatsAt — CHANNEL A, LIFTED OUT OF THE PAINTER
+  // (CAGE_BOARD_DESIGN.md §5.2 channel A and §7 resolution #6;
+  //  GAME_SCREEN_DESIGN.md §4.4 and §10 item 1)
+  //
+  // ⛔ EVERY CLASSIC CASE CARRIES AN ISOLATION CONTROL, IN §6.6's SHAPE. One
+  // "some repeat fires" test would pass the NARROW reading in which only cage
+  // repeats count — the reading that drops the classic three and regresses
+  // player-facing behaviour. Each pair below shares exactly ONE unit kind, and
+  // the assertions proving it are IN the test rather than in a comment.
+  //
+  // ⚠️ NOTHING HERE TESTS `showErrors` OR GIVENS, BECAUSE THE METHOD KNOWS
+  // NEITHER. Those gate the INK and stay at the painter's call site (§4.4);
+  // app/test/board/cage_paint_test.dart owns them.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  group('digitRepeatsAt — channel A across all four unit kinds', () {
+    final nine = GridConfig.classic9();
+    final six = GridConfig.six();
+
+    /// Two cells, one digit — the shape every isolation case needs.
+    Board pair(GridConfig cfg, (int, int) a, (int, int) b, int v) =>
+        Board.empty(cfg)
+          ..setValue(a.$1, a.$2, v)
+          ..setValue(b.$1, b.$2, v);
+
+    test('a ROW repeat fires — 9×9', () {
+      final p = _puzzle9();
+      final board = pair(nine, (0, 0), (0, 4), 5);
+
+      // Isolation: the pair shares the ROW and nothing else. The row-chunk
+      // cover cuts row 0 at column 3, so they also fall in different cages.
+      expect(nine.boxIndex(0, 0), isNot(nine.boxIndex(0, 4)));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(0, 4))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 0, 4), isTrue);
+    });
+
+    test('a COLUMN repeat fires — 9×9', () {
+      final p = _puzzle9();
+      final board = pair(nine, (0, 0), (4, 0), 5);
+
+      expect(nine.boxIndex(0, 0), isNot(nine.boxIndex(4, 0)));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(4, 0))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 4, 0), isTrue);
+    });
+
+    test('a BOX repeat fires — 9×9', () {
+      final p = _puzzle9();
+      final board = pair(nine, (0, 0), (1, 1), 5);
+
+      // Same box, different row AND different column, and the row-chunk cover
+      // puts them in different cages — so only the box can be the reason.
+      expect(nine.boxIndex(0, 0), nine.boxIndex(1, 1));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(1, 1))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 1, 1), isTrue);
+    });
+
+    test('a ROW repeat fires — 6×6', () {
+      final p = _puzzle6();
+      final board = pair(six, (0, 0), (0, 3), 1);
+
+      expect(six.boxIndex(0, 0), isNot(six.boxIndex(0, 3)));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(0, 3))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 0, 3), isTrue);
+    });
+
+    test('a COLUMN repeat fires — 6×6', () {
+      final p = _puzzle6();
+      final board = pair(six, (0, 0), (2, 0), 1);
+
+      expect(six.boxIndex(0, 0), isNot(six.boxIndex(2, 0)));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(2, 0))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 2, 0), isTrue);
+    });
+
+    test('a BOX repeat fires — 6×6', () {
+      final p = _puzzle6();
+      final board = pair(six, (0, 0), (1, 1), 1);
+
+      expect(six.boxIndex(0, 0), six.boxIndex(1, 1));
+      expect(p.cageOf(0, 0), isNot(same(p.cageOf(1, 1))));
+
+      expect(p.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(p.digitRepeatsAt(board, 1, 1), isTrue);
+    });
+
+    test(
+        '⭐ THE LOAD-BEARING CASE — a CAGE repeat with NO classic repeat fires, '
+        'and Board.isSolved sees nothing wrong', () {
+      final board = Board.fromList(nine, _solved9);
+      final puzzle = KillerPuzzle(
+        config: nine,
+        cages: _cageRepeatCover(nine, _solved9),
+        board: Board.empty(nine),
+      );
+
+      // ⭐ THE TRAP AND THE FIX ON ONE BOARD, THE SAME PAIRING isSolvedBy USES.
+      // `Board.isSolved` is the classic sweep — rows, columns, boxes — and it
+      // is CLEAN here, so a classic-only conflict rule returns false for both
+      // cells. Only the cage, as a fourth unit kind, can see this. This is the
+      // whole reason the method routes through `unitPeersOf`.
+      expect(board.isSolved, isTrue,
+          reason: 'no row, column or box repeat exists on this board');
+      expect(puzzle.cageOf(0, 0), same(puzzle.cageOf(1, 5)),
+          reason: 'fixture precondition: the pair shares a cage');
+      expect(nine.boxIndex(0, 0), isNot(nine.boxIndex(1, 5)));
+
+      expect(puzzle.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(puzzle.digitRepeatsAt(board, 1, 5), isTrue);
+      expect(puzzle.digitRepeatsAt(board, 3, 3), isFalse,
+          reason: 'a cell outside that cage is untouched — the fixture holds '
+              'exactly one repeat, so this is not a board-wide true');
+    });
+
+    test('a CAGE repeat with NO classic repeat fires — 6×6', () {
+      // ⚠️ BUILT INLINE RATHER THAN FROM [_cageRepeatCover], WHICH IS 9×9 BY
+      // CONSTRUCTION — its cells reach column 8 and `Cage` rejects them at this
+      // geometry. This is a two-cell construction in the shape the cage-leak
+      // guard above already uses, NOT a second copy of that fixture.
+      final puzzle = KillerPuzzle(
+        config: six,
+        // 3 is the only legal total for a 2-cell cage, i.e. {1,2}. The BOARD
+        // below then repeats a 1, which is channel A's subject; the sum being
+        // unreachable is channel B's and not this method's business.
+        cages: [Cage(six, const [(0, 0), (1, 3)], 3)],
+        board: Board.empty(six),
+      );
+      final board = pair(six, (0, 0), (1, 3), 1);
+
+      // Isolation: different row, different column, different box — so the
+      // cage is the only unit relating them, and the CLASSIC peer set says so
+      // in as many words.
+      expect(six.boxIndex(0, 0), isNot(six.boxIndex(1, 3)));
+      expect(board.peersOf(0, 0).contains((1, 3)), isFalse,
+          reason: 'the classic peer set cannot see a cage mate');
+
+      expect(puzzle.digitRepeatsAt(board, 0, 0), isTrue);
+      expect(puzzle.digitRepeatsAt(board, 1, 3), isTrue);
+    });
+
+    test('a lone digit does not repeat, and an empty cell never does', () {
+      final p = _puzzle9();
+      final board = Board.empty(nine)..setValue(4, 4, 7);
+
+      expect(p.digitRepeatsAt(board, 4, 4), isFalse,
+          reason: 'nothing else on the board holds a 7');
+      expect(p.digitRepeatsAt(board, 3, 3), isFalse,
+          reason: 'an empty cell never repeats');
+      expect(p.digitRepeatsAt(Board.empty(nine), 0, 0), isFalse,
+          reason: '⛔ THE EMPTY GUARD, WHICH IS CORRECTNESS AND NOT AN '
+              'EARLY-OUT: without it every blank matches every other blank at '
+              '0 == 0 and an empty board reports a repeat in every cell');
+    });
+
+    test('a genuine solution repeats nowhere — both geometries', () {
+      final p9 = _puzzle9();
+      final p6 = _puzzle6();
+      final board9 = Board.fromList(nine, _solved9);
+      final board6 = Board.fromList(six, _solved6);
+
+      for (int r = 0; r < nine.size; r++) {
+        for (int c = 0; c < nine.size; c++) {
+          expect(p9.digitRepeatsAt(board9, r, c), isFalse, reason: '9×9 ($r,$c)');
+        }
+      }
+      for (int r = 0; r < six.size; r++) {
+        for (int c = 0; c < six.size; c++) {
+          expect(p6.digitRepeatsAt(board6, r, c), isFalse, reason: '6×6 ($r,$c)');
+        }
+      }
+    });
+
+    test('a geometry mismatch trips the debug guard', () {
+      // ⚠️ ASSERT-ONLY, SO IT IS MEANINGFUL UNDER `--enable-asserts` AND
+      // VACUOUS WITHOUT — the fail-open shape the partial-cover guard above
+      // warns about. Stripped, this call simply reads 0 and returns false.
+      expect(
+        () => _puzzle9().digitRepeatsAt(Board.empty(six), 0, 0),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
 }

@@ -14,8 +14,12 @@
 //     cages and the Killer-aware peer sets; the Board is the mutable
 //     in-progress grid.
 //  3. No separate `config` param — [config] is derived from `puzzle.config`.
-//  4. ⛔ THE CONFLICT CHECK USES `unitPeersOf`, NOT `Board.isValidPlacement`.
-//     See [_repeatsInUnit].
+//  4. ⛔ THE CONFLICT CHECK IS THE ENGINE'S, NOT THIS FILE'S. Channel A —
+//     a repeat within row, column, box or CAGE — lives on
+//     `KillerPuzzle.digitRepeatsAt`, a `unitPeersOf` sweep and never
+//     `Board.isValidPlacement`. See [digitConflictAt], which adds the ink gate
+//     and nothing else. The rule was LIFTED out of this file into the engine so
+//     the game screen could reach it too; it is not duplicated here.
 
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
@@ -438,40 +442,35 @@ class GridPainter extends CustomPainter {
 
   // ── Phase 3 ────────────────────────────────────────────────────────────────
 
-  /// True when [v] already appears in a cell sharing a unit with ([r], [c]).
-  ///
-  /// ⛔ THIS IS THE CONTAINMENT SEAM, AND IT IS WHY `Board.isValidPlacement`
-  /// DOES NOT APPEAR IN THIS FILE. Splendid asks the classic question — row,
-  /// column and box only — which CLAUDE.md confines to `board.dart` and
-  /// `solved_grid_builder.dart`, and which §6.7 greps `app/lib` to keep out.
-  ///
-  /// ⭐ `unitPeersOf` returns row ∪ column ∪ box ∪ cage in ONE set, with the
-  /// cell itself already removed, so this is one membership sweep and THE
-  /// CLASSIC THREE ARE PRESERVED rather than replaced: red fires on a row,
-  /// column or box repeat exactly as Splendid does today, and now also on a
-  /// cage repeat (§5.2 channel A, resolution #6).
-  bool _repeatsInUnit(int r, int c, int v) {
-    for (final (peerRow, peerCol) in puzzle.unitPeersOf(r, c)) {
-      if (board.valueAt(peerRow, peerCol) == v) return true;
-    }
-    return false;
-  }
-
   /// CHANNEL A (§5.2): does the digit in ([row], [col]) redden?
   ///
-  /// ⭐ THE SEAM THAT MAKES §6.6 TESTABLE WITHOUT PIXELS — the same reason
-  /// [cageLayers] exists. [_drawValue] calls this rather than repeating the
-  /// rule, so the test and the paint path cannot drift apart.
+  /// ⛔ THE RULE IS NOT IN THIS FILE, AND ITS ABSENCE IS THE CONTAINMENT
+  /// GUARANTEE. `KillerPuzzle.digitRepeatsAt` holds the ONE definition of
+  /// channel A — row ∪ column ∪ box ∪ cage through `unitPeersOf`, never the
+  /// classic `Board.isValidPlacement` — so this painter and the game screen,
+  /// whose shake fires off the same rule, cannot drift apart about what a
+  /// conflict is (GAME_SCREEN_DESIGN.md §4.4, §10 item 1). The rule was LIFTED
+  /// out of this file rather than reimplemented in the engine: the screen could
+  /// not reach a private method on a painter it never holds.
+  ///
+  /// ⚠️ WHAT STAYED IS THE INK GATE, AND ONLY THAT. `showErrors` is the
+  /// player's "show me my mistakes" setting and a given is never reddened —
+  /// both are decisions about what is DRAWN, not about whether a digit repeats,
+  /// which is why §4.4 keeps them at the call site. The engine method answers
+  /// pure repetition and knows neither.
+  ///
+  /// ⭐ STILL THE SEAM THAT MAKES §6.6 TESTABLE WITHOUT PIXELS — the same
+  /// reason [cageLayers] exists. [_drawValue] calls this rather than repeating
+  /// the gate, so the test and the paint path cannot drift apart.
   ///
   /// ⚠️ CAGE-LEVEL CONFLICTS DO NOT APPEAR HERE, AND THAT IS THE POINT (§5.3).
   /// A cage whose total is provably wrong reddens its BORDER and no digit —
   /// there is no single guilty cell to blame, which is exactly why the fact is
   /// carried by the ink that belongs to the cage.
-  bool digitConflictAt(int row, int col) {
-    final v = board.valueAt(row, col);
-    if (v == 0) return false;
-    return showErrors && !isGiven[row][col] && _repeatsInUnit(row, col, v);
-  }
+  bool digitConflictAt(int row, int col) =>
+      showErrors &&
+      !isGiven[row][col] &&
+      puzzle.digitRepeatsAt(board, row, col);
 
   void _drawValue(Canvas canvas, int r, int c, int v, double cellSize) {
     final given = isGiven[r][c];

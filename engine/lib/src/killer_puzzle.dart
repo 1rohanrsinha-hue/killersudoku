@@ -279,6 +279,62 @@ class KillerPuzzle {
     return true;
   }
 
+  /// True when the digit in ([row], [col]) REPEATS within one of its units —
+  /// row, column, box or CAGE. CAGE_BOARD_DESIGN.md §5.2 channel A.
+  ///
+  /// ⛔ THIS IS THE ONE DEFINITION OF CHANNEL A, AND BEING THE ONLY ONE IS THE
+  /// POINT. `GridPainter` held this rule privately, where the game screen —
+  /// which builds the painter indirectly and keeps no reference to it — could
+  /// not reach it. The screen's shake fires off the SAME rule that reddens the
+  /// digit, so a second copy would let the ink and the animation disagree about
+  /// what a conflict is. GAME_SCREEN_DESIGN.md §4.4, §10 item 1.
+  ///
+  /// ⛔ NOT `Board.isValidPlacement` / `Board.peersOf`. Those are the CLASSIC,
+  /// cage-blind peer checks `CLAUDE.md`'s containment seam 4 confines to
+  /// `board.dart` and `solved_grid_builder.dart`; on a Killer board they
+  /// compile, render, and quietly ignore every cage. [unitPeersOf] returns
+  /// row ∪ column ∪ box ∪ cage in ONE set with the cell itself already removed,
+  /// so a single membership sweep covers all four unit kinds.
+  ///
+  /// ⭐ THE CLASSIC THREE ARE PRESERVED, NOT REPLACED. A row, column or box
+  /// duplicate repeats exactly as it always did and the cage ADDS a fourth
+  /// surface — CAGE_BOARD_DESIGN.md §7 resolution #6. The narrow reading, in
+  /// which only cage repeats count, would silently drop the classic three.
+  ///
+  /// ⚠️ THIS ANSWERS "DOES THIS DIGIT REPEAT", NOT "SHOULD INK SHOW". The
+  /// `showErrors` setting and the never-redden-a-given rule are DISPLAY
+  /// decisions and stay at the call site (§4.4): a given sitting in a real
+  /// repeat still repeats, and the mistake channel must not become silenceable
+  /// by a display preference.
+  ///
+  /// ⚠️ CHANNEL B IS NOT HERE AND MUST NOT BE ADDED. A cage whose total is
+  /// provably wrong reddens its BORDER and no digit, because there is no single
+  /// guilty cell to blame (§5.2, §5.3).
+  ///
+  /// ⛔ NO COVERAGE PRECONDITION, DELIBERATELY — UNLIKE [isSolvedBy]. A repeat
+  /// question is well posed on ANY partition: an uncaged cell simply has three
+  /// units instead of four, and the answer for it is the classic one. Asserting
+  /// [coversAllCells] here would reject the partial-cover boards the render
+  /// tests are built on and buy no correctness.
+  bool digitRepeatsAt(Board board, int row, int col) {
+    assert(
+      board.config == config,
+      'Board geometry ${board.config} does not match puzzle geometry $config',
+    );
+
+    final v = board.valueAt(row, col);
+
+    // ⛔ THE EMPTY GUARD IS CORRECTNESS, NOT AN EARLY-OUT. Empty reads as 0, so
+    // without it a query on a blank cell matches every other blank peer at
+    // 0 == 0 and the whole board reports a repeat.
+    if (v == 0) return false;
+
+    for (final (peerRow, peerCol) in unitPeersOf(row, col)) {
+      if (board.valueAt(peerRow, peerCol) == v) return true;
+    }
+    return false;
+  }
+
   KillerPuzzle copyWith({Board? board, Board? solution}) => KillerPuzzle(
         config: config,
         cages: cages,
