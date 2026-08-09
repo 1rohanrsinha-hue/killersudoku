@@ -37,7 +37,7 @@ The next chunk: choosing a `(geometry, tier)`, guarding the serve, pushing `Game
 | file | what this stream reads it for |
 |---|---|
 | `CLAUDE.md` | always |
-| `GAME_SCREEN_DESIGN.md` | §5.1–5.2 hand the availability guard to this screen; §10 items 2–5 are its open questions |
+| `GAME_SCREEN_DESIGN.md` | §5.1–5.2 hand it the availability guard; the one §10 open item it OWNS is the `PoolLoader` lifetime (item 2) — the rest pass through to the settings, stats and on-device-tuning work |
 | `STEP8_POOL_LOADER.md` | what `serve` does, the LRS policy, the loader-lifetime question it leaves open |
 | `TRANSFER_MANIFEST.md` | the three copy-adapt mechanisms every port from Splendid runs under |
 | `PG1_PACK_FORMAT.md` | the stable-id contract the seen-state record depends on |
