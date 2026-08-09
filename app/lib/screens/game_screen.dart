@@ -175,6 +175,28 @@ class _GameScreenState extends State<GameScreen>
   /// find the one correct line.
   bool _gameStarted = false;
 
+  /// The game is over, one way or the other.
+  ///
+  /// ⛔ DECLARED WITH THEIR WRITERS, WHICH IS WHY THEY DID NOT EXIST BEFORE.
+  /// G3b deliberately left these out rather than shipping writerless fields: a
+  /// field nothing assigns reads as a working guard while guarding nothing —
+  /// the same trap a silent `_persist()` would be — and `prefer_final_fields`
+  /// would have forced the absurd `final bool _completed = false`.
+  /// [_checkWin] and [_checkLoss] are the only writers.
+  bool _completed = false;
+  bool _failed = false;
+
+  /// Wrong digits placed this game — the LOSS channel.
+  ///
+  /// ⛔ THIS IS NOT THE CONFLICT CHANNEL. See [_onDigit]: a mistake is
+  /// "disagrees with the solution"; a conflict is "repeats within a unit". They
+  /// are independent signals and must not be wired to each other.
+  int _mistakeCount = 0;
+
+  /// ⚠️ `late`, AND SEEDED IN `initState` — NOT a field initializer. A field
+  /// initializer has no `this`, so it cannot read `widget.hintBudget`.
+  late int _hintsRemaining;
+
   final List<_GameSnapshot> _undoStack = [];
   final List<_GameSnapshot> _redoStack = [];
 
@@ -198,6 +220,10 @@ class _GameScreenState extends State<GameScreen>
     // `cageOutlineRuns` runs `validatePerimeter` (which asserts) plus real
     // per-cage emission, dedupe and merge work.
     _cageRuns = cageOutlineRuns(_config, _puzzle.cages);
+    // ⚠️ HERE, NOT AT THE DECLARATION. `widget` is an instance member, so a
+    // field initializer cannot reach it — which is why [_hintsRemaining] is
+    // `late`. Splendid seeds its equivalent in `_initFresh` for the same reason.
+    _hintsRemaining = widget.hintBudget;
 
     _shakeController = AnimationController(
       duration: const Duration(milliseconds: 300),
@@ -269,10 +295,11 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _onDigit(int digit) {
-    // ⏸ G4 adds the `_completed`/`_failed` short-circuit here when it owns the
-    // writers. Those fields deliberately do not exist yet: a writerless field
-    // that reads as a working guard is the same trap as a silent `_persist()`,
-    // and nothing in G3d can win or lose, so no reachable state would fire it.
+    // ⛔ A FINISHED GAME TAKES NO INPUT. §2.2 wants this guard in the HANDLER as
+    // well as on the button, because a ceiling is enforced where state is
+    // mutated and not only where it is offered — Splendid's erase had it only
+    // on the button, which it records as a latent gap.
+    if (_completed || _failed) return;
     if (_selected == null) return;
     final (r, c) = _selected!;
     if (_isGiven[r][c]) return;
@@ -300,6 +327,22 @@ class _GameScreenState extends State<GameScreen>
     setState(() {
       _board.setValue(r, c, digit);
       _notes[r][c].clear();
+      // ⛔ THE MISTAKE CHANNEL, AND IT IS NOT THE CONFLICT CHANNEL. A MISTAKE is
+      // "this digit disagrees with the solution"; a CONFLICT is "this digit
+      // repeats within one of its units" (the shake, below). ⚠️ THEY DIVERGE IN
+      // BOTH DIRECTIONS: a digit can be wrong while repeating nothing on the
+      // current board, and a CORRECT digit can conflict with a wrong one placed
+      // earlier. Wiring either to the other collapses two signals the player
+      // needs separately (§4.3).
+      //
+      // ⛔ NOT GATED ON `showErrors`. §4.4: that setting gates the INK, not the
+      // counter — the loss condition is a game rule, and silencing the display
+      // must not silently make the game unlosable.
+      //
+      // ⭐ INSIDE THIS `setState`, alongside the placement — one logical
+      // mutation, one frame. A second `setState` would schedule a redundant
+      // rebuild and split the move in two.
+      if (widget.solution.valueAt(r, c) != digit) _mistakeCount++;
       _boardVersion++;
     });
 
@@ -320,15 +363,22 @@ class _GameScreenState extends State<GameScreen>
       _shakingCell = (r, c);
       _shakeController.forward(from: 0);
     }
+    // ⛔ THE TERMINAL CHECKS RUN BEFORE `_persist()`, NOT AFTER, AND THE ORDER IS
+    // LOAD-BEARING THE MOMENT `_persist()` GAINS A BODY. Splendid's tail is
+    // `_checkLoss() -> _checkWin() -> _saveGame()`, with a comment that
+    // `_checkWin`'s synchronous prefix sets `_completed` before it yields "so
+    // the following `_saveGame()`'s completed-guard still suppresses the
+    // terminal-move save". `_persist()` is empty today, so this is unobservable
+    // — which is exactly why it is worth getting right while the neighbourhood
+    // is open rather than discovering it when persistence lands.
+    _checkLoss();
+    _checkWin();
     _persist();
   }
 
   void _onErase() {
-    // ⏸ G4 adds the `_completed`/`_failed` short-circuit here too — see
-    // [_onDigit]. §2.2 requires the guard in BOTH the handler and the button,
-    // because a ceiling is enforced where state is mutated and not only where it
-    // is offered; Splendid's erase had it only on the button, which was a latent
-    // gap.
+    // ⛔ Same guard as [_onDigit], in the handler as well as on the button.
+    if (_completed || _failed) return;
     if (_selected == null) return;
     final (r, c) = _selected!;
     if (_isGiven[r][c]) return;
@@ -380,6 +430,177 @@ class _GameScreenState extends State<GameScreen>
     _persist();
   }
 
+  // ── Terminal states ───────────────────────────────────────────────────────
+
+  /// The win check — cage-aware, and the engine's, not this screen's.
+  ///
+  /// ⛔ `KillerPuzzle.isSolvedBy`, NEVER `Board.isSolved`. The latter is
+  /// classic-only — completeness plus a row/column/box sweep — so a filled grid
+  /// that satisfies the classic three while violating every cage sum returns
+  /// TRUE from it. That is invariant #1's failure shape one layer up (§3.1), and
+  /// neither §6.7's grep nor `CLAUDE.md`'s containment seam 4 can see it,
+  /// because `isSolved` names no classic primitive.
+  ///
+  /// ⚠️ `isSolvedBy` ASSERTS `coversAllCells`. Every served pool puzzle covers
+  /// every cell by construction, so the precondition holds on the real path; a
+  /// TEST must supply a full-cover fixture or trip the debug guard.
+  ///
+  /// ⭐ THE ALREADY-TERMINAL GUARD MAKES THIS ONCE-ONLY. Without it any rebuild
+  /// that re-entered the mutation path could raise a second dialog over the
+  /// first.
+  void _checkWin() {
+    if (_completed || _failed) return;
+    // ⛔ LOUD, NOT A SILENT SKIP. `if (!coversAllCells) return;` would read as
+    // defensive and would in fact make a malformed puzzle silently UNWINNABLE —
+    // the player fills the last cell and nothing happens. This keeps the failure
+    // loud while moving it to the screen's boundary, where the message can name
+    // the real cause; the engine's own `coversAllCells` assert fires three
+    // frames down and says nothing about how such a puzzle got here.
+    //
+    // ⚠️ IT CANNOT TRIP ON THE SERVED PATH. Every pool puzzle partitions every
+    // cell by construction (PG4 validated the artifact), so this fires only on a
+    // malformed fixture or a broken loader — precisely when a loud failure is
+    // what you want.
+    assert(
+      _puzzle.coversAllCells,
+      'GameScreen received a puzzle that does not cover every cell — '
+      'isSolvedBy cannot adjudicate it. This is a serve/construction bug, '
+      'not a non-win.',
+    );
+    if (!_puzzle.isSolvedBy(_board)) return;
+    setState(() => _completed = true);
+    _showCompletionDialog();
+  }
+
+  /// The loss check — rides the MISTAKE channel and only that channel.
+  ///
+  /// ⛔ A CAGE-LEVEL CONFLICT IS NOT A MISTAKE and must never reach this counter
+  /// (`CAGE_BOARD_DESIGN.md` §5.3): a cage whose total is provably wrong reddens
+  /// its border, blames no cell, and is a rule violation the player can see and
+  /// fix. Neither is a cell-level conflict — that drives the red digit and the
+  /// shake, not the count.
+  void _checkLoss() {
+    if (_completed || _failed) return;
+    if (_mistakeCount < widget.mistakeLimit) return;
+    setState(() => _failed = true);
+    _showGameOverDialog();
+  }
+
+  /// Fills one cell from the solution.
+  ///
+  /// ⚠️ IT DOES NOT ARM `_gameStarted` (§2.4). A game counts as started on the
+  /// first DIGIT THE PLAYER ENTERS, not on a hint and not on a note. Splendid's
+  /// hint does not touch it either; this is inherited, not an oversight.
+  ///
+  /// ⚠️ AND IT DOES NOT SHAKE. A hint writes the correct digit, so it can never
+  /// be a mistake — but it CAN conflict, with a wrong digit placed earlier. The
+  /// shake stays on the player's own moves; jolting the board in response to a
+  /// button the player pressed for help would read as a rebuke.
+  void _onHint() {
+    if (_completed || _failed) return;
+    if (_hintsRemaining <= 0) return;
+
+    // Prefer the selected cell when it can take a hint; else the first empty
+    // non-given cell in row-major order. Splendid's rule, ported.
+    int? targetRow;
+    int? targetCol;
+    final sel = _selected;
+    if (sel != null &&
+        !_isGiven[sel.$1][sel.$2] &&
+        _board.isEmpty(sel.$1, sel.$2)) {
+      targetRow = sel.$1;
+      targetCol = sel.$2;
+    }
+    if (targetRow == null) {
+      outer:
+      for (var r = 0; r < _config.size; r++) {
+        for (var c = 0; c < _config.size; c++) {
+          if (!_isGiven[r][c] && _board.isEmpty(r, c)) {
+            targetRow = r;
+            targetCol = c;
+            break outer;
+          }
+        }
+      }
+    }
+    // Nothing left to fill — a full board with hints in hand.
+    if (targetRow == null) return;
+    final r = targetRow;
+    final c = targetCol!;
+
+    _pushUndo();
+    setState(() {
+      _board.setValue(r, c, widget.solution.valueAt(r, c));
+      _notes[r][c].clear();
+      _hintsRemaining--;
+      _selected = (r, c);
+      _boardVersion++;
+    });
+    // ⛔ NO `_checkLoss()` HERE — a hint places the CORRECT digit, so it cannot
+    // move the mistake counter, and calling the check would be dead code that
+    // reads as if it might fire.
+    _checkWin();
+    _persist();
+  }
+
+  /// ⏸ DISMISS-ONLY, AND THAT IS SCOPE RATHER THAN OMISSION (G4_DESIGN R6).
+  /// Splendid's completion dialog offers "New Game", which pops to its selection
+  /// screen. ⛔ Killer has no selection screen, and `GameScreen` is the first
+  /// route everywhere it is currently mounted, so `popUntil(isFirst)` would be a
+  /// no-op wearing the costume of a working button. Terminal navigation —
+  /// restart, new game — lands with the selection screen as its own chunk.
+  /// **G4 ends the game; it does not restart it.**
+  void _showCompletionDialog() {
+    final cs = Theme.of(context).colorScheme;
+    showDialog<void>(
+      context: context,
+      // A terminal state the player can dismiss into a dead board by tapping
+      // the scrim is worse than a modal.
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Puzzle solved', textAlign: TextAlign.center),
+        content: Text(
+          '$_difficultyLabel · ${_config.size}×${_config.size}',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: cs.onSurfaceVariant),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            // The DIALOG's context, not the screen's — popping the screen's
+            // would take the route the dialog sits on.
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ⏸ Dismiss-only for the same reason as [_showCompletionDialog].
+  void _showGameOverDialog() {
+    final cs = Theme.of(context).colorScheme;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Game over', textAlign: TextAlign.center),
+        content: Text(
+          'You have made ${widget.mistakeLimit} mistakes.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: cs.onSurfaceVariant),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body
   /// is empty ON PURPOSE and this comment is the only thing that keeps that from
   /// being a lie — a method that looks like it saves and does not is worse than
@@ -390,10 +611,11 @@ class _GameScreenState extends State<GameScreen>
   /// only as a lost move, so the calls are written while the mutation path is
   /// being designed rather than afterwards.
   ///
-  /// ⚠️ ITS CURRENT CALLERS ARE `_onDigit`, `_onErase`, `_undo` and `_redo`.
-  /// **Hint must join them in G4, and restore when persistence lands** — that
-  /// partial wiring is by schedule, not oversight, and naming it here is what
-  /// keeps it visible.
+  /// ⚠️ ITS CURRENT CALLERS ARE `_onDigit`, `_onErase`, `_undo`, `_redo` and
+  /// `_onHint` — five, since G4 discharged the hint half of the debt this
+  /// comment used to carry. **RESTORE STILL HAS TO JOIN THEM when persistence
+  /// lands**; that remaining partial wiring is by schedule, not oversight, and
+  /// naming it here is what keeps it visible.
   ///
   /// ⚠️ THERE IS NOTHING TO CALL YET, WHICH IS WHY IT IS EMPTY RATHER THAN
   /// UNWRITTEN. `SeenStateStore` is the LRS seen-map — which puzzle was served
@@ -551,7 +773,12 @@ class _GameScreenState extends State<GameScreen>
                     // button and blocks the tap in one expression.
                     onUndo: _undoStack.isEmpty ? null : _undo,
                     onRedo: _redoStack.isEmpty ? null : _redo,
-                    onErase: _onErase,
+                    onErase: (_completed || _failed) ? null : _onErase,
+                    // ⚠️ THE BUTTON GATE IS NOT THE HANDLER GATE, and §2.2 wants
+                    // both. `_onHint` re-checks all three of these itself.
+                    onHint: (_completed || _failed || _hintsRemaining <= 0)
+                        ? null
+                        : _onHint,
                     notesMode: _notesMode,
                     onToggleNotes: () =>
                         setState(() => _notesMode = !_notesMode),
@@ -583,6 +810,7 @@ class _ControlRow extends StatelessWidget {
     required this.onUndo,
     required this.onRedo,
     required this.onErase,
+    required this.onHint,
     required this.notesMode,
     required this.onToggleNotes,
   });
@@ -592,6 +820,7 @@ class _ControlRow extends StatelessWidget {
   final VoidCallback? onUndo;
   final VoidCallback? onRedo;
   final VoidCallback? onErase;
+  final VoidCallback? onHint;
 
   final bool notesMode;
   final VoidCallback onToggleNotes;
@@ -620,13 +849,16 @@ class _ControlRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        // ⏸ HINT IS G4 AND ITS onTap IS NULL, so it renders in the disabled
-        // palette. That is honest rather than decorative: there is no hint
-        // budget and no `_solution` read on this screen yet, and a button that
-        // looked live and did nothing would be a tap-trap.
-        const Expanded(
+        // ⭐ LIVE AS OF G4. It greys out when the budget is spent or the game is
+        // over — [ControlButton] derives disabled from `onTap == null`, so the
+        // caller's gate does both jobs in one expression.
+        Expanded(
           child: Center(
-            child: ControlButton(icon: Icons.lightbulb_outline, label: 'Hint'),
+            child: ControlButton(
+              icon: Icons.lightbulb_outline,
+              label: 'Hint',
+              onTap: onHint,
+            ),
           ),
         ),
       ],

@@ -234,14 +234,34 @@ void main() {
       expect(hidden, isEmpty);
     });
 
-    testWidgets('Hint renders disabled — it is G4', (tester) async {
-      await tester.pumpWidget(host(config));
-      final hint = tester.widget<ControlButton>(
-        find.widgetWithText(ControlButton, 'Hint'),
+    testWidgets('Hint is live, and greys when spent or terminal',
+        (tester) async {
+      // ⚠️ THIS TEST USED TO ASSERT THE OPPOSITE. Through G3d it read "Hint
+      // renders disabled — it is G4" and checked `onTap` was null, which was
+      // true and honest then: there was no hint budget and no `_solution` read
+      // on this screen. G4 supplied both, so the old assertion became a
+      // statement about a state the code no longer has. Rewritten rather than
+      // deleted — the button's enabled/disabled contract is still worth a test,
+      // it is just the other way round now.
+      final f = solvedPuzzleFor(config);
+
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+      expect(hintOnTap(tester), isNotNull,
+          reason: 'a budget in hand and a game in play — the button is live');
+
+      // ⚠️ THE UNMOUNT IS REQUIRED, AND WHY IT IS REQUIRED IS ITSELF A FACT
+      // ABOUT THE SCREEN. `_hintsRemaining` is seeded from `widget.hintBudget`
+      // in `initState`, so re-pumping a `GameScreen` with a different budget
+      // reuses the SAME State and keeps the old count — the budget is per-GAME,
+      // not per-build, which is correct (a settings change mid-game must not
+      // hand the player more hints). Dropping the tree first forces a fresh
+      // `initState`. Without this the assertion below reads the first mount's
+      // budget and passes or fails for the wrong reason.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        hostSolved(f, blank: const (4, 4), hintBudget: 0),
       );
-      expect(hint.onTap, isNull,
-          reason: 'no hint budget and no _solution read on this screen yet; a '
-              'live-looking button that did nothing would be a tap-trap');
+      expect(hintOnTap(tester), isNull, reason: 'no budget, no hint');
     });
   });
 
@@ -252,7 +272,7 @@ void main() {
     final config = GridConfig.classic9();
 
     testWidgets('a digit lands in the selected cell', (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -300,7 +320,7 @@ void main() {
     });
 
     testWidgets('a value clears that cell\'s notes', (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tester.tap(find.byType(NotesToggle));
@@ -320,7 +340,7 @@ void main() {
     final config = GridConfig.classic9();
 
     testWidgets('clears the value in value mode', (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -358,7 +378,7 @@ void main() {
       // and no notes. `_onErase`'s `_notesMode && _notes[r][c].isEmpty` guard
       // makes it a no-op, so the value survives BECAUSE erase respected the
       // mode. An erase that ignored `_notesMode` would wipe the 7.
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -395,7 +415,7 @@ void main() {
     final config = GridConfig.classic9();
 
     testWidgets('undo restores the board, redo re-applies it', (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -434,7 +454,7 @@ void main() {
       // which is correct for a fresh move and FATAL in _undo, where it would
       // wipe redo on every undo. This test goes red if undo is ever "tidied"
       // back toward that template, and it is the only thing that would.
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -472,7 +492,7 @@ void main() {
 
     testWidgets('bumps on every mutating path, never on selection',
         (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       expect(painterOf(tester).boardVersion, 0);
 
       await tester.tapAt(cellCentre(tester, config, 4, 4));
@@ -495,7 +515,7 @@ void main() {
     });
 
     testWidgets('a no-op re-entry does not bump or push undo', (tester) async {
-      await tester.pumpWidget(host(config));
+      await tester.pumpWidget(hostPlayable(config, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
       await tapDigit(tester, 7);
@@ -547,4 +567,558 @@ void main() {
             'size — the regression the hidden reserve prevents, not a number '
             'to update');
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // G4 STAGE 1 — THE FULL-COVER FIXTURE, PROVEN BEFORE ANYTHING LEANS ON IT
+  //
+  // ⭐ THE FIXTURE IS THE DELIVERABLE OF THIS STAGE, AND THESE ARE ITS PROOF.
+  // `isSolvedBy` asserts `coversAllCells` and checks EVERY cage's sum, so a win
+  // test built on a subtly wrong fixture either crashes on the assert or —
+  // worse — passes for a reason that has nothing to do with the screen. The
+  // fixture is verified here, independently, before any game logic uses it.
+  //
+  // ⚠️ THE CHECKS BELOW DO NOT ROUTE THROUGH `allUnits`, DELIBERATELY. That is
+  // the same path `isSolvedBy` walks, so using it would make the fixture and
+  // its verifier share a failure mode. Rows, columns and boxes are read
+  // straight off `GridConfig`; only the cage checks touch `KillerPuzzle`.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('solvedPuzzleFor — the full-cover win fixture', () {
+    for (final (label, config) in <(String, GridConfig)>[
+      ('9x9', GridConfig.classic9()),
+      ('6x6', GridConfig.six()),
+    ]) {
+      test('$label: the constructed grid is a valid Latin square with boxes',
+          () {
+        final f = solvedPuzzleFor(config);
+        final n = config.size;
+        final all = {for (int d = 1; d <= n; d++) d};
+
+        // ⛔ EVERY DIGIT EXACTLY ONCE, not merely "no duplicates" — a region of
+        // n cells with no repeat necessarily holds all n digits, but asserting
+        // the set equality catches an out-of-range value too.
+        for (final (kind, regions) in <(String, List<List<(int, int)>>)>[
+          ('row', config.rows()),
+          ('col', config.cols()),
+          ('box', config.boxes()),
+        ]) {
+          for (var i = 0; i < regions.length; i++) {
+            final seen = {
+              for (final (r, c) in regions[i]) f.solution.valueAt(r, c),
+            };
+            expect(seen, all, reason: '$label $kind $i is not a permutation');
+          }
+        }
+      });
+
+      test('$label: every cage is digit-distinct and sums to its target', () {
+        final f = solvedPuzzleFor(config);
+        for (final cage in f.puzzle.cages) {
+          final values = [
+            for (final (r, c) in cage.cells) f.solution.valueAt(r, c),
+          ];
+          expect(values.toSet().length, values.length,
+              reason: 'cage $cage repeats a digit — row-chunks share a row and '
+                  'a row is a permutation, so this can only fail if the chunking '
+                  'stopped being row-local');
+          expect(values.fold(0, (a, v) => a + v), cage.sum,
+              reason: '⛔ the sum is DERIVED from the grid; a mismatch means the '
+                  'derivation and the grid have come apart');
+        }
+      });
+
+      test('$label: covers every cell', () {
+        final f = solvedPuzzleFor(config);
+        expect(f.puzzle.coversAllCells, isTrue,
+            reason: 'isSolvedBy ASSERTS this — a partial cover trips the debug '
+                'guard before the win check can run at all');
+        // Independent of coversAllCells: count the cells the cages name.
+        final covered = <(int, int)>{};
+        for (final cage in f.puzzle.cages) {
+          covered.addAll(cage.cells);
+        }
+        expect(covered.length, config.totalCells);
+      });
+
+      test('$label: isSolvedBy ACCEPTS the solution', () {
+        final f = solvedPuzzleFor(config);
+        expect(f.puzzle.isSolvedBy(f.solution), isTrue);
+      });
+
+      test('$label: isSolvedBy REJECTS a single wrong digit', () {
+        // ⭐ WITHOUT THIS THE FIXTURE COULD PASS TRIVIALLY. A fixture that makes
+        // isSolvedBy return true is worth nothing unless it can also make it
+        // return false — otherwise a win test proves only that the method was
+        // called.
+        //
+        // ⚠️ IN A LATIN SQUARE ANY SINGLE-CELL CHANGE BREAKS TWO CLAUSES AT
+        // ONCE: the row (and column, and box) stops being a permutation, AND
+        // the containing cage's sum moves off its target. There is no
+        // single-cell edit that isolates clause 3, so this asserts the verdict
+        // rather than which clause produced it.
+        final f = solvedPuzzleFor(config);
+        final broken = f.solution.copy();
+        final was = broken.valueAt(0, 0);
+        broken.setValue(0, 0, was == 1 ? 2 : 1);
+        expect(broken.valueAt(0, 0), isNot(was), reason: 'precondition');
+        expect(f.puzzle.isSolvedBy(broken), isFalse);
+      });
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // G4 STAGE 2 — THE GAME ENDS
+  //
+  // ⚠️ EVERY ASSERTION HERE IS THROUGH AN OBSERVABLE, because `_completed`,
+  // `_failed` and `_mistakeCount` are private. The dialogs stand in for the
+  // terminal flags and the mistake COUNT is tested through the limit: set
+  // `mistakeLimit` to N, make N mistakes, and the game-over dialog is the
+  // counter's receipt. That is stronger than reading the field would be — it
+  // tests the behaviour the player gets rather than the variable behind it.
+  //
+  // ⭐ RUN AT 9x9 ONLY, deliberately. Stage 1 proved the FIXTURE at both
+  // geometries; nothing in the ending logic is geometry-dependent, and a second
+  // geometry here would double the runtime to re-assert what stage 1 settled.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('G4 — winning', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('⭐ one correct digit into the last empty cell WINS',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Puzzle solved'), findsOneWidget);
+    });
+
+    testWidgets('a WRONG digit into the last empty cell does NOT win',
+        (tester) async {
+      // ⛔ THE CONTROL FOR THE TEST ABOVE. Without it, a `_checkWin` that fired
+      // on "board is full" rather than on `isSolvedBy` would pass the win test
+      // and be broken everywhere else.
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      final right = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Puzzle solved'), findsNothing);
+    });
+
+    testWidgets('the win dialog is raised ONCE', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+      expect(find.text('Puzzle solved'), findsOneWidget, reason: 'precondition');
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Puzzle solved'), findsNothing);
+
+      // Re-entering the mutation path must not raise a second one.
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, 1);
+      await tester.pumpAndSettle();
+      expect(find.text('Puzzle solved'), findsNothing);
+    });
+
+    testWidgets('⭐ after a win the seam short-circuit blocks input',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+      final won = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, won);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // The cell is still selected; a different digit must not land.
+      await tapDigit(tester, won == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+      expect(painterOf(tester).board.valueAt(4, 4), won,
+          reason: '⛔ `if (_completed || _failed) return;` at the head of '
+              '_onDigit is what holds this');
+
+      // And erase must not either.
+      await tapControl(tester, 'Erase');
+      expect(painterOf(tester).board.valueAt(4, 4), won);
+    });
+  });
+
+  group('G4 — the mistake channel and losing', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('a solution-disagreeing digit reaches the mistake limit',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blank: const (4, 4), mistakeLimit: 1),
+      );
+
+      final right = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Game over'), findsOneWidget);
+    });
+
+    testWidgets('⛔ a CONFLICTING but CORRECT digit does NOT count as a mistake',
+        (tester) async {
+      // ⭐ THE TEST THAT KEEPS THE TWO SIGNALS APART, and the only one that
+      // would catch the counter being wired to `digitRepeatsAt`.
+      //
+      // Setup: blank (0,0) and (0,1), whose solution values differ. Put (0,1)'s
+      // value into (0,0) — WRONG there, so mistake #1. Then put (0,1)'s own
+      // value into (0,1) — CORRECT, so no mistake, but it now repeats the digit
+      // sitting in (0,0), so it CONFLICTS and shakes.
+      //
+      // With mistakeLimit 2, a counter driven by conflict would tick to 2 here
+      // and raise the game-over dialog. A counter driven by solution
+      // disagreement stays at 1 and does not.
+      final f = solvedPuzzleFor(config);
+      final wrongForA = f.solution.valueAt(0, 1);
+      expect(wrongForA, isNot(f.solution.valueAt(0, 0)),
+          reason: 'fixture precondition: the two cells differ');
+
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(0, 0), (0, 1)],
+        mistakeLimit: 2,
+      ));
+
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
+      await tester.pump();
+      await tapDigit(tester, wrongForA); // mistake 1 of 2
+      await tester.pumpAndSettle();
+      expect(find.text('Game over'), findsNothing, reason: 'one of two');
+
+      await tester.tapAt(cellCentre(tester, config, 0, 1));
+      await tester.pump();
+      await tapDigit(tester, wrongForA); // correct here, but conflicts with (0,0)
+      await tester.pumpAndSettle();
+
+      expect(painterOf(tester).board.valueAt(0, 1), wrongForA,
+          reason: 'the digit landed');
+      expect(find.text('Game over'), findsNothing,
+          reason: '⛔ if this fails the mistake counter is being driven by '
+              'digitRepeatsAt (conflict) instead of by solution disagreement');
+    });
+
+    testWidgets('showErrors: false silences the ink but still counts',
+        (tester) async {
+      // §4.4: showErrors is a display preference; the loss condition is a game
+      // rule. Silencing the ink must not make the game unlosable.
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blank: const (4, 4),
+        mistakeLimit: 1,
+        showErrors: false,
+      ));
+      expect(painterOf(tester).showErrors, isFalse, reason: 'precondition');
+
+      final right = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Game over'), findsOneWidget);
+    });
+
+    testWidgets('after a loss the seam short-circuit blocks input',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+      final rightA = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, rightA == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // A different, still-empty cell must refuse input.
+      await tester.tapAt(cellCentre(tester, config, 5, 5));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(5, 5));
+      await tester.pumpAndSettle();
+      expect(painterOf(tester).board.valueAt(5, 5), 0,
+          reason: 'a finished game takes no input');
+    });
+  });
+
+  group('G4 — hint', () {
+    final config = GridConfig.classic9();
+
+    testWidgets('fills the selected cell from the solution and selects it',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapControl(tester, 'Hint');
+
+      expect(painterOf(tester).board.valueAt(4, 4), f.solution.valueAt(4, 4));
+      expect(painterOf(tester).selected, (4, 4));
+    });
+
+    testWidgets('with nothing selected it fills the first empty cell',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+
+      await tapControl(tester, 'Hint');
+      expect(painterOf(tester).board.valueAt(4, 4), f.solution.valueAt(4, 4),
+          reason: 'row-major order reaches (4,4) before (5,5)');
+    });
+
+    testWidgets('spends the budget, and the button greys at zero',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        hintBudget: 1,
+      ));
+      expect(hintOnTap(tester), isNotNull, reason: 'one hint in hand');
+
+      await tapControl(tester, 'Hint');
+      expect(hintOnTap(tester), isNull,
+          reason: 'budget spent — ControlButton derives disabled from onTap');
+    });
+
+    testWidgets('a zero budget disables the button from the start',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blank: const (4, 4), hintBudget: 0),
+      );
+      expect(hintOnTap(tester), isNull);
+    });
+
+    testWidgets('⭐ a hint can complete the puzzle and WIN', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      await tapControl(tester, 'Hint');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: '_onHint tails into _checkWin');
+    });
+
+    testWidgets('the hint button is dead after the game ends', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+      final right = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      expect(hintOnTap(tester), isNull,
+          reason: 'hints in hand, but the game is over');
+    });
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// G4 STAGE 1 — FIXTURE HELPERS
+//
+// ⚠️ APPENDED BELOW `main`, NOT BESIDE THE HELPERS AT THE TOP, AND THAT IS
+// DELIBERATE. docs/G4_DESIGN.md R9 pins the board-size gate at :42 (the
+// constant) and :545 (the assertion) and calls it "an unmoved witness across
+// G4's edits". Inserting anything above those lines renumbers them and makes
+// that citation stale on the first stage of the very work it exists to witness.
+// Appending keeps both exact. ⏸ Move these up beside `puzzleFor` whenever the
+// gate is extracted to its own file.
+// ══════════════════════════════════════════════════════════════════════════
+
+/// A full-cover Killer puzzle and the solved grid that satisfies it.
+typedef SolvedFixture = ({KillerPuzzle puzzle, Board solution});
+
+/// Mounts [f] with its board pre-filled to the solution EXCEPT the given cells.
+///
+/// ⭐ THE POINT IS ONE TAP, NOT EIGHTY-ONE. `isSolvedBy` only returns true on a
+/// complete board, so a win test has to get there somehow — and driving 81 taps
+/// through the pad would be a stress test wearing a win test's name. Blanking
+/// one cell of a solved board makes the win a single keystroke, and every other
+/// cell arrives as a GIVEN, which the screen refuses input on anyway.
+///
+/// ⚠️ Pass [blank] for the common one-cell case or [blanks] for several; they
+/// are the same mechanism.
+Widget hostSolved(
+  SolvedFixture f, {
+  (int, int)? blank,
+  List<(int, int)> blanks = const [],
+  int mistakeLimit = 3,
+  int hintBudget = 3,
+  bool showErrors = true,
+}) {
+  final board = f.solution.copy();
+  for (final (r, c) in [?blank, ...blanks]) {
+    board.setValue(r, c, 0);
+  }
+  return MaterialApp(
+    home: GameScreen(
+      puzzle: f.puzzle.copyWith(board: board),
+      solution: f.solution,
+      difficulty: Difficulty.medium,
+      mistakeLimit: mistakeLimit,
+      hintBudget: hintBudget,
+      showErrors: showErrors,
+    ),
+  );
+}
+
+/// A full-cover, playable mount for tests that exercise the MUTATION path.
+///
+/// ⛔ WHY NOT `host(config)`. `puzzleFor`'s partition covers 4 cells of 81, and
+/// as of G4 every placed digit tails into `_checkWin`, which cannot adjudicate a
+/// partial cover — the screen asserts at its own boundary. The tests that use
+/// this are not ABOUT coverage; they are about digits, notes, erase, undo/redo
+/// and `boardVersion`. Mounting them on a puzzle the screen can actually
+/// adjudicate is what production hands it every time.
+///
+/// ⚠️ THE ASSERTIONS IN THOSE TESTS DID NOT CHANGE WHEN THEY MOVED HERE — only
+/// the mount did. `puzzleFor` and its `(0,0)` given are untouched and still used
+/// by the mount, selection, input-surface and board-size tests.
+///
+/// ⛔ `mistakeLimit` IS PINNED HIGH, AND THAT IS NOT A TUNING KNOB. These tests
+/// place digits the fixture's solution DISAGREES with — 7 into a cell whose
+/// solution is 9 — so each placement is a mistake. At the default limit of 3 a
+/// test that placed a few wrong digits would trip a spurious game-over dialog
+/// and fail for a reason unrelated to the digit / notes / erase / undo behaviour
+/// it exists to test. The high limit makes these tests immune to the mistake
+/// channel. ⛔ Do not "tidy" it back toward 3.
+///
+/// ⚠️ HARD-PINNED, NOT EXPOSED AS A PARAMETER. The loss tests call [hostSolved]
+/// directly with their own limit, so nothing needs this one to vary — and a knob
+/// here would invite exactly the tidy this comment forbids.
+Widget hostPlayable(GridConfig config, {(int, int) blank = const (4, 4)}) =>
+    hostSolved(solvedPuzzleFor(config), blank: blank, mistakeLimit: 99);
+
+/// The Hint button's callback, or null when it is disabled.
+///
+/// ⚠️ `ControlButton` derives disabled purely from `onTap == null`, so reading
+/// the callback IS reading the enabled state — there is no separate flag that
+/// could disagree with it.
+VoidCallback? hintOnTap(WidgetTester tester) => tester
+    .widget<ControlButton>(find.widgetWithText(ControlButton, 'Hint'))
+    .onTap;
+
+/// A puzzle whose cages cover EVERY cell, with the solution that solves it.
+///
+/// ⛔ NOT NAMED `puzzleFor`. That name is already defined independently in three
+/// test files — this one, `board/cage_paint_test.dart` and
+/// `board/sudoku_grid_test.dart` — with different coverage in each. A fourth
+/// would be indistinguishable at the call site from the partial-cover one three
+/// lines away, which is precisely the confusion this fixture exists to avoid.
+///
+/// ⚠️ THE RETURNED `puzzle.board` IS EMPTY. A win test drives the board itself —
+/// either by filling it, or (cheaper in a widget test) by handing `GameScreen` a
+/// nearly-complete board via `puzzle.copyWith(board: …)` so ONE tap completes
+/// it. Eighty-one taps to reach a win is not a test, it is a stress test.
+SolvedFixture solvedPuzzleFor(GridConfig config) {
+  final cells = _solvedCells(config);
+  final solution = Board.fromList(config, cells);
+  return (
+    puzzle: KillerPuzzle(
+      config: config,
+      cages: _rowChunkCover(config, cells),
+      board: Board.empty(config),
+      solution: solution,
+    ),
+    solution: solution,
+  );
+}
+
+/// A valid solved grid for [config], as a flat row-major cell list.
+///
+/// ⛔ CONSTRUCTED, NEVER HAND-TYPED. Eighty-one digits typed by hand are
+/// eighty-one chances to produce a grid that is *almost* valid — and an almost
+/// valid grid makes `isSolvedBy` return false for a reason that looks like a bug
+/// in the screen. The band-shifted formula below is valid for any
+/// `boxRows × boxCols` geometry, and the suite asserts that rather than assuming
+/// it.
+///
+/// The construction: shift each row by one within its band, and each band by
+/// `boxCols`. Rows are permutations because the shift is a bijection mod `size`;
+/// columns and boxes follow from the band structure.
+List<int> _solvedCells(GridConfig config) {
+  final n = config.size;
+  return [
+    for (int r = 0; r < n; r++)
+      for (int c = 0; c < n; c++)
+        ((config.boxCols * (r % config.boxRows) + (r ~/ config.boxRows) + c) %
+                n) +
+            1,
+  ];
+}
+
+/// Cages covering every cell as contiguous horizontal runs within each row.
+///
+/// ⭐ ROW-CHUNKS ARE CAGE-REPEAT-FREE BY CONSTRUCTION — the cells of a chunk
+/// share a row, and a row of a Latin square is a permutation, so their digits
+/// are distinct without any search. That is what makes a full cover cheap to
+/// author correctly.
+///
+/// ⚠️ MIRRORED FROM `engine/test/killer_puzzle_test.dart`'s `_rowChunkCages`,
+/// NOT IMPORTED — that helper is library-private and in a different package, so
+/// `app/test` cannot reach it. The shape is copied; the code is not shared.
+///
+/// ⛔ EVERY SUM IS DERIVED FROM [solved], NEVER HAND-AUTHORED. A typed sum can be
+/// silently wrong, and a wrong sum that happens to compensate for another makes
+/// a win test pass while proving nothing. A derived sum cannot.
+List<Cage> _rowChunkCover(GridConfig config, List<int> solved, {int chunk = 3}) {
+  final n = config.size;
+  final cages = <Cage>[];
+  for (int r = 0; r < n; r++) {
+    for (int c0 = 0; c0 < n; c0 += chunk) {
+      // The last chunk in a row takes the remainder. Both shipping geometries
+      // divide evenly by 3 (9 and 6), so this never fires today — it is here so
+      // a future chunk width cannot silently drop the tail of a row.
+      final end = (c0 + chunk) > n ? n : c0 + chunk;
+      final cells = [for (int c = c0; c < end; c++) (r, c)];
+      final sum = cells.fold<int>(
+        0,
+        (a, cell) => a + solved[cell.$1 * n + cell.$2],
+      );
+      cages.add(Cage(config, cells, sum));
+    }
+  }
+  return cages;
 }
