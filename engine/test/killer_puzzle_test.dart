@@ -45,6 +45,58 @@ List<Cage> _rowChunkCages(GridConfig cfg, List<int> solved, int chunk) {
   return cages;
 }
 
+/// [_rowChunkCages] with two of row 0's cages moved +1 and -1.
+///
+/// ⭐ PAIRED, NOT A SINGLE PERTURBATION, AND THAT IS THE POINT. Moving one cage
+/// alone would break `totalCageSum == size * regionSum`, so a wrong
+/// implementation that checked the AGGREGATE instead of each cage would still
+/// catch it and look correct. Moving two in opposite directions leaves the
+/// aggregate untouched, so only a genuine per-cage check can tell this grid
+/// from a solved one.
+///
+/// ⚠️ THE DIRECTIONS ARE FORCED AT 6×6 AND MUST NOT BE SWAPPED. Row 0's chunks
+/// are 6 and 15 there, which are exactly `minSumFor` and `maxSumFor` for a
+/// 3-cell cage — so the first must go UP and the second DOWN or the `Cage`
+/// factory rejects the fixture. (At 9×9 they are 12 and 21, comfortably inside
+/// 6..24.)
+List<Cage> _sumPerturbedCages(GridConfig cfg, List<int> solved, int chunk) {
+  final cages = _rowChunkCages(cfg, solved, chunk);
+  return <Cage>[
+    Cage(cfg, cages[0].cells.toList(), cages[0].sum + 1),
+    Cage(cfg, cages[1].cells.toList(), cages[1].sum - 1),
+    ...cages.skip(2),
+  ];
+}
+
+/// A complete 9×9 cover in which ONE cage spans two rows and holds a repeat.
+///
+/// `(0,0)` and `(1,5)` both hold 5 in [_solved9], and they share no row, no
+/// column and no box — so the classic peer sweep sees nothing wrong and only
+/// the CAGE, as a fourth unit kind, can catch it.
+///
+/// ⭐ EVERY CAGE SUM HERE IS THE TRUE ONE and the board is complete, so clauses
+/// 1 and 3 both pass and clause 2 is the only one that can fire. An assertion
+/// against this fixture is therefore about the cage's no-repeat role
+/// specifically, not about "something was wrong somewhere".
+List<Cage> _cageRepeatCover(GridConfig cfg, List<int> solved) {
+  int at(int r, int c) => solved[r * cfg.size + c];
+  Cage cage(List<(int, int)> cells) =>
+      Cage(cfg, cells, cells.fold(0, (a, cell) => a + at(cell.$1, cell.$2)));
+
+  return <Cage>[
+    cage(const [(0, 0), (1, 5)]), // both 5 — the repeat
+    cage(const [(0, 1), (0, 2)]),
+    cage(const [(0, 3), (0, 4), (0, 5)]),
+    cage(const [(0, 6), (0, 7), (0, 8)]),
+    cage(const [(1, 0), (1, 1), (1, 2)]),
+    cage(const [(1, 3), (1, 4)]),
+    cage(const [(1, 6), (1, 7), (1, 8)]),
+    for (int r = 2; r < cfg.size; r++)
+      for (int c0 = 0; c0 < cfg.size; c0 += 3)
+        cage([for (int c = c0; c < c0 + 3; c++) (r, c)]),
+  ];
+}
+
 KillerPuzzle _puzzle6({bool withSolution = true}) {
   final cfg = GridConfig.six();
   return KillerPuzzle(
@@ -394,6 +446,113 @@ void main() {
       expect(p.board.peersOf(2, 2).contains((3, 3)), isFalse,
           reason: 'cage membership must not leak into peersOf');
       expect(p.board.peersOf(2, 2).length, 20);
+    });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // isSolvedBy — THE CAGE-AWARE WIN CONDITION (GAME_SCREEN_DESIGN.md §3, §9.1)
+  //
+  // ⛔ THE GROUP EXISTS FOR ONE TEST. `Board.isSolved` is classic-only, so a
+  // filled grid satisfying every row, column and box while violating cage sums
+  // returns TRUE from it — and neither §6.7's grep nor CLAUDE.md's seam 4 can
+  // see that, because `isSolved` names no classic primitive and its `peersOf`
+  // call sits inside `board.dart` where it is legal. A happy-path-only suite
+  // here would pass the classic implementation unchanged and prove nothing.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  group('isSolvedBy — the cage-aware win condition', () {
+    final nine = GridConfig.classic9();
+    final six = GridConfig.six();
+
+    test('a genuine solution is solved', () {
+      expect(_puzzle9().isSolvedBy(Board.fromList(nine, _solved9)), isTrue);
+    });
+
+    test('6×6: a genuine solution is solved', () {
+      expect(_puzzle6().isSolvedBy(Board.fromList(six, _solved6)), isTrue);
+    });
+
+    test('an incomplete grid is not solved', () {
+      final board = Board.fromList(nine, _solved9)..setValue(4, 4, 0);
+      expect(_puzzle9().isSolvedBy(board), isFalse);
+      expect(Board.empty(nine).isComplete, isFalse,
+          reason: 'clause 1 is the cheap gate, nothing more');
+    });
+
+    test(
+        '⛔ classically valid but CAGE-VIOLATING is not solved — '
+        'and Board.isSolved says it IS', () {
+      final board = Board.fromList(nine, _solved9);
+      final puzzle = KillerPuzzle(
+        config: nine,
+        cages: _sumPerturbedCages(nine, _solved9, 3),
+        board: Board.empty(nine),
+      );
+
+      // ⭐ THE TRAP AND THE FIX, SIDE BY SIDE, ON THE SAME BOARD. The first
+      // assertion is why this method had to be written; the second is what it
+      // does. Reading them together is the whole justification for G2, and
+      // separating them into two tests would lose it.
+      expect(board.isSolved, isTrue,
+          reason: 'the classic check is satisfied — rows, columns and boxes '
+              'are all valid, which is exactly the false positive');
+      expect(puzzle.isSolvedBy(board), isFalse,
+          reason: 'two cages are off their targets');
+
+      // The aggregate is UNTOUCHED, so an implementation comparing
+      // totalCageSum against size * regionSum would call this solved.
+      expect(puzzle.hasConsistentSumTotal, isTrue);
+    });
+
+    test('6×6: classically valid but CAGE-VIOLATING is not solved', () {
+      final board = Board.fromList(six, _solved6);
+      final puzzle = KillerPuzzle(
+        config: six,
+        cages: _sumPerturbedCages(six, _solved6, 3),
+        board: Board.empty(six),
+      );
+      expect(board.isSolved, isTrue);
+      expect(puzzle.isSolvedBy(board), isFalse);
+      expect(puzzle.hasConsistentSumTotal, isTrue);
+    });
+
+    test('a CAGE repeat with no classic repeat is not solved', () {
+      final board = Board.fromList(nine, _solved9);
+      final puzzle = KillerPuzzle(
+        config: nine,
+        cages: _cageRepeatCover(nine, _solved9),
+        board: Board.empty(nine),
+      );
+
+      expect(board.isSolved, isTrue,
+          reason: 'no row, column or box repeats — the classic sweep is clean');
+      expect(puzzle.isSolvedBy(board), isFalse,
+          reason: 'the cage holding (0,0) and (1,5) repeats a 5, and the cage '
+              'is the fourth unit kind');
+
+      // Clause 2 in isolation: the cover is complete and every sum is true, so
+      // clauses 1 and 3 cannot be what failed.
+      expect(puzzle.coversAllCells, isTrue);
+      expect(puzzle.hasConsistentSumTotal, isTrue);
+    });
+
+    test('a PARTIAL cover trips the debug guard', () {
+      // ⚠️ THIS TEST ASSERTS THE DEBUG GUARD AND IS ONLY MEANINGFUL WITH
+      // ASSERTS ENABLED (`dart run --enable-asserts`, per CLAUDE.md's testing
+      // rule). Under a stripped run `isSolvedBy` would simply return a value,
+      // nothing would throw, and the absent throw would read as a pass — the
+      // fail-open shape, where a check that never ran reports success. Do not
+      // run this suite without asserts.
+      final puzzle = KillerPuzzle(
+        config: nine,
+        cages: _rowChunkCages(nine, _solved9, 3).take(3).toList(),
+        board: Board.empty(nine),
+      );
+      expect(puzzle.coversAllCells, isFalse, reason: 'fixture precondition');
+      expect(
+        () => puzzle.isSolvedBy(Board.fromList(nine, _solved9)),
+        throwsA(isA<AssertionError>()),
+      );
     });
   });
 }

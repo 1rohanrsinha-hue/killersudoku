@@ -189,6 +189,96 @@ class KillerPuzzle {
   /// add up.
   bool get isCompletePartition => coversAllCells && hasConsistentSumTotal;
 
+  /// True when [board] is a finished, legal solution to THIS puzzle — complete,
+  /// no repeat in any unit, and every cage on its target sum.
+  ///
+  /// ⛔ THIS IS THE WIN CONDITION, AND `Board.isSolved` IS NOT. That getter is
+  /// classic-only: completeness plus a `peersOf` sweep over rows, columns and
+  /// boxes, cage-blind by design. **A filled grid that satisfies the classic
+  /// three while violating every cage sum returns `true` from it** — invariant
+  /// #1's failure shape one layer up, in a place neither existing guard sees.
+  /// `CLAUDE.md`'s containment seam 4 names `Board.peersOf` and
+  /// `Board.isValidPlacement`, and CAGE_BOARD_DESIGN.md §6.7's grep is
+  /// `isValidPlacement\|peersOf` — and `isSolved` matches neither, because the
+  /// classic logic sits one call deeper inside `board.dart`, where it is a
+  /// LEGAL caller. See GAME_SCREEN_DESIGN.md §3.
+  ///
+  /// ⛔ NOT NAMED `isSolved`. Two exported members already carry that name with
+  /// two different meanings — `Board.isSolved` (classic) and
+  /// `CandidateGrid.isSolved` (which is `board.isComplete`, promising "solved"
+  /// and checking only "filled"). A third would make the name useless. The
+  /// chosen form also reads correctly where it is called: the puzzle judges the
+  /// board.
+  ///
+  /// ⚠️ EXHAUSTIVE ONLY ON A COMPLETE COVER, and that is a real precondition
+  /// rather than a formality. [KillerPuzzle] is deliberately permissive about
+  /// coverage, so on a partial partition clause 3 below simply does not
+  /// constrain the uncaged cells and this can return `true` for a grid no cage
+  /// vouches for. Every SERVED puzzle covers every cell by construction (KPZ1
+  /// encodes a partition; PG4 validated the pool), so the precondition is
+  /// satisfied upstream — and [coversAllCells] is asserted here to say so out
+  /// loud in debug.
+  ///
+  /// ⚠️ THE ASSERT IS [coversAllCells], NOT [isCompletePartition]. The latter
+  /// also demands [hasConsistentSumTotal], which is the GENERATOR's gate and a
+  /// different question: a puzzle whose cage sums do not total correctly is
+  /// unsolvable, not ill-formed for this check, and asserting it here would
+  /// reject legitimate inputs for an unrelated reason.
+  ///
+  /// ⛔ DELIBERATELY NOT `board == solution` ELEMENT-WISE. On a uniquely
+  /// solvable puzzle the two are equivalent — the unique solution is the only
+  /// solved grid — but that form makes winning a property of the STORED ANSWER
+  /// rather than of the grid, so a corrupt stored solution would give a wrong
+  /// verdict in both directions with nothing to catch it; and it re-couples the
+  /// win to a solution being present, which the screen deliberately keeps
+  /// independent. GAME_SCREEN_DESIGN.md §3.3 records this as rejected; the
+  /// equivalence is worth knowing as a future cross-check and building that
+  /// cross-check is not licensed by it.
+  bool isSolvedBy(Board board) {
+    assert(
+      board.config == config,
+      'Board geometry ${board.config} does not match puzzle geometry $config',
+    );
+    assert(
+      coversAllCells,
+      'isSolvedBy is exhaustive only when every cell lies in a cage; this '
+      'puzzle leaves some cell uncaged, so its cage sums cannot constrain the '
+      'whole grid',
+    );
+
+    // 1. Complete. Cheapest, and every clause below assumes it.
+    if (!board.isComplete) return false;
+
+    // 2. No repeat in ANY unit — rows, columns, boxes AND cages. Routing
+    //    through `allUnits` is what makes the cage a fourth unit kind here as
+    //    everywhere else, rather than a special case bolted on afterwards.
+    for (final unit in allUnits) {
+      final seen = <int>{};
+      for (final (r, c) in unit.cells) {
+        if (!seen.add(board.valueAt(r, c))) return false;
+      }
+    }
+
+    // 3. Every cage on its target. `Unit` carries no sum by design — it is
+    //    purely the no-repeat abstraction — so this joins back through `cages`
+    //    rather than through the unit list.
+    //
+    // ⛔ PER CAGE, NOT IN AGGREGATE. Comparing `totalCageSum` against
+    // `config.size * config.regionSum` would pass any grid whose errors cancel,
+    // and a complete board's cell total is that number no matter how the digits
+    // are arranged — so the aggregate form is not a weaker check, it is no
+    // check at all.
+    for (final cage in cages) {
+      var total = 0;
+      for (final (r, c) in cage.cells) {
+        total += board.valueAt(r, c);
+      }
+      if (total != cage.sum) return false;
+    }
+
+    return true;
+  }
+
   KillerPuzzle copyWith({Board? board, Board? solution}) => KillerPuzzle(
         config: config,
         cages: cages,
