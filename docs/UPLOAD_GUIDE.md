@@ -30,7 +30,7 @@ copy-pasted as a complete upload set without cross-referencing this section.
 
 ---
 
-## Selection screen / current front — 6 files
+## Selection screen / current front — 7 files
 
 The next chunk: choosing a `(geometry, tier)`, guarding the serve, pushing `GameScreen`.
 
@@ -42,6 +42,7 @@ The next chunk: choosing a `(geometry, tier)`, guarding the serve, pushing `Game
 | `TRANSFER_MANIFEST.md` | the three copy-adapt mechanisms every port from Splendid runs under |
 | `PG1_PACK_FORMAT.md` | the stable-id contract the seen-state record depends on |
 | `G4_DESIGN.md` | **R6** — dialogs ship dismiss-only, and terminal navigation is owed to *this* screen |
+| `AVAILABLE_BUCKETS_DESIGN.md` | the availability-guard API this screen calls — the derived alternative to a static tier list |
 
 ⚠️ **`G4_DESIGN.md` is referenced by no other doc and by nothing in `CLAUDE.md`** — only by
 `app/test/screens/game_screen_test.dart`. A session that assembles its reading list from `CLAUDE.md`
