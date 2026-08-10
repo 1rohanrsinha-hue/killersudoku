@@ -689,4 +689,217 @@ void main() {
       );
     });
   });
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // 11 — availableBuckets: WHICH (geometry, tier) PAIRS THE POOL CAN SERVE
+  //
+  // docs/AVAILABLE_BUCKETS_DESIGN.md, tests T1–T8. Written BEFORE the method,
+  // against a skeleton that threw UnimplementedError — every case below failed
+  // for that reason, and only that reason, before the body existed.
+  //
+  // ⛔ WHY THE GUARD IS DERIVED, NOT DECLARED. `serve` throws StateError for a
+  // (geometry, tier) the manifest lists no pack for, and `Difficulty` carries
+  // `beginner` and `expert` the pool cannot serve. A hand-maintained tier list
+  // in the selection screen is correct only until the pool changes; a derived
+  // one cannot be wrong about the pool because it IS the pool.
+  //
+  // ⭐ EVERY CASE BUT T7/T8 RESOLVES WITH NO PACK FILE PRESENT AT ALL. The
+  // helper hands MapPackSource an EMPTY `packs` map, whose own `readPack`
+  // throws StateError for any file — so a method that opened one fails loudly,
+  // structurally, in every case. No throwing fake was added; that is the
+  // existing MapPackSource doing what it already did.
+  // ═════════════════════════════════════════════════════════════════════════
+
+  group('11 — availableBuckets: the pool\'s bucket inventory', () {
+    // 6×6. GROUP-LOCAL because only this group needs it; `nine` is file-level
+    // because every group does. Same split group 10 makes with its `packId`.
+    final GridConfig six = GridConfig(2, 3);
+
+    /// A loader over [manifest] with NO pack files at all.
+    (PoolLoader, MapPackSource) loaderOverManifest(String manifest) {
+      final source = MapPackSource(manifest: manifest, packs: const {});
+      return (
+        PoolLoader(source: source, seen: InMemorySeenStateStore()),
+        source,
+      );
+    }
+
+    test('T1 — an empty manifest yields an EMPTY map', () async {
+      final (loader, _) = loaderOverManifest(manifestJson(const []));
+
+      expect(await loader.availableBuckets(), isEmpty);
+    });
+
+    test('T2 — a single bucket yields ONE key carrying ONE tier', () async {
+      final (loader, _) = loaderOverManifest(
+        manifestJson([('9x9-easy-s1', 'easy', 5)]),
+      );
+
+      final buckets = await loader.availableBuckets();
+
+      expect(buckets.keys.toSet(), {nine});
+      expect(buckets[nine], {Difficulty.easy});
+    });
+
+    test('T3 — tiers under ONE geometry collapse to one key', () async {
+      // ⭐ TWO `easy` PACKS, DELIBERATELY. Under Model Y a tier's pool is MANY
+      // packs, so the Set in the return type is doing real work: the second
+      // easy pack must not produce a second anything.
+      final (loader, _) = loaderOverManifest(
+        manifestJson([
+          ('9x9-easy-s1', 'easy', 5),
+          ('9x9-easy-s2', 'easy', 5),
+          ('9x9-medium-s1', 'medium', 5),
+          ('9x9-hard-s1', 'hard', 5),
+        ]),
+      );
+
+      final buckets = await loader.availableBuckets();
+
+      expect(buckets.keys.toSet(), {nine});
+      expect(
+        buckets[nine],
+        {Difficulty.easy, Difficulty.medium, Difficulty.hard},
+      );
+    });
+
+    test('T4 — ⭐ multiple geometries yield multiple KEYS', () async {
+      // ── THE CENTRAL CASE. The return type is a Map KEYED BY GEOMETRY and
+      // this is the only case that exercises the key at all.
+      //
+      // ⭐ THE TIER SETS DIFFER PER GEOMETRY ON PURPOSE. Symmetric sets would
+      // pass even if the method pooled every tier under every key — which is
+      // exactly the bug a Map is chosen to make impossible.
+      final (loader, _) = loaderOverManifest(
+        manifestJson(
+          [
+            ('9x9-easy-s1', 'easy', 5),
+            ('6x6-medium-s1', 'medium', 5),
+            ('6x6-hard-s1', 'hard', 5),
+          ],
+          perEntryGeometry: {'6x6-medium-s1': six, '6x6-hard-s1': six},
+        ),
+      );
+
+      final buckets = await loader.availableBuckets();
+
+      // ⚠️ EXACT SET EQUALITY, NEVER containsAll. A superset assertion passes
+      // when a seventh bucket appears, and a seventh bucket is precisely the
+      // event the selection screen needs to be told about.
+      expect(buckets.keys.toSet(), {nine, six});
+      expect(buckets[nine], {Difficulty.easy});
+      expect(buckets[six], {Difficulty.medium, Difficulty.hard});
+    });
+
+    test('T5 — an unrecognised but WELL-FORMED tier is SKIPPED, not thrown',
+        () async {
+      // §4.1. The manifest is appendable, so a future pack can carry a tier
+      // this client's `Difficulty` cannot name. A tier it cannot NAME is one it
+      // cannot SERVE — `serve` takes a Difficulty and there is no value to pass
+      // — so excluding it is the correct answer, not an error. Throwing would
+      // let one unknown pack leave an older client unable to list ANY bucket.
+      final (loader, _) = loaderOverManifest(
+        manifestJson([
+          ('9x9-easy-s1', 'easy', 5),
+          ('9x9-legendary-s1', 'legendary', 5),
+        ]),
+      );
+
+      final buckets = await loader.availableBuckets();
+
+      expect(buckets.keys.toSet(), {nine});
+      expect(buckets[nine], {Difficulty.easy},
+          reason: 'the unnameable tier is dropped and `easy` survives it');
+    });
+
+    test('T6 — a MALFORMED entry throws FormatException, beside a good one',
+        () async {
+      // ⛔ THE LINE IS "UNRECOGNISED", NOT "MALFORMED" (§4.1). A well-formed
+      // string that is not a Difficulty name is skipped (T5); a structurally
+      // wrong entry still throws, exactly as _buildIndex would. Skipping it
+      // would hide a corrupt manifest behind a SHORTER LIST.
+      //
+      // ⭐ THE CONTROL IS WHAT MAKES THIS "THROWS" RATHER THAN "DROPS". Each
+      // fixture carries a well-formed sibling, and the same manifest WITHOUT
+      // the malformed entry demonstrably resolves — so the throw is caused by
+      // the malformed entry and by nothing else about the fixture.
+      const good = ('9x9-easy-s1', 'easy', 5);
+      const bad = '9x9-broken-s1';
+
+      final control = loaderOverManifest(manifestJson([good])).$1;
+      expect((await control.availableBuckets())[nine], {Difficulty.easy},
+          reason: 'the sibling entry alone resolves — the fixture is sane');
+
+      for (final override in <Map<String, Object?>>[
+        {'tier': 42}, //        `tier` not a string
+        {'boxRows': 'three'}, // box dimension not an int
+        {'boxCols': 3.5}, //    box dimension a JSON number that is not an int
+      ]) {
+        final (loader, _) = loaderOverManifest(
+          manifestJson(
+            [good, (bad, 'easy', 5)],
+            fieldOverrides: {bad: override},
+          ),
+        );
+
+        await expectLater(
+          loader.availableBuckets(),
+          throwsFormatException,
+          reason: '$override must throw, not shorten the list',
+        );
+      }
+    });
+
+    test('T7 — NO pack file is opened', () async {
+      // §5. availableBuckets reads the manifest and stops. Probing availability
+      // by calling `serve` and catching StateError would build a FULL TIER
+      // INDEX per probe — up to 81 asset files for 6×6-hard — which is why the
+      // guard is an API and not a try/catch.
+      //
+      // ⭐ THE PACK IS PRESENT AND STILL NOT OPENED. An absent pack would make
+      // this pass by accident; group 7 uses the same negative-containment idiom
+      // with a real file present, for the same reason.
+      const packId = '9x9-easy-s1';
+      final source = MapPackSource(
+        manifest: manifestJson([(packId, 'easy', 1)]),
+        packs: {'packs/$packId.json': packJson(packId: packId, indices: [0])},
+      );
+      final loader = PoolLoader(source: source, seen: InMemorySeenStateStore());
+
+      await loader.availableBuckets();
+
+      expect(source.reads, isEmpty,
+          reason: 'the manifest alone answers this question');
+    });
+
+    test('T8 — the manifest is read ONCE, and the memo is SHARED with serve',
+        () async {
+      // §5. It must reach the manifest through _manifestEntries(), never
+      // _source.readManifest() directly — the direct call reintroduces the
+      // re-read the manifest-held-once fix removed.
+      //
+      // ⭐ ONE CALL CANNOT SEE THIS. A direct readManifest() also reports 1
+      // after a single call; only a SECOND observation separates them. Both are
+      // made — a second availableBuckets, and a serve — which together pin that
+      // the memo is written by this path AND shared with the other one.
+      const packId = '9x9-easy-s1';
+      final source = MapPackSource(
+        manifest: manifestJson([(packId, 'easy', 1)]),
+        packs: {'packs/$packId.json': packJson(packId: packId, indices: [0])},
+      );
+      final loader = PoolLoader(source: source, seen: InMemorySeenStateStore());
+
+      final first = await loader.availableBuckets();
+      expect(source.manifestReads, 1, reason: 'the first call reads it once');
+
+      final second = await loader.availableBuckets();
+      expect(source.manifestReads, 1,
+          reason: 'the second call reused the memo — still 1');
+      expect(second.keys.toSet(), first.keys.toSet());
+
+      await loader.serve(config: nine, tier: Difficulty.easy, now: at(0));
+      expect(source.manifestReads, 1,
+          reason: 'serve re-read it — availableBuckets bypassed the memo');
+    });
+  });
 }

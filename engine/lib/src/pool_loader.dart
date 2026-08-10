@@ -149,6 +149,99 @@ class PoolLoader {
     return ServedPuzzle(id: id, puzzle: puzzle);
   }
 
+  /// Which `(geometry, tier)` pairs the manifest lists packs for.
+  ///
+  /// ⛔ THE SELECTION SCREEN'S GUARD, DERIVED RATHER THAN DECLARED. [serve]
+  /// throws `StateError` for a `(geometry, tier)` no pack is listed for, and
+  /// `Difficulty` carries `beginner` and `expert` this pool cannot serve. A
+  /// hand-maintained tier list is correct only until the pool changes; this
+  /// cannot be wrong about the pool because it IS the pool.
+  ///
+  /// ⭐ IT OPENS NO PACK FILE — the manifest answers it alone. Probing instead
+  /// by calling [serve] and catching would build a FULL TIER INDEX per probe,
+  /// up to 81 asset files for 6x6-hard, which is why this is an API and not a
+  /// try/catch. The result is deliberately NOT memoised: the expensive half is
+  /// already held by [_packEntries], and a second memo would be a second thing
+  /// to invalidate when a top-up appends to the manifest.
+  ///
+  /// ⚠️ AN UNRECOGNISED TIER NAME IS SKIPPED, SILENTLY AND ON PURPOSE. The
+  /// manifest is appendable, so a future pack may carry a tier this client's
+  /// `Difficulty` cannot name — and a tier it cannot NAME is one it cannot
+  /// SERVE, since [serve] takes a `Difficulty` and there is no value to pass.
+  /// Excluding it is the correct answer, not an error; throwing would let one
+  /// unknown pack leave an older client unable to list ANY bucket. No log and
+  /// no assert: `engine/lib` has no logging seam, and an assert would crash on
+  /// data this contract calls legal. The drift surfaces in the SUITE instead.
+  ///
+  /// ⛔ A STRUCTURALLY WRONG ENTRY STILL THROWS. The line is UNRECOGNISED, not
+  /// MALFORMED — skipping a malformed entry would hide a corrupt manifest
+  /// behind a shorter list.
+  Future<Map<GridConfig, Set<Difficulty>>> availableBuckets() async {
+    final entries = await _manifestEntries();
+
+    // ⛔ LOCAL, THEREFORE PRIVATE TO THIS METHOD BY CONSTRUCTION — a local
+    // cannot be exported, so the string -> Difficulty direction cannot become
+    // a second definition until a second caller earns one. It is also NOT a
+    // field: the only memo on this loader stays `_packEntries`.
+    final byName = <String, Difficulty>{
+      for (final difficulty in Difficulty.values) difficulty.name: difficulty,
+    };
+
+    final buckets = <GridConfig, Set<Difficulty>>{};
+
+    for (final raw in entries) {
+      final entry = _asMap(raw, 'manifest pack entry');
+
+      // ── MALFORMED: the wrong TYPE, and it THROWS. Read-then-`is!`-then-
+      // throw, the idiom _buildIndex uses for `file` and _decode for `p`/`s`.
+      //
+      // ⛔ ONLY `tier`, `boxRows`, `boxCols` ARE READ. Never `packId`, never
+      // `file`: a packId LOOKS like it carries `9x9-easy-s…`, and parsing it
+      // would be a second definition of the id free to drift from
+      // `formatPuzzleId` (F1). The manifest carries geometry as first-class
+      // fields, so there is no motive to.
+      final tier = entry['tier'];
+      if (tier is! String) {
+        throw const FormatException('manifest entry: `tier` must be a string');
+      }
+      final boxRows = entry['boxRows'];
+      if (boxRows is! int) {
+        throw const FormatException('manifest entry: `boxRows` must be an int');
+      }
+      final boxCols = entry['boxCols'];
+      if (boxCols is! int) {
+        throw const FormatException('manifest entry: `boxCols` must be an int');
+      }
+
+      // ── UNRECOGNISED: the right type, an unknown NAME, and it SKIPS.
+      //
+      // ⭐ A NULL-RETURNING LOOKUP, NEVER `Difficulty.values.byName` IN A TRY.
+      // `byName` throws `ArgumentError` for an unknown name, so catching it
+      // would put a catch around this region — and a catch cannot tell the
+      // unknown name it is FOR from anything else thrown inside it. The two
+      // outcomes must not collapse, so they are decided by two different
+      // mechanisms: a TYPE TEST that throws, then a MAP LOOKUP that returns
+      // null. Nothing here catches anything.
+      //
+      // ⚠️ AND THE TYPE CHECKS RUN FIRST, WHICH IS LOAD-BEARING RATHER THAN
+      // TIDY: an entry with an unnameable tier AND a malformed box dimension
+      // still throws. Skipping before validating would let a corrupt entry
+      // hide behind an unknown tier name.
+      final difficulty = byName[tier];
+      if (difficulty == null) continue;
+
+      // ⭐ GEOMETRY IS CONSTRUCTED HERE, IN THE ENGINE, from the manifest's own
+      // ints (invariant #4). Returning raw ints would push box-shape
+      // arithmetic into widget code, where it can be wrong silently for
+      // exactly one grid size. The region lists are `late final` and take no
+      // part in equality, so a config per entry is two int fields.
+      (buckets[GridConfig(boxRows, boxCols)] ??= <Difficulty>{})
+          .add(difficulty);
+    }
+
+    return buckets;
+  }
+
   /// Next-unseen, else least-recently-served.
   String _select(_TierIndex index) {
     // `ids` is ascending, so the first unseen one IS the lexicographically
