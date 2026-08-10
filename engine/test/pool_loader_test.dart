@@ -136,11 +136,67 @@ String packJson({
 }
 
 /// A manifest listing [entries] as `(packId, tier, count)`.
+///
+/// ── The per-entry knobs (availableBuckets, docs/AVAILABLE_BUCKETS_DESIGN.md
+///    step 0) ───────────────────────────────────────────────────────────────
+///
+/// ⛔ OPTIONAL PARAMETERS, NOT A FORKED BUILDER — [packJson]'s rule above,
+/// applied one level up. A second manifest builder would be the drift
+/// pack_fixture.dart's header records, at the manifest instead of the record.
+///
+/// Both maps are keyed by `packId` — unique within a manifest, and already in
+/// the caller's tuple. Both default to empty, and with both empty this emits
+/// exactly what it emitted before they existed: one [config] geometry across
+/// every entry, every field at its PG1 type, in PG1 key order.
 String manifestJson(
   List<(String, String, int)> entries, {
   GridConfig? config,
+
+  /// Geometry for INDIVIDUAL entries. An entry whose `packId` is a key here
+  /// uses that geometry; every other entry falls through to [config].
+  ///
+  /// ⭐ AN OVERRIDE MAP, NOT A WIDER TUPLE AND NOT A PARALLEL LIST. Widening
+  /// the tuple would break every existing call site; a parallel list would
+  /// couple two arguments BY POSITION and let their lengths disagree — the
+  /// position-as-identity coupling test 3 in this file exists to reject.
+  Map<String, GridConfig> perEntryGeometry = const {},
+
+  /// Raw values written over a computed entry: `packId → {field → value}`.
+  ///
+  /// The malformed-manifest knob (design §4.1): `{'tier': 42}` writes a
+  /// non-String tier, `{'boxRows': 'three'}` a non-int box dimension. Typed
+  /// `Object?` and written VERBATIM — [packJson]'s `solutionOverride` idiom.
+  ///
+  /// ⚠️ PER-ENTRY, AND THAT IS THE POINT. The claim under test is that a
+  /// malformed entry THROWS rather than being dropped from the list, so the
+  /// fixture must be able to sit one beside a well-formed one.
+  ///
+  /// ⚠️ NAME A FIELD THE ENTRY ALREADY CARRIES. An existing key is updated in
+  /// place, so PG1 key order is preserved; an unrecognised name APPENDS
+  /// instead, leaving the real field well-formed — a malformed-entry test then
+  /// sees no throw and fails, rather than passing for the wrong reason.
+  ///
+  /// ⛔ It cannot OMIT a key. Absent-vs-wrong-type parity with [packJson]'s
+  /// `omitSolution` wants its own knob, added deliberately by whoever needs it;
+  /// §4.1 names only the wrong-type case.
+  Map<String, Map<String, Object?>> fieldOverrides = const {},
 }) {
   final geometry = config ?? nine;
+
+  // ⚠️ A KEY NAMING NO ENTRY IS A TYPO, AND A SILENT ONE: the override simply
+  // never applies, so the fixture builds the DEFAULT manifest under a name that
+  // claims otherwise. Asserts are live here — CLAUDE.md's testing rule runs the
+  // engine suite under `dart run --enable-asserts`.
+  final packIds = {for (final (packId, _, _) in entries) packId};
+  assert(
+    perEntryGeometry.keys.every(packIds.contains),
+    'perEntryGeometry names a packId that is not in entries',
+  );
+  assert(
+    fieldOverrides.keys.every(packIds.contains),
+    'fieldOverrides names a packId that is not in entries',
+  );
+
   return jsonEncode(<String, dynamic>{
     'manifestFormatVersion': 1,
     'manifestRevision': 1,
@@ -151,12 +207,12 @@ String manifestJson(
         <String, dynamic>{
           'packId': packId,
           'tier': tier,
-          'boxRows': geometry.boxRows,
-          'boxCols': geometry.boxCols,
+          'boxRows': (perEntryGeometry[packId] ?? geometry).boxRows,
+          'boxCols': (perEntryGeometry[packId] ?? geometry).boxCols,
           'count': count,
           'file': 'packs/$packId.json',
           'fileHash': 'AAAAAAAAAAAAAAAAAAAAAA',
-        },
+        }..addAll(fieldOverrides[packId] ?? const {}),
     ],
   });
 }
