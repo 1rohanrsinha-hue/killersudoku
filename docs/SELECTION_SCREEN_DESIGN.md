@@ -497,6 +497,28 @@ error experiences for three build defects.
 `Column` — header, `GRID SIZE` label, the size row, `DIFFICULTY` label, the chip `Wrap`, `Spacer`,
 then full-width Play at the bottom.
 
+⚠️ **AS BUILT, THE `AppBackground` LINK OF THAT CHAIN IS DEFERRED — RECORDED HERE SO IT IS NOT
+RE-DERIVED.** The chain above faithfully describes **Splendid**, which ships its wallpaper JPGs.
+**Killer does not:** the images are not in this repo and `app/pubspec.yaml` declares no
+`assets/wallpapers/` entry, so a non-`none` `appWallpaperNotifier` makes `AppBackground` call
+`Image.asset` on a missing file. ⛔ **`CLAUDE.md` wins on conflict, and `CLAUDE.md` is what records
+both the unshipped assets and that trap.**
+
+**So every Killer screen built to date uses a plain `Scaffold` and refuses `AppBackground`** —
+`shell_placeholder_screen.dart`, `game_screen.dart`, and `selection_screen.dart` as built at
+`8cba345` — each saying so at its own site. ⚠️ **The cost is the same at each and is named there:**
+`AppBackground` also supplies the system-bar overlay style for an AppBar-less screen, so these
+screens have none.
+
+⚠️ **AND THE CONCRETE COST OF "RESTORING" IT EARLY IS WHY THIS IS A DEFERRAL RATHER THAN A
+PREFERENCE:** `widget_test.dart` activates `AppWallpaper.beachSunset` and pumps `SudokuApp`, so
+wrapping this screen would turn §11's S3 — deliberately alone, deliberately one line — into a
+one-line swap plus a test repair.
+
+⭐ **THE DESIGN INTENT STANDS; ONLY ITS LITERAL EXECUTION IS DEFERRED.** The chain resumes when the
+wallpaper assets ship — **as ONE later commit across them all**, which is precisely why they were
+kept identical on this point rather than letting this screen diverge alone.
+
 ⛔ **THE HEADER'S ICON ROW DOES NOT PORT — Rules, Statistics and Settings do not exist.** The
 wordmark and subtitle port as shape; their strings are a product call, not this design's.
 
