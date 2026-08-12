@@ -47,6 +47,7 @@ import 'package:killer_engine/engine.dart';
 
 import '../pool/asset_pack_source.dart';
 import '../pool/seen_state_store_prefs.dart';
+import 'selection_controls.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
 class SelectionScreen extends StatefulWidget {
@@ -67,22 +68,25 @@ class SelectionScreen extends StatefulWidget {
 }
 
 class _SelectionScreenState extends State<SelectionScreen> {
-  // ── §4.1's inventory, as far as S1b has readers for ──────────────────────
+  // ── §4.1's inventory, as far as S1c has readers for ──────────────────────
   //
-  // ⚠️ §4.1's SIX FIELDS ARRIVE WITH THEIR READERS, AND THAT IS ONE MECHANICAL
-  // POLICY WITH TWO FORMS RATHER THAN TWO DECISIONS. Dart reports a private
-  // field that is never read (`unused_field`), which is a warning and therefore
-  // an analyze-0 failure, so the inventory cannot be front-loaded whole.
+  // ⚠️ §4.1's SIX FIELDS ARRIVE WITH THEIR READERS. Dart reports a private field
+  // that is never read (`unused_field`), which is a warning and therefore an
+  // analyze-0 failure, so the inventory cannot be front-loaded whole.
   //
-  //   THREE ARE OMITTED — no writer and no reader yet: `_config` and `_tier`
-  //   are written by the seeding S1c builds and read by the derived rows S1c
-  //   builds; `_starting` is written and read only by S2's `_onPlay`.
+  //   ONE IS STILL OMITTED — `_starting`, written and read only by S2's
+  //   `_onPlay`. It has neither here.
   //
-  //   TWO ARE PRESENT, WRITTEN, AND ANNOTATED — `_loader` and `_buckets` are
-  //   what `_init` exists to produce, so dropping either would gut the mount
-  //   seam to satisfy a linter. Each carries `// ignore: unused_field` naming
-  //   the reader that arrives later. ⛔ The ignore binds to the line directly
+  //   ONE IS STILL ANNOTATED — `_loader`. S1c's derived rows read `_buckets`
+  //   but NOT the loader, so S2's `_onPlay` is still its first reader and its
+  //   `// ignore: unused_field` stays. ⛔ The ignore binds to the line directly
   //   below it: do not insert a blank line between it and the declaration.
+  //
+  //   ⚠️ AN IGNORE THAT SHOULD GO LOOKS EXACTLY LIKE ONE THAT SHOULD STAY, AND
+  //   THAT IS WHY THIS IS WRITTEN DOWN. An UNNECESSARY ignore is SILENT in
+  //   analyze — it does not fail, it rots as false documentation. `_buckets`
+  //   lost its ignore at S1c the moment the rows read it; whoever gives
+  //   `_loader` its first reader must delete the other one in the same commit.
 
   /// The one loader, built at mount and kept for this screen's life (§3).
   ///
@@ -90,9 +94,10 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// because that is what answers `availableBuckets()`; building a SECOND one
   /// per tap while this one is still alive would be stranger, not simpler.
   ///
-  /// S2's `_onPlay` is this field's first READER — it serves every game through
-  /// this exact instance, which is what makes a repeat game in the same tier
-  /// cost ~0 ms instead of re-reading up to 81 packs.
+  /// S2's `_onPlay` is STILL this field's first READER — S1c's derived rows read
+  /// `_buckets`, not the loader — and it will serve every game through this
+  /// exact instance, which is what makes a repeat game in the same tier cost
+  /// ~0 ms instead of re-reading up to 81 packs.
   // ignore: unused_field
   PoolLoader? _loader;
 
@@ -102,11 +107,25 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// is null, which at 0.9 ms after the store load is a state gone before or
   /// during the first frame.
   ///
-  /// S1c's derived rows are this field's first READERS — the size options from
-  /// its keys, the chips from `_buckets[_config]`. S2 adds a second: Play's
-  /// enablement guard.
-  // ignore: unused_field
+  /// ⭐ ITS READERS ARRIVED AT S1c AND THE `// ignore: unused_field` WENT WITH
+  /// THEM: the size options come from its keys and the chips from
+  /// `_buckets[_config]`, so it is read on every build. S2 adds a third reader,
+  /// Play's enablement guard.
   Map<GridConfig, Set<Difficulty>>? _buckets;
+
+  /// The chosen geometry — ⛔ a `GridConfig`, never Splendid's `int _gridSize`.
+  ///
+  /// That type change is `AVAILABLE_BUCKETS_DESIGN.md` §1.2 landing: the Map is
+  /// keyed by `GridConfig` and `serve` takes one, so the
+  /// `_gridSize == 9 ? classic9() : six()` construction Splendid performs at two
+  /// sites disappears entirely. Keeping an `int` would reintroduce geometry
+  /// arithmetic in widget code, which invariant #4 exists to prevent.
+  ///
+  /// Null until the seeding runs (§4.3) — ⛔ never a field initialiser.
+  GridConfig? _config;
+
+  /// The chosen tier. Null until the seeding runs (§4.3), for the same reason.
+  Difficulty? _tier;
 
   /// A mount failure, held and rendered rather than swallowed (§2.2).
   Object? _initError;
@@ -160,6 +179,17 @@ class _SelectionScreenState extends State<SelectionScreen> {
       setState(() {
         _loader = loader;
         _buckets = buckets;
+        // ── §4.3 — THE INITIAL SELECTION, SEEDED FROM THE MAP ──────────────
+        //
+        // ⛔ NOT FIELD INITIALISERS. Splendid defaults `_gridSize = 9` and
+        // `_difficulty = Difficulty.medium` before it knows anything, and a
+        // default chosen before the Map is in hand presumes an availability
+        // nothing has confirmed. §4.2 renders nothing selectable anyway, so
+        // there is no window in which a pre-seeded value would be visible — it
+        // buys nothing and risks a selection the pool cannot serve.
+        final config = _seedConfig(buckets);
+        _config = config;
+        _tier = _preferred(buckets[config]!, Difficulty.medium);
       });
     } catch (error) {
       // ⛔ CAUGHT AND RENDERED, BECAUSE THE DEFAULT IS THE WORST OUTCOME (§2.2).
@@ -224,6 +254,11 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// NOT GROW: §1.1 closed it as a formality, and anything richer is optimising
   /// a window nobody can see.
   Widget _body(ColorScheme cs) {
+    // ⚠️ READ ONCE INTO A LOCAL, so the two derived rows cannot disagree about
+    // whether the Map has landed and the null gate is expressed in one place.
+    // A `null` here is §4.2's pre-resolve state: both rows are simply ABSENT,
+    // which is the honest form of it — not a spinner, and not an empty box.
+    final buckets = _buckets;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -258,15 +293,11 @@ class _SelectionScreenState extends State<SelectionScreen> {
         const SizedBox(height: 36),
         _SectionLabel(text: 'GRID SIZE', color: cs.onSurfaceVariant),
         const SizedBox(height: 12),
-        // ⛔ THE GRID-SIZE ROW LANDS AT S1c — a `Row` of `Expanded` `SizeOption`s
-        // built from `_buckets!.keys` sorted on `size`, NEVER from two hardcoded
-        // options. Nothing renders here in S1b.
+        if (buckets != null) _sizeOptions(buckets),
         const SizedBox(height: 36),
         _SectionLabel(text: 'DIFFICULTY', color: cs.onSurfaceVariant),
         const SizedBox(height: 12),
-        // ⛔ THE CHIP `Wrap` LANDS AT S1c — `_buckets![_config]` sorted on
-        // `Difficulty.index`. That one line is what replaces Splendid's
-        // `_difficulties9x9` / `_difficulties6x6`. Nothing renders here in S1b.
+        if (buckets != null) _difficultyChips(buckets),
         const Spacer(),
         SizedBox(
           width: double.infinity,
@@ -292,6 +323,90 @@ class _SelectionScreenState extends State<SelectionScreen> {
         ),
       ],
     );
+  }
+
+  /// §5.1's first derived list — one option per geometry the pool carries.
+  ///
+  /// ⛔ FROM THE MAP'S KEYS, NEVER A HARDCODED PAIR. Splendid writes
+  /// `_SizeOption(size: 6, …)` and `_SizeOption(size: 9, …)` literally into a
+  /// `Row`; deriving from the keys is what stops the screen re-declaring half of
+  /// what it just derived (`AVAILABLE_BUCKETS_DESIGN.md` §8).
+  ///
+  /// ⚠️ A `Row` of `Expanded`s is right for the two geometries the pool ships
+  /// and would read badly past about three. Stated so a third geometry is a
+  /// layout decision someone makes, not a silent cramping.
+  Widget _sizeOptions(Map<GridConfig, Set<Difficulty>> buckets) {
+    final configs = buckets.keys.toList()
+      ..sort((a, b) => a.size.compareTo(b.size));
+    return Row(
+      children: [
+        for (final (index, config) in configs.indexed) ...[
+          if (index != 0) const SizedBox(width: 12),
+          Expanded(
+            child: SizeOption(
+              config: config,
+              // Value equality on (boxRows, boxCols) — `GridConfig` defines
+              // `operator ==`, which is also what makes it a legal Map key.
+              selected: config == _config,
+              onTap: () => _onGridSizeChanged(config),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// §5.1's second derived list — the tiers this geometry can serve.
+  ///
+  /// ⭐ `buckets[_config]` IS THE SINGLE LINE THAT REPLACES `_difficulties9x9`
+  /// AND `_difficulties6x6`.
+  ///
+  /// ⚠️ THE SORT IS THE CALLER'S JOB BY DESIGN. `availableBuckets()` returns a
+  /// `Set<Difficulty>`, unordered because the manifest's entry order is a build
+  /// artifact rather than a difficulty ranking; `tier_table.dart` documents the
+  /// enum's ordinal as meaningful (easiest → hardest), so the ordinal is what
+  /// the chips are sorted on. Returning a `List` from the engine to fake an
+  /// order the manifest does not carry was rejected there for this reason.
+  Widget _difficultyChips(Map<GridConfig, Set<Difficulty>> buckets) {
+    final tiers = (buckets[_config] ?? const <Difficulty>{}).toList()
+      ..sort((a, b) => a.index.compareTo(b.index));
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final tier in tiers)
+          DifficultyChip(
+            difficulty: tier,
+            selected: tier == _tier,
+            onTap: () => setState(() => _tier = tier),
+          ),
+      ],
+    );
+  }
+
+  /// The grid-size tap.
+  ///
+  /// ⚠️ S1c SETS THE GEOMETRY AND NOTHING ELSE, AND THE METHOD EXISTS NAMED SO
+  /// THAT STAYS TRUE CHEAPLY. §5.2's re-validation — `_tier = _preferred(
+  /// _buckets![next], _tier!)` — is S1d, and it inserts as ONE line into this
+  /// body rather than re-shaping a closure into a method.
+  ///
+  /// ⛔ SPLENDID'S 6×6-EXPERT FIXUP IS DEAD AND MUST NOT PORT. Its
+  /// `_onGridSizeChanged` demotes a selected Expert to Hard when the player
+  /// switches to 6×6 — a second expression of a rule its `_difficulties6x6` list
+  /// already expressed by omission. Under a derived list Expert is never offered
+  /// on either geometry, so the fixup has nothing to correct. What replaces it
+  /// is a different job: asking the Map whether the CURRENT tier survives the
+  /// NEW geometry, whatever either is.
+  ///
+  /// ⚠️ THE TRANSIENT THIS SHIPS UNTIL S1d, STATED RATHER THAN DISCOVERED: a
+  /// geometry switch does not re-validate the tier. It is unreachable against
+  /// the shipped pool — the six buckets are symmetric, so every tier survives
+  /// every switch — and on an asymmetric synthetic manifest it means the
+  /// selected chip renders unselected. No crash, no wrong puzzle, and Play is
+  /// disabled anyway.
+  void _onGridSizeChanged(GridConfig next) {
+    setState(() => _config = next);
   }
 }
 
@@ -372,4 +487,83 @@ class _MountErrorSurface extends StatelessWidget {
       ],
     );
   }
+}
+
+/// §4.3's geometry seed: the flagship if the pool carries it, else the smallest.
+///
+/// ⭐ THE ONE `GridConfig` CONSTRUCTED IN THIS FILE, AND IT IS A PROBE AGAINST
+/// THE MAP'S KEYS — never the source of an option. Splendid's default is 9×9 and
+/// Killer's flagship is 9×9, but it is CHECKED rather than assumed: a pool
+/// without 9×9 clamps to the smallest geometry present instead of seeding a
+/// selection the Map cannot serve.
+///
+/// ⚠️ AN EMPTY MAP THROWS, AND THAT IS A FOURTH ENTRY ON §2.2's LIST RATHER THAN
+/// A NEW BEHAVIOUR. `availableBuckets()` returns an empty Map for a manifest
+/// listing no packs, which is a BUILD DEFECT of exactly the kind §2.2 already
+/// covers — so it throws with a sentence, inside `_init`'s `try`, and lands on
+/// the same terminal surface. ⛔ Without this the next line would throw `Bad
+/// state: No element`, which says nothing to whoever has to fix it.
+GridConfig _seedConfig(Map<GridConfig, Set<Difficulty>> buckets) {
+  if (buckets.isEmpty) {
+    throw StateError(
+      'the manifest lists no packs, so the pool can serve nothing — a build '
+      'defect rather than a runtime condition',
+    );
+  }
+  final flagship = GridConfig.classic9();
+  if (buckets.containsKey(flagship)) return flagship;
+  final configs = buckets.keys.toList()
+    ..sort((a, b) => a.size.compareTo(b.size));
+  return configs.first;
+}
+
+/// §4.4's ONE preference rule, stated ONCE here and used TWICE.
+///
+/// ```
+/// preferred(available, want) =
+///     want if available contains want,
+///     else the member of `available` minimising |index - want.index|,
+///     ties broken toward the EASIER member (lower index)
+/// ```
+///
+/// Its call sites are the §4.3 seeding (S1c) and §5.2's re-validation on a
+/// geometry change (S1d). ⛔ ONE RULE, TWO CALL SITES — two rules that agree
+/// until they don't are the defect this shape exists to prevent, the same
+/// discipline `STEP8_POOL_LOADER.md`'s ORDERING section applies to its own
+/// comparison rule.
+///
+/// **Ties break toward the easier side** because serving a HARDER puzzle than
+/// the player selected is the worse error — the one direction the player cannot
+/// recover from without noticing mid-game — and because that is what Splendid's
+/// now-dead 6×6 Expert→Hard fixup did.
+///
+/// ⛔ THE MINIMISING BRANCH CANNOT FIRE AGAINST THE SHIPPED POOL, SO NEITHER IT
+/// NOR THE TIE-BREAK IS VALIDATED BY ANYTHING THAT SHIPS. The six buckets are
+/// symmetric — every tier the pool carries is carried on BOTH geometries — so
+/// `available` always contains `want` and this returns at its first clause every
+/// time. The branch is reached only by a synthetic manifest.
+/// ⚠️ IT IS THEREFORE CHOSEN ON PRINCIPLE, NOT MEASURED OR OBSERVED. If a future
+/// pool is ever asymmetric, this clause decides what the player gets and will be
+/// firing for the first time. ⛔ A passing test proves the clamp HAPPENS, not
+/// that easier-on-a-tie is the behaviour a player wants.
+///
+/// ⭐ NO EMPTY BRANCH, AND THAT IS SAFE BY CONSTRUCTION RATHER THAN BY AN
+/// ASSUMPTION ABOUT THE POOL: `availableBuckets()` creates a Map key only in the
+/// same expression that adds a difficulty to it, so no key can map to an empty
+/// set.
+Difficulty _preferred(Set<Difficulty> available, Difficulty want) {
+  if (available.contains(want)) return want;
+  final candidates = available.toList()
+    ..sort((a, b) => a.index.compareTo(b.index));
+  var best = candidates.first;
+  for (final candidate in candidates) {
+    // ⭐ ASCENDING ORDER PLUS A STRICT `<` IS THE TIE-BREAK, expressed as a
+    // property of the loop rather than as a second rule: an equal distance never
+    // displaces the incumbent, and the incumbent is always the lower index.
+    if ((candidate.index - want.index).abs() <
+        (best.index - want.index).abs()) {
+      best = candidate;
+    }
+  }
+  return best;
 }

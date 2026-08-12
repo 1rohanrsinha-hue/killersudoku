@@ -1,8 +1,9 @@
-// The selection screen's mount seam and failure surface — S1b.
+// The selection screen — the mount seam, the failure surface, and the derived
+// lists. S1b + S1c.
 //
-// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1 and T8. ⛔ T2-T5 (the derived
-// lists, the seeding, the clamp) land with S1c/S1d and T6/T7/T9/T10 with S2 —
-// this file grows, it is not final.
+// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T5 and T8. ⛔ T4 (the
+// clamp on a geometry change) lands with S1d and T6/T7/T9/T10 with S2 — this
+// file grows, it is not final.
 //
 // ⭐ THE SEAM IS THE SCREEN'S ONE `@visibleForTesting` CONSTRUCTOR PARAMETER: an
 // already-built PoolLoader. Supplying it skips BOTH the store load and the real
@@ -12,13 +13,18 @@
 // idiom `asset_pack_source_test.dart` established — plus the engine's own
 // `InMemorySeenStateStore`.
 //
-// ⚠️ T1's "no size options, no chips" CLAUSES ARE VACUOUS AT S1b AND ARE KEPT
-// ANYWAY. Nothing in the screen renders a SizeOption or a DifficultyChip yet, so
-// today they assert an absence that no code could produce. They become
-// load-bearing the moment S1c builds the derived rows, which is exactly when a
-// regression could put options on screen before `_buckets` resolves. Kept and
-// labelled rather than added later, so the pre-resolve state is never the one
-// state nobody wrote a test for.
+// ⭐ T1's "no size options, no chips" CLAUSES ARE LIVE AS OF S1c — they were
+// written vacuous at S1b and labelled as such, and the derived rows are what
+// made them real. The screen now CAN render both, and the only thing keeping
+// them off the pre-resolve frame is the `_buckets != null` gate those clauses
+// test. Written before the code that could fail them, which is why the
+// pre-resolve state was never the one state nobody had a test for.
+//
+// ⛔ AND T1's SECOND CASE WAS DELETED AT S1c, NOT LEFT ALONGSIDE T2. It asserted
+// that nothing selectable rendered even after the Map landed — true only while
+// the rows did not exist. Its own comment named T2 as its replacement; keeping
+// both would have left one test asserting the absence of what the other asserts
+// the presence of.
 
 import 'dart:convert';
 
@@ -56,8 +62,8 @@ class _FakeAssetBundle extends CachingAssetBundle {
 ///
 /// ⚠️ ONLY THE THREE FIELDS `availableBuckets()` READS ARE LOAD-BEARING —
 /// `tier`, `boxRows`, `boxCols`. The rest are present so the entry is shaped
-/// like a real one; nothing in S1b opens a pack, and `availableBuckets()`
-/// deliberately never touches `packId` or `file`.
+/// like a real one; nothing in these tests opens a pack, and
+/// `availableBuckets()` deliberately never touches `packId` or `file`.
 String _manifest(List<(String tier, int boxRows, int boxCols)> entries) {
   return jsonEncode({
     'manifestFormatVersion': 1,
@@ -70,7 +76,7 @@ String _manifest(List<(String tier, int boxRows, int boxCols)> entries) {
           'boxCols': entry.$3,
           'count': 1,
           'file': 'packs/pack-$index.json',
-          'fileHash': 'unused-in-s1b',
+          'fileHash': 'unread-here',
         },
     ],
   });
@@ -91,6 +97,36 @@ Widget host(PoolLoader loader) => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
       home: SelectionScreen(loader: loader),
     );
+
+/// The tiers actually rendered, IN RENDER ORDER.
+///
+/// ⚠️ ORDER-PRESERVING ON PURPOSE — `widgetList` walks the tree in child order,
+/// so this is what the player sees left-to-right, which is the half of T2 a
+/// set-equality assertion would silently drop.
+List<Difficulty> renderedTiers(WidgetTester tester) => tester
+    .widgetList<DifficultyChip>(find.byType(DifficultyChip))
+    .map((chip) => chip.difficulty)
+    .toList();
+
+/// The tier the screen seeded, read off the chip that renders selected.
+Difficulty? selectedTier(WidgetTester tester) {
+  for (final chip in tester.widgetList<DifficultyChip>(
+    find.byType(DifficultyChip),
+  )) {
+    if (chip.selected) return chip.difficulty;
+  }
+  return null;
+}
+
+/// The grid size the screen seeded, read off the option that renders selected.
+int? selectedSize(WidgetTester tester) {
+  for (final option in tester.widgetList<SizeOption>(
+    find.byType(SizeOption),
+  )) {
+    if (option.selected) return option.config.size;
+  }
+  return null;
+}
 
 void main() {
   // ══════════════════════════════════════════════════════════════════════════
@@ -113,7 +149,9 @@ void main() {
       expect(find.text('GRID SIZE'), findsOneWidget);
       expect(find.text('DIFFICULTY'), findsOneWidget);
 
-      // Vacuous at S1b, load-bearing at S1c — see the file header.
+      // ⭐ LIVE AS OF S1c: the screen renders both from `_buckets`, so this is
+      // the `_buckets != null` gate holding on the pre-resolve frame — §4.2's
+      // actual guarantee, not a placeholder.
       expect(find.byType(SizeOption), findsNothing);
       expect(find.byType(DifficultyChip), findsNothing);
 
@@ -126,22 +164,169 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+  });
 
-    testWidgets('and still nothing selectable once the map lands',
-        (tester) async {
-      // The same screen, allowed to resolve. ⛔ THIS IS NOT T2: it asserts that
-      // S1b renders no derived rows AT ALL, which is the S1c boundary holding,
-      // not that the right chips appear. T2 replaces this when the rows exist.
-      await tester.pumpWidget(host(_loaderOver(
-        _manifest([('easy', 3, 3), ('medium', 3, 3)]),
-      )));
+  // ══════════════════════════════════════════════════════════════════════════
+  // T2 — the derived chip list (§5.1)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T2 — the difficulty chips', () {
+    testWidgets('are exactly the Map\'s set for the seeded geometry, in '
+        'Difficulty.index order', (tester) async {
+      // Deliberately NOT in index order in the manifest — the entry order of a
+      // manifest is a build artifact, and the sort is the screen's job.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('hard', 3, 3),
+        ('easy', 3, 3),
+        ('medium', 3, 3),
+      ]))));
       await tester.pumpAndSettle();
 
-      expect(find.byType(SizeOption), findsNothing);
-      expect(find.byType(DifficultyChip), findsNothing);
-      final play = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
-      expect(play.onPressed, isNull);
-      expect(tester.takeException(), isNull);
+      expect(renderedTiers(tester),
+          [Difficulty.easy, Difficulty.medium, Difficulty.hard],
+          reason: 'easiest → hardest, off Difficulty.index, whatever order the '
+              'manifest listed them in');
+    });
+
+    testWidgets('carry no tier the manifest does not list', (tester) async {
+      // ⛔ THE GUARD'S WHOLE POINT. `Difficulty` carries `beginner` and `expert`
+      // and the shipped pool has packs for neither, so a chip list that came
+      // from the ENUM rather than from the MAP would offer two tiers `serve`
+      // throws `StateError` for.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('medium', 3, 3),
+        ('hard', 3, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(renderedTiers(tester), isNot(contains(Difficulty.beginner)));
+      expect(renderedTiers(tester), isNot(contains(Difficulty.expert)));
+      expect(find.byType(DifficultyChip), findsNWidgets(3));
+    });
+
+    testWidgets('follow the SELECTED geometry, not the whole pool',
+        (tester) async {
+      // 9×9 carries easy+hard; 6×6 carries medium only. The seed picks 9×9, so
+      // the chips must be 9×9's two — `buckets[_config]`, never `buckets.values`
+      // flattened.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('hard', 3, 3),
+        ('medium', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(renderedTiers(tester), [Difficulty.easy, Difficulty.hard]);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T3 — the derived size options (§5.1)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T3 — the grid-size options', () {
+    testWidgets('a one-geometry manifest renders exactly ONE option',
+        (tester) async {
+      // ⛔ THE HARDCODED-PAIR TEST. Splendid writes two `_SizeOption`s into a Row
+      // literally; a port that kept that shape renders 6×6 AND 9×9 here and
+      // offers a geometry the pool cannot serve.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 2, 3),
+        ('medium', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SizeOption), findsOneWidget);
+      expect(tester.widget<SizeOption>(find.byType(SizeOption)).config.size, 6);
+    });
+
+    testWidgets('two geometries render both, smallest first', (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('easy', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      final sizes = tester
+          .widgetList<SizeOption>(find.byType(SizeOption))
+          .map((option) => option.config.size)
+          .toList();
+      expect(sizes, [6, 9], reason: 'sorted ascending on size');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T5 — the seeded selection (§4.3) and the preference rule (§4.4)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T5 — seeding', () {
+    testWidgets('picks 9×9 when the pool carries it', (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('medium', 3, 3),
+        ('medium', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(selectedSize(tester), 9,
+          reason: 'classic9() is a PROBE against the keys — checked, not '
+              'assumed, but 9×9 is the flagship when present');
+    });
+
+    testWidgets('clamps to the smallest geometry when 9×9 is absent',
+        (tester) async {
+      // ⛔ THE REASON THE PROBE IS GATED ON `containsKey`. An ungated default of
+      // 9×9 would seed a selection this Map cannot serve.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('medium', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(selectedSize(tester), 6);
+    });
+
+    testWidgets('picks medium when the geometry carries it', (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('medium', 3, 3),
+        ('hard', 3, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(selectedTier(tester), Difficulty.medium,
+          reason: 'preferred() returns at its FIRST clause — the only branch '
+              'the shipped symmetric pool ever reaches');
+    });
+
+    testWidgets('⭐ clamps toward the EASIER tier on a tie when medium is absent',
+        (tester) async {
+      // ⭐ THE ONE CASE THAT REACHES §4.4's MINIMISING BRANCH AND ITS TIE-BREAK.
+      // want = medium (index 2); easy (1) and hard (3) are both distance 1, so
+      // the tie decides — and it must resolve to EASY, because serving a HARDER
+      // puzzle than the player chose is the error they cannot recover from
+      // without noticing mid-game.
+      //
+      // ⛔ THIS PASSING PROVES THE CLAMP HAPPENS, NOT THAT EASIER-ON-A-TIE IS
+      // RIGHT. The direction is chosen on principle; no shipped configuration
+      // exercises it.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('hard', 3, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(selectedTier(tester), Difficulty.easy);
+    });
+
+    testWidgets('clamps to the NEAREST tier when there is no tie',
+        (tester) async {
+      // want = medium (2); hard (3) is distance 1, expert (4) is distance 2 —
+      // so the minimising branch decides without the tie-break, which is what
+      // separates "nearest" from "always the easiest".
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('hard', 3, 3),
+        ('expert', 3, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      expect(selectedTier(tester), Difficulty.hard);
     });
   });
 
