@@ -158,14 +158,13 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// Resolve the store, the loader and the availability Map (§2.1).
   ///
   /// ⚠️ NO `WidgetsFlutterBinding.ensureInitialized()` HERE, unlike
-  /// `main_g3_debug.dart` and `main_measure.dart`. Those run their work BEFORE
-  /// `runApp`; this runs in `initState`, after, where `runApp` has already
-  /// brought the binding up. Named because the files read as inconsistent
-  /// otherwise.
+  /// `main_measure.dart`. That runs its work BEFORE `runApp`; this runs in
+  /// `initState`, after, where `runApp` has already brought the binding up.
+  /// Named because the files read as inconsistent otherwise.
   ///
-  /// ⛔ AND NO TIMEOUT, unlike those two — the asymmetry is deliberate. An
+  /// ⛔ AND NO TIMEOUT, unlike that one — the asymmetry is deliberate. An
   /// unbounded await before `runApp` is the black-screen-before-first-frame
-  /// hazard, which is why they bound theirs. This screen has ALREADY PAINTED: a
+  /// hazard, which is why it bounds its own. This screen has ALREADY PAINTED: a
   /// wedged platform channel degrades to "the controls never arrive", which is
   /// the state §4.2 already describes. Adding a timeout would mean designing a
   /// timeout-distinct error surface for a failure with no evidence behind it.
@@ -627,9 +626,8 @@ class _MountErrorSurface extends StatelessWidget {
           style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 16),
-        // ⭐ SELECTABLE, the reason `main_g3_debug.dart` gives for its own error
-        // path: you cannot copy from a device console, and the asset key inside
-        // a PackNotFoundException IS the diagnosis.
+        // ⭐ SELECTABLE: you cannot copy from a device console, and the asset key
+        // inside a PackNotFoundException IS the diagnosis.
         SelectableText(
           '$error',
           style: TextStyle(

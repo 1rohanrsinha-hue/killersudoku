@@ -9,8 +9,8 @@
 // WHAT IT ANSWERS: `docs/STEP8_POOL_LOADER.md` says of the lazy per-tier id
 // index — "6x6-hard spans 81 packs for 4,038 records, so building that tier's
 // id list lazily means opening 81 asset files. MEASURE BEFORE OPTIMISING." That
-// measurement was never taken. `main_g3_debug.dart` says so in as many words and
-// explicitly declines to settle it. This is the measurement.
+// measurement was never taken — the debug harness that preceded this file said so
+// in as many words and explicitly declined to settle it. This is the measurement.
 //
 // It is the PREREQUISITE to the selection screen's design, because the async
 // serve->mount seam has to cover a different set of cases depending on whether a
@@ -342,7 +342,7 @@ String _describe(Map<GridConfig, Set<Difficulty>> buckets) {
 ///
 /// ⭐ SELECTABLE IS NOT DECORATION. You cannot copy from a device console, and on
 /// a profile-mode physical device there may be no console attached at all — the
-/// same reason `main_g3_debug.dart`'s error path already works this way.
+/// same reason `SelectionScreen`'s mount-failure surface works this way.
 class _ResultApp extends StatelessWidget {
   const _ResultApp({required this.title, required this.lines});
 

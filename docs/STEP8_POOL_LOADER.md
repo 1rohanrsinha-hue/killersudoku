@@ -317,9 +317,14 @@ this work.
 - **Durable persistence** behind `SeenStateStore` — the interface exists so this is a drop-in.
 - **The server top-up rung**, at the seam Component 2 positions.
 - **Promotion of the pool into `app/`**, gated on T.
-- **Whether the id index is precomputed at build time.** 6×6-hard spans **81 packs for 4,038
-  records** (~50 each), so building that tier's id list lazily means opening 81 asset files.
-  Measure before optimising.
+- ✅ **Whether the id index is precomputed at build time — MEASURED, AND THE ANSWER IS NO.**
+  6×6-hard spans **81 packs for 4,038 records** (~50 each), so building that tier's id list
+  lazily means opening 81 asset files — and `docs/SELECTION_SCREEN_DESIGN.md` §1 timed exactly
+  that on a physical iOS device (`--profile`, cold): **28.1 and 48.4 ms across 82 pack reads**
+  (M3). §1.1's closure is that the whole serve is **under 50 ms**, which is not worth
+  precomputing, so this standing instruction is discharged: **measured, do not optimise.**
+  ⚠️ §1.3 bounds it — M5, the memoised second serve, is a 6×6-hard figure that **must not be
+  restated as a flat zero**, and Android remains measured-owed.
 - ⚠️ **Arrival-integrity checking is NOT built, and building it has a cost worth stating.**
   PG1's `fileHash` answers *"did this pack file reach us whole?"* — which matters for a
   downloaded top-up, not for a bundled asset that ships inside the binary. Verifying it on

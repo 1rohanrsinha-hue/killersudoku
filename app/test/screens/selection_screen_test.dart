@@ -740,7 +740,8 @@ void main() {
       // ⭐ THE CAUSE REACHES THE SCREEN. §2.2's surface exists so a mount
       // failure is visible instead of leaving the player looking at controls
       // that never arrive; showing the thrown object is what makes it
-      // actionable, and `main_g3_debug.dart` gives the reason it is selectable.
+      // actionable, and it is selectable because you cannot copy from a device
+      // console.
       await tester.pumpWidget(host(_loaderOver(jsonEncode({
         'manifestFormatVersion': 1,
         'packs': [

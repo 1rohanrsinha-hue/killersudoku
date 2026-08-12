@@ -467,9 +467,10 @@ a successful serve and does not own it.
   is "no product path calls it", not "constructed nowhere".** The loader wiring commit (§9)
   changed what `serve` returns and not who calls it; the caller arrived later, and it is a
   development surface whose removal trigger is the selection screen.
-- ⚠️ **The loader-lifetime call is still OPEN** — one loader held across taps, versus one per
-  tap. `docs/STEP8_POOL_LOADER.md` says "measure before optimising" and it is still unmeasured.
-  **This design narrows it (the owner is in the selection flow) without settling it.**
+- ✅ **The loader-lifetime call is SETTLED** — ONE loader, held across taps as a `State` field on
+  the selection screen. `docs/STEP8_POOL_LOADER.md` said "measure before optimising"; the
+  measurement is `docs/SELECTION_SCREEN_DESIGN.md` §1 and the decision is its §3.
+  **This design narrowed it (the owner is in the selection flow); that design closed it.**
 
 ---
 
@@ -482,7 +483,10 @@ a successful serve and does not own it.
 rebuilds — which, on this screen, is every digit, every selection change and every timer tick
 if one is ever added. §1.5 derives the base outline **once per puzzle** from immutable data;
 computing it per build would fake per-build as per-puzzle. `cageOutlineRuns` also runs
-`validatePerimeter`, which **asserts**, and does real per-cage emission, dedupe and merge work.
+`validatePerimeter`, which **throws `StateError`** — ⛔ it does NOT assert, so it fires in
+release builds too — and does real per-cage emission, dedupe and merge work. ⭐ **CORROBORATED
+ON DEVICE:** S3's verification was a `--release` run, where asserts are stripped, and the board
+rendered — so what passed was a live throw, not a compiled-out assertion.
 
 ⭐ **THIS SCREEN IS THE HOME `SudokuGrid.cageRuns`' DOC COMMENT NAMES** — *"its correct home is
 the future GameScreen's state, which computes it on serve and holds it."* That obligation is
@@ -630,9 +634,14 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
    delegates and carries no copy, and the screen reaches the same definition through the
    `_puzzle` it already holds. ⚠️ **What remains is a CONSUMER, not the seam:** nothing fires
    the shake until G3d wires `_onDigit`. The reachability problem this item was about is gone.
-2. ⚠️ **THE PoolLoader LIFETIME (§5.3).** Narrowed to the selection flow, not settled.
-   **Settled by:** the selection-screen design, plus a measurement — index construction reads
-   up to 81 packs for 6×6-hard, and nobody has timed it.
+2. ✅ **THE PoolLoader LIFETIME (§5.3) — SETTLED.** `docs/SELECTION_SCREEN_DESIGN.md` §1 took the
+   measurement this item asked for, on a physical iOS device (`--profile`, cold):
+   `availableBuckets()` at **0.9 ms opening zero packs** (M2), and a first 6×6-hard serve at
+   **28.1 and 48.4 ms across 82 pack reads** (M3). Its §3 then decided the shape: ONE loader,
+   held as a `State` field on the selection screen. **§1.1's closure is that the whole serve is
+   under 50 ms, so it was decided on clarity rather than on performance.** ⚠️ Read §1.3 for what
+   these numbers do NOT carry — M5 is a 6×6-hard figure and **must not be restated as a flat
+   zero**, and Android is measured-owed.
 3. ⚠️ **WHERE `mistakeLimit` AND `hintBudget` COME FROM.** Splendid resolves them from settings
    in `_onPlay` and threads them in, explicitly to avoid racing `initState`. **Killer has no
    settings repository.** Until it does, the screen takes them as constructor parameters with
