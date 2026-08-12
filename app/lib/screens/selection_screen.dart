@@ -1,17 +1,20 @@
-// The screen that chooses a puzzle — S1b: the mount seam, the state it lands
-// in, the failure surface, and the layout shell.
+// The screen that chooses a puzzle: it mounts, resolves what the pool can
+// serve, derives the grid-size options and difficulty chips from that answer,
+// seeds a selection, re-validates it when the geometry changes, and fails
+// visibly if the pool cannot be read.
 //
 // COPY-ADAPTED from Splendid's `SelectionScreen` / `_SelectionScreenState` (its
 // app/lib/main.dart, 2627-3264 at e73e5c3) per docs/TRANSFER_MANIFEST.md's
 // copy-clean mechanism, and grounded on docs/SELECTION_SCREEN_DESIGN.md — §2.1
 // (mount), §2.2 (mount failure), §3 (the loader's home), §4.1-4.2 (state, and
-// what renders before the pool answers) and §7 (layout).
+// what renders before the pool answers), §4.3-4.4 (the seed and the one
+// preference rule), §5.1-5.2 (the derived lists and re-validation) and §7
+// (layout).
 //
-// ⛔ S1b IS NOT PLAYABLE AND PLAY IS DISABLED. `onPressed` is a flat `null`,
-// not Splendid's `_starting ? null : _onPlay`. The tap path — `_onPlay`, the
-// serve, the solution seam and the push — is S2; the derived size options and
-// difficulty chips are S1c; re-validation on a geometry change is S1d. This
-// file deliberately contains none of them.
+// ⛔ NOT PLAYABLE, AND PLAY IS DISABLED: `onPressed` is a flat `null`, not
+// Splendid's `_starting ? null : _onPlay`. The tap path — `_onPlay`, the
+// serve, the solution seam and the push — is S2, and this file deliberately
+// contains none of it.
 //
 // ══════════════════════════════════════════════════════════════════════════
 // ⛔ A RECORDED DEPARTURE FROM A CLOSED DESIGN: NO `AppBackground`.
