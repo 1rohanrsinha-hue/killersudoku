@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
 import 'package:killer_app/main.dart';
+import 'package:killer_app/screens/selection_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // The shell-skeleton gate. Two subjects: that SudokuApp builds at all, and that
 // the two root notifiers select the theme the way the three-mode design says
@@ -23,6 +25,17 @@ import 'package:killer_app/main.dart';
 // need Splendid's workaround then; that is a known future cost, not a
 // regression.
 void main() {
+  // ⛔ REQUIRED AS OF S3, AND NOT OPTIONAL HYGIENE. `home:` is now a real screen
+  // whose `initState` runs `_init()` in EVERY test in this file. Without the
+  // mock, `SharedPreferences.getInstance()` throws MissingPluginException,
+  // `_init` catches it into `_initError`, and all six tests pump §2.2's terminal
+  // error surface instead of the app. ⚠️ The five theme tests would still PASS —
+  // they read MaterialApp's theme slots, which a failed screen does not touch —
+  // which is exactly what makes this omission dangerous rather than loud.
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   // ⛔ THE NOTIFIERS ARE GLOBAL, SO EVERY TEST THAT MOVES ONE MUST PUT IT BACK.
   // Without this a wallpaper set in one test silently selects the wallpaper
   // theme in the next, and the failure reads as a theme-selection bug rather
@@ -35,11 +48,31 @@ void main() {
   MaterialApp materialApp(WidgetTester tester) =>
       tester.widget<MaterialApp>(find.byType(MaterialApp));
 
-  testWidgets('the skeleton builds and renders its placeholder', (
+  testWidgets('the skeleton builds and mounts the selection screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const SudokuApp());
-    expect(find.text('Shell scaffold is up.'), findsOneWidget);
+    // Settle so `_init` resolves — without it this asserts against the
+    // pre-resolve frame, where the chooser's body has not rendered yet.
+    await tester.pumpAndSettle();
+
+    // ⭐ THE WIRING S3 ACTUALLY CHANGES. Read off the MaterialApp, so it proves
+    // the swap independently of anything the screen then does.
+    expect(materialApp(tester).home, isA<SelectionScreen>());
+
+    // ⭐ AND THAT BOOT REACHED A WORKING SCREEN RATHER THAN §2.2's TERMINAL
+    // SURFACE. Asserted BOTH ways because either alone is weak: the error text
+    // being absent would also hold on a blank frame, and a rendered label alone
+    // would not rule out a half-failed mount.
+    //
+    // ⛔ `GRID SIZE` IS CHOSEN OVER THE WORDMARK DELIBERATELY.
+    // `selection_screen.dart` carries a `TODO(amit)` marking the wordmark and
+    // subtitle as PLACEHOLDER copy — a product call — so asserting on those
+    // would couple this test to a string the repo has already flagged as
+    // provisional. The section label is structural, and it is a literal rather
+    // than anything derived from the pool.
+    expect(find.text('The puzzle pool could not be read.'), findsNothing);
+    expect(find.text('GRID SIZE'), findsOneWidget);
   });
 
   testWidgets('no wallpaper: light and dark occupy their own slots', (

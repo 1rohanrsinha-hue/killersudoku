@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'app_background.dart';
 import 'app_theme.dart';
-import 'screens/shell_placeholder_screen.dart';
+import 'screens/selection_screen.dart';
 
 // The app skeleton. Deliberately thin: everything above the screens and
 // nothing else.
@@ -70,12 +70,12 @@ class SudokuApp extends StatelessWidget {
             theme: active ? AppTheme.wallpaper : AppTheme.light,
             darkTheme: active ? AppTheme.wallpaper : AppTheme.dark,
             themeMode: active ? ThemeMode.dark : themeMode,
-            // ⚠️ A PLACEHOLDER, NOT THE REAL ROOT. Splendid's home is AuthGate,
-            // which swaps its child in rather than pushing it — a structural
-            // detail with consequences (a swapped-in screen is not a pushed
-            // route, so a NavigatorObserver never sees it). Killer's auth root
-            // lands with the auth chunk and is recon'd fresh then.
-            home: const ShellPlaceholderScreen(),
+            // ⚠️ NOT THE FINAL ROOT. Splendid's home is AuthGate, which swaps
+            // its child in rather than pushing it — a structural detail with
+            // consequences (a swapped-in screen is not a pushed route, so a
+            // NavigatorObserver never sees it). Killer's auth root lands with
+            // the auth chunk and is recon'd fresh then.
+            home: const SelectionScreen(),
           );
         },
       ),
