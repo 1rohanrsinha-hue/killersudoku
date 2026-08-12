@@ -446,9 +446,10 @@ is exactly why it is specified from the API's guarantees and tested against a sy
   nullable-solution path. It currently lives in `main_g3_debug.dart`; **this screen is where it
   belongs, and ⛔ not as a bare `!`** — the throw names the violated invariant.
 - ⛔ **`showErrors`, `mistakeLimit` and `hintBudget` ARE NOT THREADED — `GameScreen`'s constructor
-  defaults stand** (`GAME_SCREEN_DESIGN.md` §10 items 3 and 4). There is no settings repository to
-  resolve them from.
-  ⭐ **BUT THE RULE PORTS TODAY EVEN THOUGH THE CODE CANNOT:** when settings land, they are resolved
+  defaults stand** (`GAME_SCREEN_DESIGN.md` §10 items 3 and 4). ⭐ **A STORE FOR THEM NOW EXISTS —
+  `GameSettingsStore` (SET1, `54d5479`), gameplay settings only — BUT NOTHING READS IT**, so the
+  defaults are still what a game runs on.
+  ⭐ **AND THE RULE THIS BULLET DESCRIBES IS EXACTLY WHAT SET2 BUILDS:** the values are resolved
   **HERE**, in the tap handler, and threaded in — **never read inside `GameScreen`**, whose
   fresh-init runs synchronously in `initState` and would race an async settings load. Splendid's
   `_onPlay` states this at :2750–2753 and it is the reason its budgets are parameters at all.

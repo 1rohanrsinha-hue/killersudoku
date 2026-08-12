@@ -643,11 +643,15 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
    these numbers do NOT carry — M5 is a 6×6-hard figure and **must not be restated as a flat
    zero**, and Android is measured-owed.
 3. ⚠️ **WHERE `mistakeLimit` AND `hintBudget` COME FROM.** Splendid resolves them from settings
-   in `_onPlay` and threads them in, explicitly to avoid racing `initState`. **Killer has no
-   settings repository.** Until it does, the screen takes them as constructor parameters with
-   defaults. **Settled by:** the settings port.
-4. ⚠️ **`showErrors` HAS NO PRODUCER.** Same cause, same resolution — it is a constructor
-   parameter defaulting to `true` until settings land.
+   in `_onPlay` and threads them in, explicitly to avoid racing `initState`. ⭐ **THE PREMISE HAS
+   CHANGED AND THE CONCLUSION HAS NOT: Killer NOW HAS a settings store** — `GameSettingsStore`
+   (SET1, `54d5479`), which carries both budgets — **but nothing reads it**, so the screen still
+   takes them as constructor parameters with defaults. **Settled by:** SET2, which resolves them
+   in `SelectionScreen._onPlay` and threads them in, exactly as Splendid does.
+4. ⚠️ **`showErrors` HAS A PRODUCER AND NO CONSUMER — THE INVERSE OF WHAT THIS ITEM USED TO SAY.**
+   `GameSettingsStore` persists it (SET1, `54d5479`); nothing passes it to the screen, so it is
+   still a constructor parameter defaulting to `true`. Same boundary as item 3: the store is
+   SET1, the threading is SET2.
 5. ⏸ **THE COMPLETION DIALOG'S CONTENT** beyond "you won" — best time, stats, replay — depends
    on the stats repository, which is out of scope here. The dialog lands with its structure
    and minimal content; **the stats port fills it.**
