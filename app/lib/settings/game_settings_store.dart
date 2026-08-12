@@ -1,0 +1,191 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE DURABLE GAME-SETTINGS STORE — SET1, the settings rung's mechanism half.
+//
+// It gives the three settings `GameScreen` takes a home that survives a
+// relaunch, instead of the constructor defaults they sit at today.
+//
+// ⛔ NOTHING READS IT YET, AND THAT IS THE COMMIT BOUNDARY RATHER THAN AN
+// OVERSIGHT. A later rung threads these into `GameScreen`; nothing reads them
+// today.
+//
+// ⛔ NO ABSTRACT INTERFACE, UNLIKE `PrefsSeenStateStore` — and the difference is
+// structural rather than stylistic. That store implements `SeenStateStore`
+// because the ENGINE owns that type and `PoolLoader` consumes it. Nothing in
+// `engine/` reads settings, so an abstract type here would have exactly one
+// implementer with no second one in prospect, and it would invite settings
+// toward `engine/lib`, where `shared_preferences` must never go.
+//
+// ⛔ AND NO RESIDENT MAP, NO DEBOUNCE, NO `flush()` — also unlike that store,
+// for the reason its own header gives: `SeenStateStore` is SYNCHRONOUS and hot
+// (`PoolLoader._select` calls `lastServedAt` once per id per serve, up to
+// 5,450), so loading once and answering from memory was forced on it. Settings
+// are read a handful of times per game through an `await`, so this is stateless
+// construct-and-discard — Splendid's `SettingsRepository` shape (its
+// app/lib/settings_repository.dart). ⭐ AND IT IS WHAT MAKES EVERY `load()` SEE
+// WHAT WAS LAST SAVED, so a settings screen that writes mid-session needs no
+// invalidation wiring anywhere.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// The settings a served game is started with.
+///
+/// ⛔ THREE FIELDS, AND THE REST ARE OUT BY DECISION RATHER THAN BY OVERSIGHT.
+/// Splendid's `SettingsData` carries eight, and each of the others is excluded
+/// here for its own reason: Killer has no timer and no sound; `game_screen.dart`
+/// DROPPED the same-number-highlight gate rather than stubbing it, so the
+/// settings screen adds it back deliberately instead of finding it stubbed; and
+/// restoring `darkMode` / `wallpaper` means an await before `runApp`, which
+/// `main.dart` records as the black-screen-before-first-frame hazard — and the
+/// wallpaper JPGs are not shipped at all. ⚠️ Adding a field here is cheap; adding
+/// one WITHOUT its consumer is what leaves a stub nobody can see.
+class GameSettings {
+  /// ⛔ THESE DEFAULTS MUST EQUAL `GameScreen`'s CONSTRUCTOR DEFAULTS — the
+  /// split-brain rule Splendid's `SettingsRepository` states in prose
+  /// (*"Constructor default (3) and this fallback must agree"*). Here the
+  /// constructor default and the read-side fallback are the SAME CONSTANT, so
+  /// those two cannot drift by construction; what a comment still has to carry
+  /// is the agreement with `GameScreen`, which this commit's tests pin.
+  static const bool defaultShowErrors = true;
+  static const int defaultBudget = 3;
+
+  /// The range a stored budget is clamped into, inclusive.
+  ///
+  /// ⭐ ONE DEFINITION, HERE, SO A FUTURE DROPDOWN READS IT RATHER THAN
+  /// RE-DECLARING IT. Splendid keeps its option list private to the widget
+  /// (`_BudgetDropdown._options = [3, 4, 5, 6]`, its app/lib/settings_screen.dart
+  /// at e73e5c3) and its clamp in the repository — two statements of one range,
+  /// free to disagree. The set is contiguous, so a min and a max are the honest
+  /// encoding of it.
+  ///
+  /// ⚠️ [minBudget] and [defaultBudget] COINCIDE TODAY AND ARE NOT THE SAME
+  /// FACT — a range starting below the default is a coherent future, and merging
+  /// them would hide that.
+  static const int minBudget = 3;
+  static const int maxBudget = 6;
+
+  const GameSettings({
+    this.showErrors = defaultShowErrors,
+    this.mistakeLimit = defaultBudget,
+    this.hintBudget = defaultBudget,
+  });
+
+  /// Whether conflicting digits and cage borders redden.
+  ///
+  /// ⚠️ IT GATES THE INK, NEVER THE MISTAKE COUNTER. `GameScreen` is explicit
+  /// that the loss condition is a game rule rather than a display preference, so
+  /// silencing this must not make a game unlosable.
+  final bool showErrors;
+
+  /// Wrong digits allowed before the game is lost.
+  final int mistakeLimit;
+
+  /// Hints available at the start of a game.
+  final int hintBudget;
+
+  GameSettings copyWith({
+    bool? showErrors,
+    int? mistakeLimit,
+    int? hintBudget,
+  }) =>
+      GameSettings(
+        showErrors: showErrors ?? this.showErrors,
+        mistakeLimit: mistakeLimit ?? this.mistakeLimit,
+        hintBudget: hintBudget ?? this.hintBudget,
+      );
+
+  // ⚠️ NO `==` / `hashCode`, matching Splendid's `SettingsData`. Nothing keys a
+  // collection on one, and the tests assert per field, which says WHICH setting
+  // is wrong instead of only that something is.
+}
+
+/// Reads and writes [GameSettings] through `shared_preferences`.
+///
+/// ⚠️ CONSTRUCT-AND-DISCARD, AND NOTHING IS INJECTED — the house rule
+/// `PrefsSeenStateStore` states at its own factory: Splendid's repositories all
+/// call `SharedPreferences.getInstance()` internally across 14 call sites with
+/// zero injection, and its tests drive them with
+/// `SharedPreferences.setMockInitialValues`, which gives a test full control of
+/// the stored bytes without an injection seam. There is no `prefs` parameter
+/// because there is nothing it would buy.
+class GameSettingsStore {
+  /// Where each setting lives.
+  ///
+  /// ⛔ ONE KEY PER SETTING, NOT ONE JSON BLOB — deliberately unlike
+  /// `PrefsSeenStateStore`, which stores a blob because its content is an
+  /// unbounded `{id -> timestamp}` map. A small fixed field set reads and writes
+  /// more simply as typed keys, which is also Splendid's shape, and it is what
+  /// makes a corrupt value cost ONE setting rather than all of them.
+  ///
+  /// ⚠️ DEVICE-GLOBAL, NOT uid-SCOPED. Splendid draws the same line deliberately
+  /// — stats and active-game are per-uid; settings, pool and ad-frequency are
+  /// device-global — and decision 6 removes cloud sync from scope entirely, so
+  /// on-device is the FINAL answer here rather than a first step toward one.
+  ///
+  /// ⚠️ The `killer_` prefix is HYGIENE, NOT CORRECTNESS, exactly as it is on
+  /// `PrefsSeenStateStore.storageKey`: prefs are per-app private storage and the
+  /// two apps ship under different bundle ids, so the key spaces are
+  /// structurally incapable of colliding even if identical.
+  ///
+  /// ⭐ PUBLIC SO THE TESTS SEED THE REAL KEYS — the same reason `storageKey` is
+  /// public. A test writing its own copy of the string could not catch a rename.
+  static const String keyShowErrors = 'killer_setting_show_errors';
+  static const String keyMistakeLimit = 'killer_setting_mistake_limit';
+  static const String keyHintBudget = 'killer_setting_hint_budget';
+
+  /// Reads the persisted settings, falling back PER FIELD.
+  ///
+  /// ⛔ A BAD STORED VALUE COSTS ONE DEFAULT AND NEVER THROWS — A DELIBERATE
+  /// DIVERGENCE FROM THE PORT SOURCE, NOT AN ACCIDENT OF THE COPY. Splendid's
+  /// `load()` calls the typed getters unguarded, and those getters are
+  /// `_preferenceCache[key] as T?` — their own doc comments say they throw if
+  /// the stored value is not that type — so one legacy or corrupt entry
+  /// propagates out of the repository. ⭐ Reading UNTYPED and type-TESTING is
+  /// `PrefsSeenStateStore._decode`'s own per-entry idiom (`if (millis is! int)
+  /// continue;`), applied one layer out.
+  Future<GameSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    return GameSettings(
+      showErrors: _bool(prefs, keyShowErrors, GameSettings.defaultShowErrors),
+      mistakeLimit: _budget(prefs, keyMistakeLimit),
+      hintBudget: _budget(prefs, keyHintBudget),
+    );
+  }
+
+  /// Writes all three.
+  ///
+  /// ⛔ NOT CLAMPED ON WRITE, AND THAT IS SAFE BECAUSE THE CLAMP IS TOTAL ON
+  /// READ. The range has ONE definition, at the read boundary, so whatever
+  /// reaches storage, [load] returns a budget inside it. Clamping here as well
+  /// would be a second statement of the same rule — the shape this file avoids
+  /// everywhere else — and the UI's option set is what stops an out-of-range
+  /// write in the first place.
+  Future<void> save(GameSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(keyShowErrors, settings.showErrors);
+    await prefs.setInt(keyMistakeLimit, settings.mistakeLimit);
+    await prefs.setInt(keyHintBudget, settings.hintBudget);
+  }
+
+  /// ⛔ `prefs.get`, NEVER `prefs.getBool` — see [load]. The untyped read plus an
+  /// `is` test is what makes a wrong-typed entry a default rather than a throw.
+  static bool _bool(SharedPreferences prefs, String key, bool fallback) {
+    final stored = prefs.get(key);
+    return stored is bool ? stored : fallback;
+  }
+
+  /// A stored budget, or the default if it is absent, wrong-typed, or outside
+  /// [GameSettings.minBudget] .. [GameSettings.maxBudget].
+  ///
+  /// ⭐ TOTAL BY CONSTRUCTION: every path returns a value inside the range, so no
+  /// caller can receive a budget the UI could not have offered. That is what
+  /// makes an unclamped [save] safe.
+  static int _budget(SharedPreferences prefs, String key) {
+    final stored = prefs.get(key);
+    if (stored is! int) return GameSettings.defaultBudget;
+    if (stored < GameSettings.minBudget || stored > GameSettings.maxBudget) {
+      return GameSettings.defaultBudget;
+    }
+    return stored;
+  }
+}
