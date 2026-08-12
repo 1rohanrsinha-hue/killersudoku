@@ -1,9 +1,8 @@
-// The selection screen — the mount seam, the failure surface, and the derived
-// lists. S1b + S1c.
+// The selection screen — the mount seam, the failure surface, the derived
+// lists, and re-validation on a geometry change. S1b + S1c + S1d.
 //
-// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T5 and T8. ⛔ T4 (the
-// clamp on a geometry change) lands with S1d and T6/T7/T9/T10 with S2 — this
-// file grows, it is not final.
+// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T4, T5 and T8. ⛔
+// T6/T7/T9/T10 land with S2 — this file grows, it is not final.
 //
 // ⭐ THE SEAM IS THE SCREEN'S ONE `@visibleForTesting` CONSTRUCTOR PARAMETER: an
 // already-built PoolLoader. Supplying it skips BOTH the store load and the real
@@ -117,6 +116,15 @@ Difficulty? selectedTier(WidgetTester tester) {
   }
   return null;
 }
+
+/// The grid-size option for [size] — the tap target for a geometry switch.
+///
+/// ⚠️ BY CONFIG, NOT BY POSITION. The options are sorted ascending on size, so
+/// an index would encode that ordering a second time and would silently select
+/// the wrong geometry the day a third one appears.
+Finder sizeOption(int size) => find.byWidgetPredicate(
+      (widget) => widget is SizeOption && widget.config.size == size,
+    );
 
 /// The grid size the screen seeded, read off the option that renders selected.
 int? selectedSize(WidgetTester tester) {
@@ -251,6 +259,75 @@ void main() {
           .map((option) => option.config.size)
           .toList();
       expect(sizes, [6, 9], reason: 'sorted ascending on size');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T4 — re-validation on a geometry change (§5.2)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T4 — switching geometry', () {
+    testWidgets('⭐ clamps the tier when the new geometry cannot serve it',
+        (tester) async {
+      // ⭐ `_preferred`'s SECOND CALL SITE, reached the way a player reaches it.
+      // T5 exercises the minimising branch through SEEDING; this reaches it
+      // through the SWITCH, and the two call sites are exactly what §4.4's
+      // one-rule-stated-once shape exists to keep from disagreeing.
+      //
+      // 9×9 carries medium alone, so the seed lands on it at the FIRST clause;
+      // 6×6 carries easy and hard, so medium is gone after the switch. want =
+      // medium (2), easy (1) and hard (3) both at distance 1 — the tie decides.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('medium', 3, 3),
+        ('easy', 2, 3),
+        ('hard', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      // ⭐ ASSERTED BEFORE THE SWITCH, so this proves the SWITCH CAUSED the
+      // change rather than merely describing an end state: a post-only
+      // assertion would also pass against a screen that seeded easy and never
+      // moved at all.
+      expect(selectedTier(tester), Difficulty.medium);
+
+      await tester.tap(sizeOption(6));
+      await tester.pumpAndSettle();
+
+      // ⛔ THIS PROVES THE CLAMP HAPPENS, NOT THAT EASIER-ON-A-TIE IS RIGHT —
+      // the same honesty label T5 carries. The direction is chosen on
+      // principle, and no shipped manifest reaches the tie.
+      expect(selectedTier(tester), Difficulty.easy);
+    });
+
+    testWidgets('leaves a tier the new geometry DOES carry untouched',
+        (tester) async {
+      // ⛔ THE CLAMP MUST BE CONDITIONAL ON ABSENCE, AND THE CASE ABOVE CANNOT
+      // SHOW THAT. An implementation that re-seeded on every switch — or one
+      // that always returned the easiest tier — passes the clamp case and fails
+      // here. Both geometries carry hard, so the selection must survive.
+      await tester.pumpWidget(host(_loaderOver(_manifest([
+        ('easy', 3, 3),
+        ('hard', 3, 3),
+        ('easy', 2, 3),
+        ('hard', 2, 3),
+      ]))));
+      await tester.pumpAndSettle();
+
+      // Seeding wants medium, which neither geometry carries, so it clamps to
+      // easy on the tie. Tap hard to move OFF the tier a re-seed would land on
+      // — without that step "survived" and "re-seeded" are indistinguishable.
+      await tester.tap(find.byWidgetPredicate(
+        (widget) =>
+            widget is DifficultyChip && widget.difficulty == Difficulty.hard,
+      ));
+      await tester.pumpAndSettle();
+      expect(selectedTier(tester), Difficulty.hard);
+
+      await tester.tap(sizeOption(6));
+      await tester.pumpAndSettle();
+
+      expect(selectedTier(tester), Difficulty.hard,
+          reason: '_preferred returns at its FIRST clause when the new geometry '
+              'carries the selected tier — the clamp is conditional on absence');
     });
   });
 

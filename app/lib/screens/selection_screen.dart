@@ -384,29 +384,33 @@ class _SelectionScreenState extends State<SelectionScreen> {
     );
   }
 
-  /// The grid-size tap.
-  ///
-  /// ⚠️ S1c SETS THE GEOMETRY AND NOTHING ELSE, AND THE METHOD EXISTS NAMED SO
-  /// THAT STAYS TRUE CHEAPLY. §5.2's re-validation — `_tier = _preferred(
-  /// _buckets![next], _tier!)` — is S1d, and it inserts as ONE line into this
-  /// body rather than re-shaping a closure into a method.
+  /// The grid-size tap — sets the geometry and RE-VALIDATES the tier (§5.2).
   ///
   /// ⛔ SPLENDID'S 6×6-EXPERT FIXUP IS DEAD AND MUST NOT PORT. Its
   /// `_onGridSizeChanged` demotes a selected Expert to Hard when the player
   /// switches to 6×6 — a second expression of a rule its `_difficulties6x6` list
   /// already expressed by omission. Under a derived list Expert is never offered
-  /// on either geometry, so the fixup has nothing to correct. What replaces it
-  /// is a different job: asking the Map whether the CURRENT tier survives the
-  /// NEW geometry, whatever either is.
+  /// on either geometry, so the fixup has nothing to correct. ⭐ WHAT REPLACES
+  /// IT IS THE LINE BELOW, AND IT IS A DIFFERENT JOB: asking the Map whether the
+  /// CURRENT tier survives the NEW geometry, whatever either is.
   ///
-  /// ⚠️ THE TRANSIENT THIS SHIPS UNTIL S1d, STATED RATHER THAN DISCOVERED: a
-  /// geometry switch does not re-validate the tier. It is unreachable against
-  /// the shipped pool — the six buckets are symmetric, so every tier survives
-  /// every switch — and on an asymmetric synthetic manifest it means the
-  /// selected chip renders unselected. No crash, no wrong puzzle, and Play is
-  /// disabled anyway.
+  /// ⚠️ THREE NULL-ASSERTIONS, EACH JUSTIFIED BY REACHABILITY RATHER THAN BY
+  /// FLOW ANALYSIS — Dart never promotes an instance field, so sitting inside
+  /// the closure buys nothing. `_buckets!`: written ONCE, null → non-null, and a
+  /// `SizeOption` exists only on a frame `_body` built under `buckets != null`,
+  /// so no tap reaches here before the Map lands. `[next]!`: `next` came from
+  /// `buckets.keys` and `GridConfig`'s value equality is what makes the lookup
+  /// hit — ⛔ NOT `?? const {}`, which would turn a guaranteed-present key into a
+  /// silent wrong answer, since `_preferred` deliberately has no empty branch.
+  /// `_tier!`: seeded in the same `setState` as `_buckets`, and the chip tap's
+  /// only other write is non-null.
   void _onGridSizeChanged(GridConfig next) {
-    setState(() => _config = next);
+    setState(() {
+      _config = next;
+      // ⭐ `_preferred`'s SECOND CALL SITE — the reason the rule is stated once
+      // and this handler was written as a named method rather than a closure.
+      _tier = _preferred(_buckets![next]!, _tier!);
+    });
   }
 }
 
