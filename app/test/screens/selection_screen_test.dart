@@ -1,8 +1,16 @@
 // The selection screen — the mount seam, the failure surface, the derived
-// lists, and re-validation on a geometry change. S1b + S1c + S1d.
+// lists, re-validation on a geometry change, and the Play tap. S1b through S2a.
 //
-// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T4, T5 and T8. ⛔
-// T6/T7/T9/T10 land with S2 — this file grows, it is not final.
+// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T4, T5, T6, T7 and
+// T8. ⛔ T9/T10 land with S2b, which adds the solution seam and the push — this
+// file grows, it is not final.
+//
+// ⚠️ TWO LOADER SHAPES LIVE HERE AS OF S2a, DELIBERATELY, AND THE SPLIT IS THE
+// POINT. T6 tests the re-entrancy GUARD and needs a serve it can hold open, so
+// it uses `_ControlledLoader`. T7 tests the CATCH and needs a real throw, so it
+// uses the plain `_loaderOver` — a listed pack absent from the fake bundle makes
+// the REAL `serve` throw. A double that threw on demand would be testing the
+// double.
 //
 // ⭐ THE SEAM IS THE SCREEN'S ONE `@visibleForTesting` CONSTRUCTOR PARAMETER: an
 // already-built PoolLoader. Supplying it skips BOTH the store load and the real
@@ -25,6 +33,7 @@
 // both would have left one test asserting the absence of what the other asserts
 // the presence of.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -89,6 +98,60 @@ PoolLoader _loaderOver(String manifestText) => PoolLoader(
         }),
       ),
       seen: InMemorySeenStateStore(),
+    );
+
+/// A [PoolLoader] whose `serve` is COUNTED and held open by the test.
+///
+/// ⭐ IT OVERRIDES `serve` AND NOTHING ELSE. `availableBuckets()` is INHERITED,
+/// so the screen's size options and chips still come from a real manifest parse
+/// through the same fake bundle every other group uses. A double that faked both
+/// would leave T6 asserting against a screen whose selection came from nowhere.
+///
+/// ⚠️ THE COMPLETER IS WHAT MAKES T6 A REAL TEST. An `async` override with no
+/// internal `await` still completes on the next microtask, so without a
+/// completer the test would prove that microtasks are fast rather than that
+/// `_starting` blocks the second tap. Holding it open keeps the first serve
+/// genuinely in flight across both taps.
+class _ControlledLoader extends PoolLoader {
+  _ControlledLoader(String manifestText)
+      : super(
+          source: AssetPackSource(
+            bundle: _FakeAssetBundle({
+              '${AssetPackSource.assetRoot}manifest.json': manifestText,
+            }),
+          ),
+          seen: InMemorySeenStateStore(),
+        );
+
+  int serveCalls = 0;
+  final Completer<ServedPuzzle> completer = Completer<ServedPuzzle>();
+
+  @override
+  Future<ServedPuzzle> serve({
+    required GridConfig config,
+    required Difficulty tier,
+    required DateTime now,
+  }) {
+    serveCalls++;
+    return completer.future;
+  }
+}
+
+/// The smallest [ServedPuzzle] a held-open serve can be completed with.
+///
+/// ⚠️ MINIMAL, NOT ABSENT — AND DELIBERATELY NOT A COMPLETE PARTITION. S2a
+/// discards whatever `serve` returns and never pushes, so nothing mounts this
+/// puzzle and neither `validatePerimeter` nor `coversAllCells` is ever reached.
+/// The complete-partition fixture is S2b's requirement, when a real `GameScreen`
+/// mounts what was served. This exists only so T6 can complete its completer and
+/// leave no future pending at teardown.
+ServedPuzzle minimalServed(GridConfig config) => ServedPuzzle(
+      id: 'test-000000',
+      puzzle: KillerPuzzle(
+        config: config,
+        cages: [Cage(config, const [(0, 0), (0, 1)], 5)],
+        board: Board.empty(config),
+      ),
     );
 
 /// The screen under a themed MaterialApp.
@@ -168,7 +231,8 @@ void main() {
       expect(find.text('Play'), findsOneWidget);
       final play = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
       expect(play.onPressed, isNull,
-          reason: 'Play renders and is disabled throughout S1; playing is S2');
+          reason: 'disabled because `_buckets` has not landed — and as of S2a '
+              'that is a real availability guard rather than a hardcoded null');
 
       expect(tester.takeException(), isNull);
     });
@@ -404,6 +468,70 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(selectedTier(tester), Difficulty.hard);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T6 — the re-entrancy guard (§2.3)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T6 — double-tapping Play', () {
+    testWidgets('⭐ serves EXACTLY ONCE', (tester) async {
+      final loader = _ControlledLoader(_manifest([('medium', 3, 3)]));
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+
+      // ⚠️ THE SELECTION IS A PRECONDITION, NOT DECORATION. Play is enabled only
+      // when the current pair is in the Map, so an unseeded screen would leave
+      // the button disabled and `tester.tap` would silently no-op — the test
+      // would pass for entirely the wrong reason.
+      expect(selectedTier(tester), Difficulty.medium);
+
+      // ⛔ TWO TAPS, NO PUMP BETWEEN THEM, AND THAT IS THE WHOLE TEST. Pumping
+      // in between would rebuild the button as disabled, and this would then be
+      // asserting that a disabled button ignores taps — a weaker and different
+      // claim. Without the pump the tree still holds the ENABLED button, so both
+      // taps genuinely reach `_onPlay` and the second one is stopped by
+      // `if (_starting) return;` — the guard §2 says works independent of
+      // whether the button has re-rendered.
+      await tester.tap(find.text('Play'));
+      await tester.tap(find.text('Play'));
+      await tester.pump();
+
+      expect(loader.serveCalls, 1,
+          reason: 'the first tap set `_starting` BEFORE its first await, so the '
+              'second returns at the re-entrancy guard');
+
+      // Complete the held-open serve so nothing is left pending at teardown.
+      loader.completer.complete(minimalServed(GridConfig.classic9()));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T7 — the catch (§6.2), on a REAL throw
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T7 — when serve throws', () {
+    testWidgets('⭐ _starting clears, Play re-enables, and a SnackBar shows',
+        (tester) async {
+      // ⭐ THE PLAIN `_loaderOver`, NOT THE DOUBLE. The manifest lists
+      // `packs/pack-0.json` and the fake bundle holds only the manifest, so the
+      // REAL `serve` throws when it opens a listed pack — §6.1's genuinely
+      // reachable failure, produced through the real code path rather than by a
+      // stub that throws on demand.
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+      expect(selectedTier(tester), Difficulty.medium);
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsOneWidget,
+          reason: '§6.2 — one treatment for all three throws, and it is visible');
+
+      final play = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+      expect(play.onPressed, isNotNull,
+          reason: '⛔ a throw that leaves `_starting` true BRICKS the screen — '
+              'Play never re-enables and killing the app is the only recovery');
     });
   });
 

@@ -71,25 +71,20 @@ class SelectionScreen extends StatefulWidget {
 }
 
 class _SelectionScreenState extends State<SelectionScreen> {
-  // ── §4.1's inventory, as far as S1c has readers for ──────────────────────
+  // ── §4.1's inventory — COMPLETE AS OF S2a, every field with a reader ──────
   //
-  // ⚠️ §4.1's SIX FIELDS ARRIVE WITH THEIR READERS. Dart reports a private field
-  // that is never read (`unused_field`), which is a warning and therefore an
-  // analyze-0 failure, so the inventory cannot be front-loaded whole.
+  // ⚠️ THE FIELDS ARRIVED WITH THEIR READERS, ONE COMMIT AT A TIME. Dart reports
+  // a private field that is never read (`unused_field`), which is a warning and
+  // therefore an analyze-0 failure, so the inventory could not be front-loaded
+  // whole. S2a is where the last two land: `_starting` is written by `_onPlay`
+  // and read by Play's enablement, and `_loader` finally gets its first reader.
   //
-  //   ONE IS STILL OMITTED — `_starting`, written and read only by S2's
-  //   `_onPlay`. It has neither here.
-  //
-  //   ONE IS STILL ANNOTATED — `_loader`. S1c's derived rows read `_buckets`
-  //   but NOT the loader, so S2's `_onPlay` is still its first reader and its
-  //   `// ignore: unused_field` stays. ⛔ The ignore binds to the line directly
-  //   below it: do not insert a blank line between it and the declaration.
-  //
-  //   ⚠️ AN IGNORE THAT SHOULD GO LOOKS EXACTLY LIKE ONE THAT SHOULD STAY, AND
-  //   THAT IS WHY THIS IS WRITTEN DOWN. An UNNECESSARY ignore is SILENT in
-  //   analyze — it does not fail, it rots as false documentation. `_buckets`
-  //   lost its ignore at S1c the moment the rows read it; whoever gives
-  //   `_loader` its first reader must delete the other one in the same commit.
+  // ⚠️ AN IGNORE THAT SHOULD GO LOOKS EXACTLY LIKE ONE THAT SHOULD STAY, AND
+  // THAT IS WHY THE DELETION RODE IN THE SAME COMMIT AS THE READER. An
+  // UNNECESSARY ignore is SILENT in analyze — it does not fail, it rots as false
+  // documentation, and nothing mechanical would have caught it. `_buckets` lost
+  // its ignore at S1c the moment the derived rows read it; `_loader` loses its
+  // here, for the same reason and in the same breath.
 
   /// The one loader, built at mount and kept for this screen's life (§3).
   ///
@@ -97,11 +92,9 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// because that is what answers `availableBuckets()`; building a SECOND one
   /// per tap while this one is still alive would be stranger, not simpler.
   ///
-  /// S2's `_onPlay` is STILL this field's first READER — S1c's derived rows read
-  /// `_buckets`, not the loader — and it will serve every game through this
-  /// exact instance, which is what makes a repeat game in the same tier cost
-  /// ~0 ms instead of re-reading up to 81 packs.
-  // ignore: unused_field
+  /// ⭐ `_onPlay` IS THIS FIELD'S FIRST READER, as of S2a — and it serves every
+  /// game through this exact instance, which is what makes a repeat game in the
+  /// same tier cost ~0 ms instead of re-reading up to 81 packs.
   PoolLoader? _loader;
 
   /// What the pool can serve — the whole availability guard (§4.2).
@@ -112,8 +105,9 @@ class _SelectionScreenState extends State<SelectionScreen> {
   ///
   /// ⭐ ITS READERS ARRIVED AT S1c AND THE `// ignore: unused_field` WENT WITH
   /// THEM: the size options come from its keys and the chips from
-  /// `_buckets[_config]`, so it is read on every build. S2 adds a third reader,
-  /// Play's enablement guard.
+  /// `_buckets[_config]`, so it is read on every build. ⭐ THE THIRD READER THIS
+  /// COMMENT PREDICTED HAS LANDED — Play's enablement guard (S2a), which is what
+  /// makes the button availability-aware rather than merely re-entrancy-aware.
   Map<GridConfig, Set<Difficulty>>? _buckets;
 
   /// The chosen geometry — ⛔ a `GridConfig`, never Splendid's `int _gridSize`.
@@ -129,6 +123,16 @@ class _SelectionScreenState extends State<SelectionScreen> {
 
   /// The chosen tier. Null until the seeding runs (§4.3), for the same reason.
   Difficulty? _tier;
+
+  /// A tap is in flight — the re-entrancy guard (§2.3).
+  ///
+  /// ⭐ WRITTEN AND READ IN TWO PLACES THAT MUST AGREE: `_onPlay` sets it before
+  /// its first await and clears it on BOTH exits, and Play's enablement reads it
+  /// so the button greys while a serve is running. ⛔ The greying is the
+  /// COSMETIC half — the guard that actually prevents a double-tap is the
+  /// `if (_starting) return;` at the top of `_onPlay`, because a second tap
+  /// dispatched before the frame rebuilds still reaches the handler.
+  bool _starting = false;
 
   /// A mount failure, held and rendered rather than swallowed (§2.2).
   Object? _initError;
@@ -262,6 +266,29 @@ class _SelectionScreenState extends State<SelectionScreen> {
     // A `null` here is §4.2's pre-resolve state: both rows are simply ABSENT,
     // which is the honest form of it — not a spinner, and not an empty box.
     final buckets = _buckets;
+
+    // ── §4.2 + AVAILABLE_BUCKETS_DESIGN.md §8 — PLAY'S ENABLEMENT ────────────
+    //
+    // ⛔ NOT `_starting ? null : _onPlay`, WHICH IS WHAT SPLENDID WRITES AND WHAT
+    // THIS FILE USED TO PROMISE. That form enables Play on the PRE-RESOLVE
+    // FRAME, where `_starting` is false and there is nothing to play yet — §4.2
+    // requires Play "present and disabled" there, and T1 asserts exactly that.
+    //
+    // ⭐ THIS IS `_buckets`' THIRD READER, the one its own doc predicted, and it
+    // is availability-aware because `AVAILABLE_BUCKETS_DESIGN.md` §8 says Play
+    // is "enabled only when the current pair is in the Map".
+    //
+    // ⚠️ IT DOES NOT MAKE `_onPlay`'s OWN CHECK REDUNDANT. §6.1 calls that one
+    // belt-and-braces BEHIND the chip list; both read the same Map, so they can
+    // only ever be wrong together, and neither is a type-level guarantee.
+    final config = _config;
+    final tier = _tier;
+    final canPlay = !_starting &&
+        buckets != null &&
+        config != null &&
+        tier != null &&
+        (buckets[config]?.contains(tier) ?? false);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -306,11 +333,12 @@ class _SelectionScreenState extends State<SelectionScreen> {
           width: double.infinity,
           height: 56,
           child: ElevatedButton(
-            // ⛔ FLAT `null` THROUGHOUT S1 — Splendid's `_starting ? null :
-            // _onPlay` arrives whole at S2, with `_starting` and the handler.
-            // The button RENDERS so the layout is final and so §4.2's "Play
-            // present and disabled" is a real, testable state; it does nothing.
-            onPressed: null,
+            // ⭐ LIVE AS OF S2a. The derivation and the reason it is not
+            // Splendid's `_starting ? null : _onPlay` are at the top of this
+            // method. ⚠️ PLAY SERVES BUT GOES NOWHERE: the solution seam and the
+            // push are S2b, so a successful tap consumes a puzzle and shows
+            // nothing. Deliberate, and named in S2a's commit message.
+            onPressed: canPlay ? _onPlay : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: cs.primary,
               foregroundColor: Colors.white,
@@ -414,6 +442,85 @@ class _SelectionScreenState extends State<SelectionScreen> {
       // and this handler was written as a named method rather than a closure.
       _tier = _preferred(_buckets![next]!, _tier!);
     });
+  }
+
+  /// The Play tap — §2.3, and the whole of what S2a builds.
+  ///
+  /// ⛔ IT SERVES AND STOPS. The solution seam and `Navigator.push` are S2b, so
+  /// this method is a literal PREFIX of its final shape: the only line S2b
+  /// changes is the serve, which gains a binding when the seam reads it. Every
+  /// guard below is already in its final position and none of them moves.
+  ///
+  /// ⚠️ A SUCCESSFUL TAP CONSUMES A PUZZLE AND SHOWS NOTHING. `serve` stamps the
+  /// seen-state store before returning (`docs/STEP8_POOL_LOADER.md` Component 2
+  /// — the stamp is what advances next-unseen), so every tap burns one puzzle
+  /// out of the tier. No player can reach it while `main.dart`'s `home:` is the
+  /// placeholder, and S2b is what makes the tap show something.
+  Future<void> _onPlay() async {
+    // ⛔ THE RE-ENTRANCY GUARD, AND IT WORKS BECAUSE OF WHERE IT SITS. Dart is
+    // single-threaded, so a second tap's callback cannot begin until this one
+    // yields at its first `await` — the check PLUS the `setState` below, both
+    // BEFORE that await, are what actually prevent a double-tap, independent of
+    // whether the button has visually re-rendered as disabled.
+    if (_starting) return;
+
+    // §2.3's local captures. ⭐ LOCALS PROMOTE WHERE INSTANCE FIELDS NEVER DO,
+    // so this handler carries zero null-assertions — no `!` anywhere in it.
+    final buckets = _buckets;
+    final config = _config;
+    final tier = _tier;
+    final loader = _loader;
+    if (buckets == null || config == null || tier == null || loader == null) {
+      return;
+    }
+
+    // ⚠️ §6.1's BELT-AND-BRACES CHECK — a RUNTIME guard, and NOT the button's
+    // enablement; the two are different things that both live in this commit.
+    // ⛔ It does not make `serve`'s `StateError` unreachable: nothing stops a
+    // caller passing an unlisted pair, and this reads the same Map the chip list
+    // came from, so both guards can only be wrong together. The guard is the
+    // screen's discipline, never a type-level guarantee.
+    if (!(buckets[config]?.contains(tier) ?? false)) return;
+
+    setState(() => _starting = true);
+    try {
+      // ⛔ BARE, NOT BOUND — and the difference is one character wide. `final
+      // served = await …` with `served` unread is `unused_local_variable`, a
+      // CORE analyzer warning that no lint configuration can close, so it would
+      // fail the analyze-0 gate outright. S2b adds the binding in the same
+      // commit that adds the reader.
+      await loader.serve(config: config, tier: tier, now: DateTime.now());
+
+      // ⛔ REQUIRED ON ITS OWN MERITS, NOT AS THE PUSH'S BAGGAGE: without this
+      // clear, one successful tap leaves `_starting` true and Play never
+      // re-enables. In the final shape the push follows this line — deliberately
+      // AFTER the clear, because `Navigator.push`'s future does not complete
+      // until the player comes back, and clearing after it would disable Play
+      // for the whole game.
+      if (!mounted) return;
+      setState(() => _starting = false);
+    } catch (error) {
+      // ⛔ THE CLEAR HERE IS LOAD-BEARING, NOT TIDINESS: a throw that leaves
+      // `_starting` true BRICKS the screen — Play never re-enables and the
+      // player's only recovery is killing the app. It costs one line.
+      //
+      // ⚠️ AND THE `mounted` GUARD IS ANALYZER-ENFORCED RATHER THAN DECORATIVE:
+      // the SnackBar touches `context` after an await, which is exactly what
+      // `use_build_context_synchronously` fires on. Correctness and the lint
+      // want the same line.
+      if (!mounted) return;
+      setState(() => _starting = false);
+      // ⚠️ ONE TREATMENT FOR ALL THREE THROWS (§6.2). `StateError`,
+      // `PackNotFoundException` and `FormatException` differ in cause and not in
+      // what the player can do about them, which is nothing — distinguishing
+      // them would be inventing three error experiences for three build defects.
+      // ⛔ NO RETRY LOOP AND NO FALLBACK PUZZLE OR TIER: silently serving
+      // something else would mask a build defect behind a working-looking app,
+      // which is the invisible-drift class this project hunts everywhere else.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start a game: $error')),
+      );
+    }
   }
 }
 
