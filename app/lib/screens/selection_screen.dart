@@ -11,10 +11,12 @@
 // preference rule), §5.1-5.2 (the derived lists and re-validation) and §7
 // (layout).
 //
-// ⛔ NOT PLAYABLE, AND PLAY IS DISABLED: `onPressed` is a flat `null`, not
-// Splendid's `_starting ? null : _onPlay`. The tap path — `_onPlay`, the
-// serve, the solution seam and the push — is S2, and this file deliberately
-// contains none of it.
+// ⭐ PLAY IS LIVE: `_onPlay` guards against re-entrancy, serves from the held
+// loader, discharges the non-null-solution seam and pushes `GameScreen` — with
+// `push`, never `pushReplacement`, so the platform's back gesture stays the exit
+// from a finished game. The button is AVAILABILITY-GATED rather than merely
+// re-entrancy-gated: disabled until the pool answers and the selected pair is
+// one the pool can serve.
 //
 // ══════════════════════════════════════════════════════════════════════════
 // ⛔ A RECORDED DEPARTURE FROM A CLOSED DESIGN: NO `AppBackground`.
@@ -50,6 +52,7 @@ import 'package:killer_engine/engine.dart';
 
 import '../pool/asset_pack_source.dart';
 import '../pool/seen_state_store_prefs.dart';
+import 'game_screen.dart';
 import 'selection_controls.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
@@ -444,18 +447,15 @@ class _SelectionScreenState extends State<SelectionScreen> {
     });
   }
 
-  /// The Play tap — §2.3, and the whole of what S2a builds.
+  /// The Play tap — §2.3 end to end: guard, serve, seam, push.
   ///
-  /// ⛔ IT SERVES AND STOPS. The solution seam and `Navigator.push` are S2b, so
-  /// this method is a literal PREFIX of its final shape: the only line S2b
-  /// changes is the serve, which gains a binding when the seam reads it. Every
-  /// guard below is already in its final position and none of them moves.
-  ///
-  /// ⚠️ A SUCCESSFUL TAP CONSUMES A PUZZLE AND SHOWS NOTHING. `serve` stamps the
-  /// seen-state store before returning (`docs/STEP8_POOL_LOADER.md` Component 2
-  /// — the stamp is what advances next-unseen), so every tap burns one puzzle
-  /// out of the tier. No player can reach it while `main.dart`'s `home:` is the
-  /// placeholder, and S2b is what makes the tap show something.
+  /// ⚠️ EVERY TAP STAMPS THE SEEN-STATE STORE. `serve` records the puzzle as
+  /// served before returning (`docs/STEP8_POOL_LOADER.md` Component 2 — the
+  /// stamp is what advances next-unseen), so a tap consumes a puzzle out of the
+  /// tier whether or not the player finishes it. ⭐ That is the LRS design
+  /// working as specified rather than a leak: the event being recorded is that
+  /// the player SAW it, which is the only thing "does this feel like a repeat"
+  /// turns on, so solved, abandoned and skipped all stamp identically.
   Future<void> _onPlay() async {
     // ⛔ THE RE-ENTRANCY GUARD, AND IT WORKS BECAUSE OF WHERE IT SITS. Dart is
     // single-threaded, so a second tap's callback cannot begin until this one
@@ -484,21 +484,61 @@ class _SelectionScreenState extends State<SelectionScreen> {
 
     setState(() => _starting = true);
     try {
-      // ⛔ BARE, NOT BOUND — and the difference is one character wide. `final
-      // served = await …` with `served` unread is `unused_local_variable`, a
-      // CORE analyzer warning that no lint configuration can close, so it would
-      // fail the analyze-0 gate outright. S2b adds the binding in the same
-      // commit that adds the reader.
-      await loader.serve(config: config, tier: tier, now: DateTime.now());
+      final served =
+          await loader.serve(config: config, tier: tier, now: DateTime.now());
 
-      // ⛔ REQUIRED ON ITS OWN MERITS, NOT AS THE PUSH'S BAGGAGE: without this
-      // clear, one successful tap leaves `_starting` true and Play never
-      // re-enables. In the final shape the push follows this line — deliberately
-      // AFTER the clear, because `Navigator.push`'s future does not complete
-      // until the player comes back, and clearing after it would disable Play
-      // for the whole game.
+      // ── §5.3 — THE NON-NULL SOLUTION SEAM, DISCHARGED ONCE, HERE ───────────
+      //
+      // ⛔ NOT A BARE `!`. `KillerPuzzle.solution` stays nullable on the TYPE —
+      // the generator legitimately produces puzzles without one — while
+      // `PoolLoader._decode` REQUIRES the record's `s` and throws rather than
+      // serving a solution-less puzzle. So a null here is a VIOLATED LOADER
+      // GUARANTEE and not a puzzle without an answer, and the throw is what says
+      // so; a `!` would report the same failure as an anonymous crash.
+      //
+      // ⭐ DISCHARGED ONCE, AT THIS SEAM, which is precisely what lets
+      // `GameScreen` carry no nullable-solution path anywhere
+      // (GAME_SCREEN_DESIGN.md §4.1(iii)).
+      final solution = served.puzzle.solution ??
+          (throw StateError(
+            'served puzzle ${served.id} arrived without a solution — '
+            "PoolLoader._decode requires the record's `s` and throws rather "
+            'than serving one without it, so this is a violated loader '
+            'guarantee rather than a servable puzzle',
+          ));
+
+      // ⛔ THE CLEAR IS REQUIRED ON ITS OWN MERITS, NOT AS THE PUSH'S BAGGAGE:
+      // without it, one successful tap leaves `_starting` true and Play never
+      // re-enables. ⭐ AND THE PUSH FOLLOWS IT DELIBERATELY — `Navigator.push`'s
+      // future does not complete until the player comes BACK, so clearing after
+      // the push would leave Play disabled for the entire game.
       if (!mounted) return;
       setState(() => _starting = false);
+
+      // ⛔ `push`, NEVER `pushReplacement`, AND NO `replace:` PARAMETER.
+      // Splendid needs the replacing form only to swap out its loading screen,
+      // which Killer does not have. Terminal navigation out of a finished game
+      // is DEFERRED (SELECTION_SCREEN_DESIGN.md §10 boundary #1), and that
+      // deferral is safe ONLY because the platform supplies the exit — Android's
+      // back gesture, iOS's edge swipe — which requires this screen to still be
+      // underneath. Replacing it would strand the player on a finished board and
+      // turn a deferred nicety into a shipped defect. T9 guards it.
+      //
+      // ⚠️ AND THE PUSH SITS INSIDE THE `try` DELIBERATELY: a `GameScreen` mount
+      // failure — `validatePerimeter` on a bad partition, say — is a build defect
+      // of exactly the kind §6.2 already treats, so it surfaces as the same
+      // SnackBar rather than as an uncaught crash.
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: 'game'),
+          builder: (_) => GameScreen(
+            puzzle: served.puzzle,
+            solution: solution,
+            difficulty: tier,
+          ),
+        ),
+      );
     } catch (error) {
       // ⛔ THE CLEAR HERE IS LOAD-BEARING, NOT TIDINESS: a throw that leaves
       // `_starting` true BRICKS the screen — Play never re-enables and the

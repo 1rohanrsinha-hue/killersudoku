@@ -1,9 +1,9 @@
 // The selection screen — the mount seam, the failure surface, the derived
-// lists, re-validation on a geometry change, and the Play tap. S1b through S2a.
+// lists, re-validation on a geometry change, and the Play tap through to the
+// pushed game. S1b through S2b.
 //
-// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1, T2, T3, T4, T5, T6, T7 and
-// T8. ⛔ T9/T10 land with S2b, which adds the solution seam and the push — this
-// file grows, it is not final.
+// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1 through T10 — the whole of
+// that section's plan for this screen.
 //
 // ⚠️ TWO LOADER SHAPES LIVE HERE AS OF S2a, DELIBERATELY, AND THE SPLIT IS THE
 // POINT. T6 tests the re-entrancy GUARD and needs a serve it can hold open, so
@@ -41,6 +41,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/pool/asset_pack_source.dart';
+import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/selection_controls.dart';
 import 'package:killer_app/screens/selection_screen.dart';
 import 'package:killer_engine/engine.dart';
@@ -112,8 +113,13 @@ PoolLoader _loaderOver(String manifestText) => PoolLoader(
 /// completer the test would prove that microtasks are fast rather than that
 /// `_starting` blocks the second tap. Holding it open keeps the first serve
 /// genuinely in flight across both taps.
+///
+/// ⭐ [ready] IS AN OPTIONAL PARAMETER, NOT A FORKED SECOND DOUBLE — the same
+/// rule `pack_fixture.dart` states for its own builders, applied here. T9 and
+/// T10 need a serve that RESOLVES so a real `GameScreen` mounts; T6 needs one
+/// that HANGS. Two doubles would be two things to keep in step.
 class _ControlledLoader extends PoolLoader {
-  _ControlledLoader(String manifestText)
+  _ControlledLoader(String manifestText, {this.ready})
       : super(
           source: AssetPackSource(
             bundle: _FakeAssetBundle({
@@ -122,6 +128,9 @@ class _ControlledLoader extends PoolLoader {
           ),
           seen: InMemorySeenStateStore(),
         );
+
+  /// When non-null, `serve` resolves to this immediately instead of holding.
+  final ServedPuzzle? ready;
 
   int serveCalls = 0;
   final Completer<ServedPuzzle> completer = Completer<ServedPuzzle>();
@@ -132,7 +141,11 @@ class _ControlledLoader extends PoolLoader {
     required Difficulty tier,
     required DateTime now,
   }) {
+    // ⚠️ COUNTED ON BOTH PATHS — T6's claim is about how many times `serve` was
+    // CALLED, which is independent of whether it resolves.
     serveCalls++;
+    final canned = ready;
+    if (canned != null) return Future<ServedPuzzle>.value(canned);
     return completer.future;
   }
 }
@@ -153,6 +166,56 @@ ServedPuzzle minimalServed(GridConfig config) => ServedPuzzle(
         board: Board.empty(config),
       ),
     );
+
+/// A COMPLETE-PARTITION puzzle with a valid solution — what T9/T10 serve.
+///
+/// ⭐ THE SHAPE IS COPIED FROM `engine/test/pack_fixture.dart`'s `boxValidPuzzle`
+/// AND MUST NOT BE SIMPLIFIED. That file is in the engine package and is not
+/// reachable from `app/test`, so this is a deliberate small copy rather than an
+/// import; everything it needs is exported by `package:killer_engine/engine.dart`
+/// and it pulls in nothing else.
+///
+/// ⛔ DO NOT REPLACE THE BOX-SHIFTED FORMULA WITH A PLAIN CYCLIC LATIN SQUARE
+/// (`((r + c) % size) + 1`). That form has valid rows and columns but REPEATING
+/// BOXES, and `pack_fixture.dart` records that exact drift having already made a
+/// "clean control" assert that an INVALID solution passed. The box-shifted form
+/// is derived from `boxRows`/`boxCols`, so it is correct at 6×6 too.
+///
+/// ⚠️ WHY COMPLETE COVER IS LOAD-BEARING HERE AND NOT FOR [minimalServed]: T9 and
+/// T10 mount a REAL `GameScreen`, whose fresh-init runs `cageOutlineRuns` →
+/// `validatePerimeter` (which THROWS `StateError`, it does not assert, so it
+/// fires regardless of `--enable-asserts`). One cage per row gives each cage a
+/// clean 1×N rectangle perimeter — one closed loop, no odd-degree vertex, no
+/// degree-4 pinch — and `validatePerimeter` runs PER CAGE, before the dedupe.
+///
+/// ⚠️ THE SUMS ARE FOLDED FROM THE GRID, NEVER TYPED. A full-row cage sits
+/// exactly at both of `Cage`'s boundaries — `cells.length == config.size`, and
+/// `sum == minSumFor == maxSumFor` — so a hand-written sum that drifts from the
+/// grid throws `FormatException` rather than quietly passing.
+KillerPuzzle boxValidPuzzle(GridConfig config) {
+  final size = config.size;
+  final values = <int>[
+    for (int r = 0; r < size; r++)
+      for (int c = 0; c < size; c++)
+        ((config.boxCols * (r % config.boxRows) + (r ~/ config.boxRows) + c) %
+                size) +
+            1,
+  ];
+  return KillerPuzzle(
+    config: config,
+    cages: <Cage>[
+      for (int r = 0; r < size; r++)
+        Cage(
+          config,
+          [for (int c = 0; c < size; c++) (r, c)],
+          [for (int c = 0; c < size; c++) values[r * size + c]]
+              .fold(0, (a, b) => a + b),
+        ),
+    ],
+    board: Board.empty(config),
+    solution: Board.fromList(config, values),
+  );
+}
 
 /// The screen under a themed MaterialApp.
 Widget host(PoolLoader loader) => MaterialApp(
@@ -532,6 +595,97 @@ void main() {
       expect(play.onPressed, isNotNull,
           reason: '⛔ a throw that leaves `_starting` true BRICKS the screen — '
               'Play never re-enables and killing the app is the only recovery');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T9 — the push (§10 boundary #1)
+  //
+  // ⚠️ T9/T10 FOLLOW T7 RATHER THAN T8: the four play-path tests (T6, T7, T9,
+  // T10) read in tap order, and T8's mount failure stays last where it has been
+  // since this file had no play path at all. Ordering here is presentation
+  // only — the runner executes in source order and nothing depends on which.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T9 — pushing the game', () {
+    testWidgets('⭐ leaves the selection screen BENEATH, and popping returns',
+        (tester) async {
+      final loader = _ControlledLoader(
+        _manifest([('medium', 3, 3)]),
+        ready: ServedPuzzle(
+          id: 'test-000000',
+          puzzle: boxValidPuzzle(GridConfig.classic9()),
+        ),
+      );
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+      expect(selectedTier(tester), Difficulty.medium);
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameScreen), findsOneWidget);
+
+      // ⚠️ `skipOffstage: false` IS REQUIRED, NOT DEFENSIVE PADDING. A completed
+      // `MaterialPageRoute` transition leaves the route beneath OFFSTAGE, and
+      // the default finder skips offstage widgets — so without this the
+      // assertion would fail against perfectly correct code.
+      expect(find.byType(SelectionScreen, skipOffstage: false), findsOneWidget);
+
+      // ⛔ THE POP IS WHAT MAKES THIS TEST DISCRIMINATING, AND WITHOUT IT THE
+      // TEST WOULD BE VACUOUS: a `pushReplacement` also puts a GameScreen on
+      // screen, so the assertions above ALONE pass in the world this test exists
+      // to reject. Only popping back to a still-present selection screen
+      // separates the two.
+      Navigator.of(tester.element(find.byType(GameScreen))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameScreen), findsNothing);
+      expect(find.byType(SelectionScreen), findsOneWidget,
+          reason: '⛔ §10 boundary #1: terminal navigation out of a finished '
+              'game is DEFERRED, and that deferral is safe only because the '
+              'platform back gesture still finds this screen underneath');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T10 — the tier handed on (§5.3, caller-held)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T10 — what GameScreen is handed', () {
+    testWidgets('⭐ the difficulty is the tier TAPPED, not the tier seeded',
+        (tester) async {
+      final loader = _ControlledLoader(
+        _manifest([('easy', 3, 3), ('medium', 3, 3), ('hard', 3, 3)]),
+        ready: ServedPuzzle(
+          id: 'test-000000',
+          puzzle: boxValidPuzzle(GridConfig.classic9()),
+        ),
+      );
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+
+      // Seeding lands on medium — see T5.
+      expect(selectedTier(tester), Difficulty.medium);
+
+      // ⛔ TAPPING A DIFFERENT TIER IS WHAT MAKES THIS TEST NON-VACUOUS. Against
+      // the SEEDED tier it would pass just as well for a screen that hardcoded
+      // `Difficulty.medium` on the way through, which is precisely the defect
+      // the caller-held tier invites: `ServedPuzzle` carries `{id, puzzle}` and
+      // NO tier, so the screen re-supplies what it handed to `serve`, and
+      // nothing downstream would notice if it supplied something else.
+      await tester.tap(find.byWidgetPredicate(
+        (widget) =>
+            widget is DifficultyChip && widget.difficulty == Difficulty.hard,
+      ));
+      await tester.pumpAndSettle();
+      expect(selectedTier(tester), Difficulty.hard);
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      final game = tester.widget<GameScreen>(find.byType(GameScreen));
+      expect(game.difficulty, Difficulty.hard,
+          reason: 'the tier is CALLER-HELD (§5.3) — it round-trips through the '
+              'screen, not through ServedPuzzle');
     });
   });
 
