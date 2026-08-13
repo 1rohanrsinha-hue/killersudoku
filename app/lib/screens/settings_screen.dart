@@ -329,11 +329,19 @@ class _SwitchTile extends StatelessWidget {
 // point there is nothing to disable, so the parameter goes rather than being
 // passed a constant `true` at every call site.
 //
-// ⛔ NO `dropdownColor` — Splendid sets it to a dark constant when a wallpaper
-// is active, for legibility against the photo. No wallpaper JPG ships in this
-// repo and `appWallpaperNotifier` is seeded `none` with no surface to change
-// it, so the branch is structurally unreachable here and the theme's own
-// dropdown surface is correct.
+// ⛔ `dropdownColor` IS LIVE, AND WITHOUT IT THE MENU IS SEE-THROUGH. Under an
+// active wallpaper the theme's surfaces are DELIBERATELY TRANSLUCENT —
+// `AppTheme.wallpaper` sets `surface` and both `surfaceContainer` roles at
+// 0x26 alpha so a photo reads through a card — and a `DropdownButtonFormField`
+// with no explicit colour paints its menu from exactly those. The result is a
+// 15%-opaque popup over a busy photo. Splendid's opaque opt-out is the fix and
+// is restored verbatim.
+//
+// ⚠️ THIS COMMENT REPLACES ONE THAT WAS TRUE WHEN WRITTEN AND IS NOW FALSE. It
+// argued the branch was structurally unreachable because no JPG shipped and no
+// surface could change the notifier. The appearance rung falsified all three:
+// the JPGs ship, `pubspec.yaml` declares them, and the picker below this file's
+// GAMEPLAY section writes `appWallpaperNotifier` directly.
 class _BudgetDropdown extends StatelessWidget {
   const _BudgetDropdown({
     required this.label,
@@ -348,6 +356,7 @@ class _BudgetDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
     // ⛔ DERIVED FROM THE STORE'S RANGE, NEVER A `[3, 4, 5, 6]` LITERAL.
     // `GameSettings.minBudget`/`maxBudget` is the ONE definition of what a
     // budget may be, and its doc comment names Splendid's private
@@ -378,6 +387,7 @@ class _BudgetDropdown extends StatelessWidget {
             child: DropdownButtonFormField<int>(
               // `initialValue`, not the deprecated `value` param.
               initialValue: value,
+              dropdownColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 contentPadding: EdgeInsets.symmetric(

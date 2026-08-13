@@ -293,6 +293,64 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
+  // S5 — the budget menu's opacity under a wallpaper
+  //
+  // ⛔ ITS OWN GROUP, NOT S4's. S4 is about the APPEARANCE ROWS and the two
+  // writes each makes. These two are about a GAMEPLAY row whose menu surface
+  // happens to react to appearance state — a different subject that would be
+  // invisible filed under "the appearance rows write twice".
+  //
+  // ⛔ WHY IT EXISTS: `dropdownColor` was DELETED once, on the then-true ground
+  // that no wallpaper could ever be active. The appearance rung made that false
+  // and the deletion shipped a see-through menu. **Nothing failed.** These
+  // assertions are the thing that would have failed.
+  //
+  // ⚠️ WHAT THEY DO NOT PROVE: the harness pumps a plain light `ThemeData`, not
+  // `AppTheme.wallpaper`, so no test here observes the 0x26-alpha surfaces or
+  // the rendered opacity. **They pin the WIRING — that the notifier reaches the
+  // property — and the opacity itself stays a device check.**
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S5 — the budget menu under a wallpaper', () {
+    /// The inner [DropdownButton] the form field builds.
+    ///
+    /// ⚠️ READ OFF THE INNER BUTTON, NOT THE FORM FIELD.
+    /// `DropdownButtonFormField` takes `dropdownColor` as a constructor
+    /// parameter and hands it down; the value is a public field on the
+    /// `DropdownButton` it builds, which is where it can actually be read.
+    DropdownButton<int> innerButton(WidgetTester tester) =>
+        tester.widget<DropdownButton<int>>(
+          find.byType(DropdownButton<int>).first,
+        );
+
+    testWidgets('⭐ an active wallpaper gives the menu an OPAQUE colour',
+        (tester) async {
+      appWallpaperNotifier.value = AppWallpaper.starryLake;
+      await pumpSettings(tester);
+
+      final color = innerButton(tester).dropdownColor;
+
+      expect(color, isNotNull,
+          reason: 'a null colour makes the menu inherit the theme surface, '
+              'which is 0x26-alpha under AppTheme.wallpaper');
+      // ⛔ AND FULLY OPAQUE — the whole point. A colour that is merely non-null
+      // but translucent would satisfy the assertion above and still ship the
+      // bug.
+      expect(color!.a, 1.0);
+    });
+
+    testWidgets('⛔ and no wallpaper leaves it to the theme', (tester) async {
+      // The seed value, restated so the test does not depend on `setUp`'s
+      // ordering to express its own precondition.
+      appWallpaperNotifier.value = AppWallpaper.none;
+      await pumpSettings(tester);
+
+      expect(innerButton(tester).dropdownColor, isNull,
+          reason: 'light and dark themes supply an opaque surface already; '
+              'pinning a constant here would override both');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
   // S3 — the dropdown's range
   // ══════════════════════════════════════════════════════════════════════════
   group('S3 — the budget dropdown', () {
