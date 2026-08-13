@@ -1102,6 +1102,21 @@ class _GameScreenState extends State<GameScreen>
             ? 0
             : _board.valueAt(_selected!.$1, _selected!.$2);
 
+    // ⭐ THE BOARD'S PALETTE SWITCH. `SudokuGrid` defaults this false, so
+    // omitting it painted `GridColors.dark()` over the photo — the wallpaper
+    // set existed and nothing reached it. Derived the way every other consumer
+    // derives it (`settings_screen.dart`'s own `wallpaperActive`), against the
+    // notifier's value.
+    //
+    // ⛔ A PLAIN `.value` READ, NOT A `ValueListenableBuilder`, AND THAT IS
+    // SOUND HERE RATHER THAN LUCKY: settings is reachable only from
+    // `SelectionScreen`, so the wallpaper cannot change while this screen is
+    // mounted; and if it ever could, `main.dart` swaps the MaterialApp theme on
+    // the same notifier and this build reads `Theme.of(context)`, so the
+    // rebuild arrives through the theme dependency. If a settings route is ever
+    // added to THIS screen, neither reason is load-bearing — re-check then.
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
+
     // ⭐ WRAPPED IN `AppBackground`. It was deferred while no wallpaper JPG
     // shipped — a non-`none` `appWallpaperNotifier` would have called
     // `Image.asset` on a missing file, gated only by the notifier's default —
@@ -1118,10 +1133,22 @@ class _GameScreenState extends State<GameScreen>
     // the physical edges while the board and its controls stay within the
     // insets. The reverse order would inset the photo and band the screen.
     //
-    // ⛔ THE BOARD IS NOT TRANSPARENT AND MUST NOT BECOME SO. `GridPainter`
-    // paints its own cell fills; a wallpaper reads AROUND the board, not
-    // through it, and `GridColors.wallpaper()` exists precisely because the ink
-    // over a photo is a different palette rather than a different opacity.
+    // ⚠️ THE WALLPAPER READS *THROUGH* THE BOARD, NOT AROUND IT — AND THIS
+    // COMMENT SAID THE OPPOSITE UNTIL THE TINT LANDED. It claimed "the board is
+    // not transparent and must not become so, `GridPainter` paints its own cell
+    // fills". `GridPainter`'s phase 1 sits entirely inside `if (selected !=
+    // null)` and fills ONLY the selected cell, the same-number cells and the
+    // selection's row/col/box; every other cell has no fill at all. So an
+    // unselected board is transparent, and always was.
+    //
+    // ⭐ THAT IS WHAT `wallpaperBoardTint` IS FOR: it paints BELOW the grid, so
+    // it darkens the photo showing through those transparent cells and leaves
+    // the ink alone. See the board `Stack` below.
+    //
+    // ⛔ WHAT WAS TRUE IN THE OLD COMMENT AND STAYS TRUE: `GridColors.wallpaper()`
+    // is a different PALETTE, not a different opacity. Do not "fix" contrast by
+    // making ink translucent, and do not give the board an opaque backing to
+    // dodge the question — the photo showing through is the design.
     return Scaffold(
       body: AppBackground(
         child: SafeArea(
@@ -1301,6 +1328,30 @@ class _GameScreenState extends State<GameScreen>
                           // corners over a rounded board.
                           child: Stack(
                             children: [
+                              // ⭐ THE BOARD TINT — the second half of the 0.51
+                              // stack `app_background.dart` documents. The scrim
+                              // is a full-screen layer; this one is clipped to
+                              // the board, so the photo reads at 0.60 elsewhere
+                              // and 0.51 here. ⛔ NOT folded into
+                              // `wallpaperScrimColor` — that would tint the
+                              // whole screen twice.
+                              //
+                              // ⛔ FIRST CHILD, SO IT PAINTS UNDER THE GRID.
+                              // `GridPainter` fills only the selection's cells
+                              // (its phase 1 is entirely inside
+                              // `if (selected != null)`), so the photo reads
+                              // THROUGH the unselected board and this darkens
+                              // it. Above the grid it would dim the cage ink
+                              // instead, which is the opposite of the point.
+                              //
+                              // ⚠️ `Positioned.fill`, NOT a bare `ColoredBox`:
+                              // the Stack passes LOOSE constraints, under which
+                              // a childless box sizes to zero and the tint
+                              // silently never paints.
+                              if (wallpaperActive)
+                                Positioned.fill(
+                                  child: ColoredBox(color: wallpaperBoardTint),
+                                ),
                               SudokuGrid(
                                 puzzle: _puzzle,
                                 board: _board,
@@ -1314,6 +1365,7 @@ class _GameScreenState extends State<GameScreen>
                                 shakingCell: _shakingCell,
                                 shakeAnimation: _shakeAnimation,
                                 onCellTap: _onCellTap,
+                                wallpaperActive: wallpaperActive,
                               ),
                               // ⛔ THE LATER CHILD, WHICH IS WHAT PUTS IT ON TOP
                               // AND IS THE WHOLE INPUT-BLOCK FOR THE BOARD.

@@ -19,6 +19,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/app_background.dart';
+import 'package:killer_app/board/grid_colors.dart';
 import 'package:killer_app/board/grid_painter.dart';
 import 'package:killer_app/board/sudoku_grid.dart';
 import 'package:killer_app/screens/game_controls.dart';
@@ -1538,6 +1540,95 @@ void main() {
       // never the ability to select a cell.
       expect(painterOf(tester).selected, (0, 0),
           reason: 'the setting gates the highlight, not the selection');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // A5 — THE WALLPAPER PALETTE REACHES THE BOARD
+  // ══════════════════════════════════════════════════════════════════════════
+  //
+  // ⛔ THE GUARD IS AGAINST "A VALUE EXISTS BUT IS NOT THREADED". `SudokuGrid`
+  // defaults `wallpaperActive` false, so the screen omitting it compiled,
+  // analyzed clean, and painted `GridColors.dark()` over every wallpaper.
+  // sudoku_grid_test's colour group stayed green throughout — it supplies the
+  // flag itself, so it can never see the screen failing to.
+  group('wallpaper ink', () {
+    final config = GridConfig.classic9();
+
+    // ⚠️ RESET IS NOT OPTIONAL — the notifier is a module-level global, so a
+    // wallpaper left set here reads as a theme bug in whatever runs next.
+    setUp(() => appWallpaperNotifier.value = AppWallpaper.none);
+    tearDown(() => appWallpaperNotifier.value = AppWallpaper.none);
+
+    // ⚠️ SET BEFORE THE PUMP, AND ONE MOUNT PER CASE — see the note above the
+    // tint pair for why the split is a house rule here rather than a fix for a
+    // known trap.
+    Future<void> mountWith(WidgetTester tester, AppWallpaper w) async {
+      appWallpaperNotifier.value = w;
+      await tester.pumpWidget(host(config));
+      await tester.pump();
+    }
+
+    testWidgets('an active wallpaper reaches SudokuGrid', (tester) async {
+      await mountWith(tester, AppWallpaper.starryLake);
+      expect(tester.widget<SudokuGrid>(find.byType(SudokuGrid)).wallpaperActive,
+          isTrue,
+          reason: '⛔ the screen dropped the flag — the board is painting the '
+              'dark set over a photo');
+      // The consequence, end to end: the flag is only worth threading because
+      // it selects the palette.
+      expect(painterOf(tester).colors, GridColors.wallpaper());
+    });
+
+    testWidgets('no wallpaper leaves the themed set', (tester) async {
+      await mountWith(tester, AppWallpaper.none);
+      expect(tester.widget<SudokuGrid>(find.byType(SudokuGrid)).wallpaperActive,
+          isFalse);
+      expect(painterOf(tester).colors, GridColors.light(),
+          reason: 'the bare MaterialApp host is light');
+    });
+
+    // ⭐ THE TINT IS THE SAME DEFECT CLASS — a constant that existed for two
+    // rungs and was painted by nothing.
+    final tintFinder = find.byWidgetPredicate(
+        (w) => w is ColoredBox && w.color == wallpaperBoardTint);
+
+    // ⚠️ TWO TESTS, ONE MOUNT EACH — same reason as the pair above, and the
+    // reason is NOT the one sudoku_grid_test recorded. That trap was an
+    // InheritedWidget dependency failing to re-propagate; this value is a plain
+    // notifier read inside `build`, so a second `pumpWidget` WOULD in fact
+    // re-run it. Split anyway: the difference is invisible at the call site,
+    // and a group where some tests may re-pump and others may not is a trap of
+    // its own.
+    testWidgets('an active wallpaper paints the board tint', (tester) async {
+      await mountWith(tester, AppWallpaper.starryLake);
+      // ⛔ THE ZERO-SIZE TRAP IS WHY THIS IS NOT ENOUGH ON ITS OWN: a bare
+      // `ColoredBox` under the Stack's loose constraints sizes to zero and
+      // paints nothing, yet is still FOUND here. The rect assertion is the
+      // one that fails if the `Positioned.fill` is ever dropped.
+      expect(tintFinder, findsOneWidget);
+      // ⚠️ MEASURED AGAINST THE GRID, NOT AGAINST `kBoardSideAtSE` — that
+      // constant holds only on the 375x667 surface its own group sets up, and
+      // this group runs at the default. The relative form is also the stronger
+      // claim: the tint covers the board exactly, whatever the surface.
+      expect(tester.getSize(tintFinder),
+          tester.getSize(find.byType(SudokuGrid)),
+          reason: '⛔ the tint does not cover the board — a childless box under '
+              'the Stack\'s loose constraints is zero-sized and silently paints '
+              'nothing');
+      // ⛔ A SIBLING BENEATH THE GRID, NEVER A DESCENDANT OF IT. Inside
+      // `SudokuGrid` it would paint OVER the ink this whole rung exists to
+      // keep legible.
+      expect(
+          find.descendant(of: find.byType(SudokuGrid), matching: tintFinder),
+          findsNothing,
+          reason: 'the tint is a sibling under the grid, not a child over it');
+    });
+
+    testWidgets('no wallpaper paints no tint', (tester) async {
+      await mountWith(tester, AppWallpaper.none);
+      expect(tintFinder, findsNothing,
+          reason: 'no photo to darken — the tint would just dim the board');
     });
   });
 }

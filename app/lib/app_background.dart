@@ -141,11 +141,15 @@ const wallpaperScrimColor = Color(0x66000000);
 // ~15% black — enough to darken bright photo patches under board text without
 // hiding the wallpaper. No blur: the photo stays sharp.
 //
-// ⚠️ UNUSED TODAY. This is the BOARD's tint, and Killer's cage board does not
-// exist yet. Ported with the rest of the layer so the wallpaper stack is whole;
-// it becomes live when the board lands, and the cage board will have to decide
-// whether cage outlines and sum labels survive this tint the way plain digits
-// did.
+// ⭐ LIVE. Applied by `GameScreen` as the bottom child of the board's Stack,
+// under `SudokuGrid` and inside its `ClipRRect` — board region only, so the
+// full-screen scrim is not doubled. That completes the 0.51 stack the enum
+// comment's contrast numbers were measured through.
+//
+// ⚠️ AND THE QUESTION THAT WAITED ON THE BOARD IS NOW OPEN, NOT ANSWERED:
+// whether cage outlines and sum labels survive this tint the way Splendid's
+// plain digits did is an ON-DEVICE judgement against `GridColors.wallpaper()`,
+// and Splendid never measured either ink class.
 const wallpaperBoardTint = Color(0x26000000);
 
 // Reusable transparent-glass card: a translucent tint clipped to a rounded
