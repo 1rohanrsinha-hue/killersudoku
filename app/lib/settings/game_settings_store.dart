@@ -31,11 +31,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// The settings a served game is started with.
 ///
-/// ⛔ THREE FIELDS, AND THE REST ARE OUT BY DECISION RATHER THAN BY OVERSIGHT.
+/// ⛔ FIVE FIELDS, AND THE REST ARE OUT BY DECISION RATHER THAN BY OVERSIGHT.
 /// Splendid's `SettingsData` carries eight, and each of the others is excluded
-/// here for its own reason: Killer has no timer and no sound; `game_screen.dart`
-/// DROPPED the same-number-highlight gate rather than stubbing it, so the
-/// settings screen adds it back deliberately instead of finding it stubbed; and
+/// here for its own reason: Killer has no timer and no sound; and
 /// restoring `darkMode` / `wallpaper` means an await before `runApp`, which
 /// `main.dart` records as the black-screen-before-first-frame hazard — and the
 /// wallpaper JPGs are not shipped at all. ⚠️ Adding a field here is cheap; adding
@@ -48,6 +46,8 @@ class GameSettings {
   /// those two cannot drift by construction; what a comment still has to carry
   /// is the agreement with `GameScreen`, which this commit's tests pin.
   static const bool defaultShowErrors = true;
+  static const bool defaultTimerVisible = true;
+  static const bool defaultSameNumberHighlight = true;
   static const int defaultBudget = 3;
 
   /// The range a stored budget is clamped into, inclusive.
@@ -67,6 +67,8 @@ class GameSettings {
 
   const GameSettings({
     this.showErrors = defaultShowErrors,
+    this.timerVisible = defaultTimerVisible,
+    this.sameNumberHighlight = defaultSameNumberHighlight,
     this.mistakeLimit = defaultBudget,
     this.hintBudget = defaultBudget,
   });
@@ -78,6 +80,16 @@ class GameSettings {
   /// silencing this must not make a game unlosable.
   final bool showErrors;
 
+  /// Whether the header shows the elapsed clock.
+  ///
+  /// ⚠️ DISPLAY ONLY — it gates the `Text`, never the `Stopwatch`. Tracking runs
+  /// either way, because *"best completion time per level+size"* needs the clock
+  /// regardless of whether the player is shown it. Splendid draws the same line.
+  final bool timerVisible;
+
+  /// Whether selecting a filled cell tints the other cells holding that digit.
+  final bool sameNumberHighlight;
+
   /// Wrong digits allowed before the game is lost.
   final int mistakeLimit;
 
@@ -86,11 +98,15 @@ class GameSettings {
 
   GameSettings copyWith({
     bool? showErrors,
+    bool? timerVisible,
+    bool? sameNumberHighlight,
     int? mistakeLimit,
     int? hintBudget,
   }) =>
       GameSettings(
         showErrors: showErrors ?? this.showErrors,
+        timerVisible: timerVisible ?? this.timerVisible,
+        sameNumberHighlight: sameNumberHighlight ?? this.sameNumberHighlight,
         mistakeLimit: mistakeLimit ?? this.mistakeLimit,
         hintBudget: hintBudget ?? this.hintBudget,
       );
@@ -131,6 +147,9 @@ class GameSettingsStore {
   /// ⭐ PUBLIC SO THE TESTS SEED THE REAL KEYS — the same reason `storageKey` is
   /// public. A test writing its own copy of the string could not catch a rename.
   static const String keyShowErrors = 'killer_setting_show_errors';
+  static const String keyTimerVisible = 'killer_setting_timer_visible';
+  static const String keySameNumberHighlight =
+      'killer_setting_same_number_highlight';
   static const String keyMistakeLimit = 'killer_setting_mistake_limit';
   static const String keyHintBudget = 'killer_setting_hint_budget';
 
@@ -148,12 +167,16 @@ class GameSettingsStore {
     final prefs = await SharedPreferences.getInstance();
     return GameSettings(
       showErrors: _bool(prefs, keyShowErrors, GameSettings.defaultShowErrors),
+      timerVisible:
+          _bool(prefs, keyTimerVisible, GameSettings.defaultTimerVisible),
+      sameNumberHighlight: _bool(prefs, keySameNumberHighlight,
+          GameSettings.defaultSameNumberHighlight),
       mistakeLimit: _budget(prefs, keyMistakeLimit),
       hintBudget: _budget(prefs, keyHintBudget),
     );
   }
 
-  /// Writes all three.
+  /// Writes all five.
   ///
   /// ⛔ NOT CLAMPED ON WRITE, AND THAT IS SAFE BECAUSE THE CLAMP IS TOTAL ON
   /// READ. The range has ONE definition, at the read boundary, so whatever
@@ -164,6 +187,8 @@ class GameSettingsStore {
   Future<void> save(GameSettings settings) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(keyShowErrors, settings.showErrors);
+    await prefs.setBool(keyTimerVisible, settings.timerVisible);
+    await prefs.setBool(keySameNumberHighlight, settings.sameNumberHighlight);
     await prefs.setInt(keyMistakeLimit, settings.mistakeLimit);
     await prefs.setInt(keyHintBudget, settings.hintBudget);
   }

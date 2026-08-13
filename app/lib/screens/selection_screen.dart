@@ -577,6 +577,8 @@ class _SelectionScreenState extends State<SelectionScreen> {
             // parameters at all, and the whole shape of GAME_SCREEN_DESIGN.md
             // §10 items 3 and 4.
             showErrors: settings.showErrors,
+            timerVisible: settings.timerVisible,
+            sameNumberHighlight: settings.sameNumberHighlight,
             mistakeLimit: settings.mistakeLimit,
             hintBudget: settings.hintBudget,
           ),

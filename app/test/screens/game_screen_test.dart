@@ -1443,6 +1443,103 @@ void main() {
           reason: '⛔ Undo restored the finished game\'s board across a replay');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // THE TWO NEW DISPLAY SETTINGS — each shipped WITH its consumer, which is the
+  // rule `game_settings_store.dart` states: a field without one is a stub
+  // nobody can see.
+  //
+  // ⛔ APPENDED AT THE END OF `main`, same reason as the two groups above: the
+  // board-size gate's constant and assertion are cited BY LINE in
+  // docs/G4_DESIGN.md R9, and inserting above them renumbers the citation.
+  //
+  // ⭐ THE TWO GATES ARE OBSERVED DIFFERENTLY, AND THE ASYMMETRY IS REAL RATHER
+  // THAN A TEST-STYLE CHOICE. `timerVisible` is a WIDGET-PRESENCE condition —
+  // the clock's `Text` either exists or does not — so it is asserted with a
+  // finder. `sameNumberHighlight` is a VALUE condition — `highlightedDigit`
+  // collapses to 0, which `GridPainter` already treats as "highlight nothing" —
+  // so it is asserted through the painter, the screen's observable output.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('display settings', () {
+    final config = GridConfig.classic9();
+
+    /// Mounts the plain fixture with both display settings selectable.
+    ///
+    /// ⚠️ DEFAULTS MATCH `GameScreen`'s OWN, so a test that omits either
+    /// argument exercises the shipped default rather than a test-local one.
+    Widget hostDisplay({
+      bool timerVisible = true,
+      bool sameNumberHighlight = true,
+    }) =>
+        MaterialApp(
+          home: GameScreen(
+            puzzle: puzzleFor(config),
+            solution: Board.empty(config),
+            difficulty: Difficulty.medium,
+            timerVisible: timerVisible,
+            sameNumberHighlight: sameNumberHighlight,
+          ),
+        );
+
+    // ────────────────────────────────────────────────────────────────────────
+    // A. timerVisible — a PRESENCE condition
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('timerVisible: true shows the clock', (tester) async {
+      await tester.pumpWidget(hostDisplay());
+      expect(find.text('00:00'), findsOneWidget,
+          reason: 'the default is ON, and a fresh mount reads zero');
+    });
+
+    testWidgets('⛔ timerVisible: false hides the clock', (tester) async {
+      await tester.pumpWidget(hostDisplay(timerVisible: false));
+      // ⛔ THE GATE ASSERTION FIRES FIRST — nothing precedes it, so a
+      // regression that renders the clock unconditionally fails HERE and names
+      // its own cause rather than surfacing as some downstream mismatch.
+      expect(find.text('00:00'), findsNothing,
+          reason: '⛔ the clock rendered with timerVisible off — the gate is '
+              'the only thing between the setting and the header');
+      // The screen is otherwise intact: hiding the clock must not take the
+      // board or the status table with it.
+      expect(find.byType(SudokuGrid), findsOneWidget);
+      expect(find.text('Mistakes'), findsOneWidget);
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // B. sameNumberHighlight — a VALUE condition
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('sameNumberHighlight: true highlights the selected digit',
+        (tester) async {
+      await tester.pumpWidget(hostDisplay());
+      // (0,0) is `puzzleFor`'s single given and holds 3, so selecting it gives
+      // the painter a non-zero digit to highlight.
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
+      await tester.pump();
+      expect(painterOf(tester).highlightedDigit, 3,
+          reason: 'the default is ON, and the selected cell holds 3');
+    });
+
+    testWidgets('⛔ sameNumberHighlight: false collapses the digit to 0',
+        (tester) async {
+      await tester.pumpWidget(hostDisplay(sameNumberHighlight: false));
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
+      await tester.pump();
+      // ⛔ GATE ASSERTION FIRST, same reason as the timer's.
+      //
+      // ⭐ 0 IS NOT AN ABSENCE, IT IS THE SENTINEL `GridPainter` ALREADY
+      // HONOURS — the same value the screen passes when nothing is selected. So
+      // the gate reuses an existing meaning rather than inventing a nullable
+      // path through the painter.
+      expect(painterOf(tester).highlightedDigit, 0,
+          reason: '⛔ the digit was highlighted with the setting off — the gate '
+              'is the only thing between the setting and the painter');
+      // The selection itself is untouched: this setting gates the HIGHLIGHT,
+      // never the ability to select a cell.
+      expect(painterOf(tester).selected, (0, 0),
+          reason: 'the setting gates the highlight, not the selection');
+    });
+  });
 }
 
 // ══════════════════════════════════════════════════════════════════════════

@@ -66,6 +66,8 @@ class GameScreen extends StatefulWidget {
     required this.solution,
     required this.difficulty,
     this.showErrors = true,
+    this.timerVisible = true,
+    this.sameNumberHighlight = true,
     this.mistakeLimit = 3,
     this.hintBudget = 3,
   });
@@ -108,6 +110,15 @@ class GameScreen extends StatefulWidget {
   /// dialog; [hintBudget] seeds `_hintsRemaining` in `initState` and is the
   /// status table's denominator.
   final bool showErrors;
+
+  /// Whether the header renders the clock. ⚠️ DISPLAY ONLY — the `Stopwatch`
+  /// and its tick run either way, because tracking is what a best time needs
+  /// and it must not depend on whether the player is shown the number.
+  final bool timerVisible;
+
+  /// Whether selecting a filled cell tints the other cells holding that digit.
+  final bool sameNumberHighlight;
+
   final int mistakeLimit;
   final int hintBudget;
 
@@ -1072,12 +1083,23 @@ class _GameScreenState extends State<GameScreen>
     // Derived here, never stored (§1.3) — a parameter of the widget, not state
     // of the screen. It reads `_board`, the in-progress grid, not `_puzzle`.
     //
-    // ⚠️ Splendid gates this on `_sameNumberHighlight`, a settings-fed flag with
-    // no producer in Killer. The gate is dropped rather than defaulted, so the
-    // settings port adds it back deliberately instead of finding it stubbed.
-    final highlightedDigit = _selected == null
-        ? 0
-        : _board.valueAt(_selected!.$1, _selected!.$2);
+    // ⭐ GATED ON [GameScreen.sameNumberHighlight]. Killer shipped WITHOUT this
+    // gate on purpose — dropped rather than defaulted or stubbed — so that it
+    // could be added back together with the field that drives it. This is that
+    // addition; the setting and its consumer arrive in one change.
+    //
+    // ⚠️ OFF RESOLVES TO 0, WHICH IS NOT A NULL-SHAPED ABSENCE: 0 is the
+    // sentinel `GridPainter` already honours, the same value this passes when
+    // nothing is selected. The gate reuses an existing meaning rather than
+    // pushing a nullable through the painter.
+    //
+    // ⛔ IT GATES THE HIGHLIGHT, NEVER THE SELECTION. `_selected` is untouched
+    // and `_onCellTap` never reads this — a player with the setting off still
+    // selects cells and still sees the selection.
+    final highlightedDigit =
+        (!widget.sameNumberHighlight || _selected == null)
+            ? 0
+            : _board.valueAt(_selected!.$1, _selected!.$2);
 
     // ⛔ PLAIN `Scaffold`, DELIBERATELY NOT WRAPPED IN `AppBackground`. No
     // wallpaper JPG ships in this repo and `pubspec.yaml` declares no
@@ -1129,16 +1151,23 @@ class _GameScreenState extends State<GameScreen>
                     // on a subtree that has no business repainting, and the
                     // cost grows with whatever lands in the header next.
                     //
-                    // ⏸ SHOWN UNCONDITIONALLY: timer VISIBILITY is not a
-                    // setting in Killer. Splendid ships `timerVisible` (its
-                    // settings_repository.dart) gating display only, but
-                    // `GameSettings` forbids a field without its consumer and
-                    // the visibility question is owed from Amit. ⚠️ TRACKING is
-                    // owed regardless — "best completion time per level+size"
-                    // is in the stats model and is unmeasurable without a clock
-                    // — so this rung builds the mechanism and leaves the toggle
-                    // to whoever answers that question.
-                    Align(
+                    // ⛔ GATED ON [GameScreen.timerVisible], AND THE GATE IS
+                    // DISPLAY-ONLY. The `Stopwatch` and its tick are untouched
+                    // by it: `_restartClock`, `_startTicker` and `_stopClock`
+                    // all run exactly as before with the clock hidden, because
+                    // TRACKING is what "best completion time per level+size"
+                    // needs and it must not depend on whether the player is
+                    // shown the number. Splendid draws the same line.
+                    //
+                    // ⚠️ A COLLECTION-`if`, NOT A `SizedBox.shrink()` TERNARY.
+                    // Splendid needs the shrink because its slot sits inside a
+                    // `Center`; this slot is a direct `Stack` child, so an
+                    // absent child is expressible — and it is the same idiom the
+                    // pause overlay below already uses. The header is a fixed
+                    // 40pt `SizedBox`, so removing this child cannot move the
+                    // board either way; `kBoardSideAtSE` is the gate on that.
+                    if (widget.timerVisible)
+                      Align(
                       alignment: Alignment.center,
                       child: ValueListenableBuilder<Duration>(
                         valueListenable: _elapsed,
