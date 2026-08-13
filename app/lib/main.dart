@@ -29,12 +29,20 @@ void main() {
   //
   // ⚠️ RESTORING A PERSISTED PREFERENCE IS NOT DONE AND IS NOT FORGOTTEN.
   // Splendid awaits SettingsRepository().load() here and seeds both notifiers
-  // from it, so a returning player keeps their theme and wallpaper. Killer has
-  // no settings repository yet, and porting a trivial one would mean deciding
-  // the settings model — a seam of its own. Until then every launch starts
-  // light with no wallpaper. That is a real behavioural gap, recorded rather
-  // than hidden: it closes with the settings port, and NOT with the first
-  // screen that merely reads a notifier.
+  // from it, so a returning player keeps their theme and wallpaper.
+  //
+  // ⛔ KILLER NOW HAS A SETTINGS STORE AND IT DOES NOT HELP HERE.
+  // GameSettingsStore (SET1) is GAMEPLAY-ONLY — showErrors, mistakeLimit,
+  // hintBudget — and SelectionScreen._onPlay resolves it per tap and threads it
+  // into GameScreen (SET2). darkMode and wallpaper were excluded from that rung
+  // DELIBERATELY: restoring them means an await BEFORE runApp, which is the
+  // black-screen-before-first-frame hazard named above, and the wallpaper JPGs
+  // are not shipped at all.
+  //
+  // So every launch still starts light with no wallpaper. That is a real
+  // behavioural gap, recorded rather than hidden: it closes with the APPEARANCE
+  // half of the settings port, and NOT with the first screen that merely reads
+  // a notifier.
   runApp(const SudokuApp());
 }
 

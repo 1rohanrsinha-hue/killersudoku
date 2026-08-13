@@ -11,12 +11,12 @@
 // preference rule), §5.1-5.2 (the derived lists and re-validation) and §7
 // (layout).
 //
-// ⭐ PLAY IS LIVE: `_onPlay` guards against re-entrancy, serves from the held
-// loader, discharges the non-null-solution seam and pushes `GameScreen` — with
-// `push`, never `pushReplacement`, so the platform's back gesture stays the exit
-// from a finished game. The button is AVAILABILITY-GATED rather than merely
-// re-entrancy-gated: disabled until the pool answers and the selected pair is
-// one the pool can serve.
+// ⭐ PLAY IS LIVE: `_onPlay` guards against re-entrancy, resolves the stored
+// game settings, serves from the held loader, discharges the non-null-solution
+// seam and pushes `GameScreen` — with `push`, never `pushReplacement`, so the
+// platform's back gesture stays the exit from a finished game. The button is
+// AVAILABILITY-GATED rather than merely re-entrancy-gated: disabled until the
+// pool answers and the selected pair is one the pool can serve.
 //
 // ══════════════════════════════════════════════════════════════════════════
 // ⛔ A RECORDED DEPARTURE FROM A CLOSED DESIGN: NO `AppBackground`.
@@ -52,6 +52,7 @@ import 'package:killer_engine/engine.dart';
 
 import '../pool/asset_pack_source.dart';
 import '../pool/seen_state_store_prefs.dart';
+import '../settings/game_settings_store.dart';
 import 'game_screen.dart';
 import 'selection_controls.dart';
 
@@ -446,7 +447,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
     });
   }
 
-  /// The Play tap — §2.3 end to end: guard, serve, seam, push.
+  /// The Play tap — §2.3 end to end: guard, settings, serve, seam, push.
   ///
   /// ⚠️ EVERY TAP STAMPS THE SEEN-STATE STORE. `serve` records the puzzle as
   /// served before returning (`docs/STEP8_POOL_LOADER.md` Component 2 — the
@@ -483,6 +484,40 @@ class _SelectionScreenState extends State<SelectionScreen> {
 
     setState(() => _starting = true);
     try {
+      // ── SET2 — THE SETTINGS RESOLVE, AND IT GOES BEFORE THE SERVE ──────────
+      //
+      // ⛔ THE ORDER IS ABOUT THE SIDE EFFECT, NOT THE COST. `serve` STAMPS the
+      // seen-state store before it returns (this method's doc comment above), so
+      // a tap that serves and THEN fails has consumed a puzzle out of the tier
+      // for nothing. Resolving the settings first means a settings failure costs
+      // the player nothing at all. ⚠️ THE COST ARGUMENT IS A WASH AND MUST NOT
+      // BE CITED AS THE REASON: `_init` has already awaited
+      // `PrefsSeenStateStore.load()`, so `SharedPreferences.getInstance()` is
+      // resolved process-wide and this is three map reads off an already
+      // complete future.
+      //
+      // ⛔ CONSTRUCT-AND-DISCARD, PER TAP — deliberately NOT a `State` field
+      // like `_loader`, and the asymmetry is the design rather than an
+      // oversight. `_loader` is held because it MEMOISES (the manifest, and a
+      // tier's id list); `GameSettingsStore` is stateless, and its own header
+      // records that the per-call read is what makes every `load()` see what was
+      // last saved — so a settings screen that writes mid-session needs no
+      // invalidation wiring anywhere.
+      //
+      // ⛔ AND NO `Future.wait` PAIRING IT WITH THE SERVE. It buys nothing
+      // measurable against an already-warm read, muddies which future's throw
+      // the catch sees, and leaves the other future unawaited on a rejection.
+      final settings = await GameSettingsStore().load();
+
+      // ⚠️ NO `mounted` CHECK BETWEEN THAT AWAIT AND THE SERVE, AND THAT IS A
+      // DECISION RATHER THAN A GAP. An unmount here would let the serve stamp a
+      // puzzle onto a disposed screen — but this screen is `main.dart`'s
+      // `home:` and is not disposed in normal operation
+      // (SELECTION_SCREEN_DESIGN.md §3.1), and the cost if it ever happened is
+      // ONE stamp: one puzzle served twice, exactly the magnitude §3.1 already
+      // accepts for the unbuilt lifecycle flush. The check correctness and the
+      // analyzer both need is the one below — after the serve, before any
+      // `setState` or `context` use.
       final served =
           await loader.serve(config: config, tier: tier, now: DateTime.now());
 
@@ -535,6 +570,15 @@ class _SelectionScreenState extends State<SelectionScreen> {
             puzzle: served.puzzle,
             solution: solution,
             difficulty: tier,
+            // ⭐ SET2 — RESOLVED HERE, NEVER READ INSIDE `GameScreen`. That
+            // screen's `initState` seeds `_hintsRemaining` from `hintBudget`
+            // SYNCHRONOUSLY, so a load inside it would race its own fresh-init
+            // — which is Splendid's stated reason for making these three
+            // parameters at all, and the whole shape of GAME_SCREEN_DESIGN.md
+            // §10 items 3 and 4.
+            showErrors: settings.showErrors,
+            mistakeLimit: settings.mistakeLimit,
+            hintBudget: settings.hintBudget,
           ),
         ),
       );
@@ -549,10 +593,41 @@ class _SelectionScreenState extends State<SelectionScreen> {
       // want the same line.
       if (!mounted) return;
       setState(() => _starting = false);
-      // ⚠️ ONE TREATMENT FOR ALL THREE THROWS (§6.2). `StateError`,
-      // `PackNotFoundException` and `FormatException` differ in cause and not in
-      // what the player can do about them, which is nothing — distinguishing
-      // them would be inventing three error experiences for three build defects.
+      // ⚠️ ONE TREATMENT FOR EVERY THROW ON THIS PATH (§6.2). `serve`'s three —
+      // `StateError`, `PackNotFoundException` and `FormatException` — differ in
+      // cause and not in what the player can do about them, which is nothing;
+      // distinguishing them would be inventing three error experiences for three
+      // build defects.
+      //
+      // ⛔ AND A CATCH COVERS THROWS, WHICH IS NARROWER THAN "COVERS FAILURE" —
+      // MEASURED, NOT REASONED. SET2's `load()` adds little throw surface at
+      // all: SET1's decode is tolerant PER FIELD, so corrupt or legacy prefs
+      // cost one default rather than a throw. What it DOES add is a second await
+      // on `SharedPreferences.getInstance()`, and A WEDGED PLATFORM CHANNEL
+      // MAKES THAT NEITHER RESOLVE NOR THROW. The tap then parks on the await
+      // with `_starting` true and Play permanently disabled — the bricked screen
+      // the clear above exists to prevent — and NOTHING IN THIS BLOCK RUNS,
+      // because there is no exception to catch.
+      //
+      // Demonstrated under `flutter test` with the settings mock removed: T7
+      // came back with zero SnackBars, and with that assertion disabled it came
+      // back with `play.onPressed == null`. ⚠️ THAT IS A MISSING-PLUGIN
+      // CONDITION AND IS NOT EVIDENCE OF A DEVICE DEFECT — on a real build the
+      // plugin is registered. It establishes the SHAPE of the failure, not its
+      // reachability.
+      //
+      // ⛔ THE EXPOSURE IS INHERITED RATHER THAN INTRODUCED, AND IS DELIBERATELY
+      // NOT FIXED HERE. `_init` already awaits the same `getInstance()` through
+      // `PrefsSeenStateStore.load()`, and SELECTION_SCREEN_DESIGN.md §2.1 chose
+      // NO TIMEOUT there, on the grounds that a wedged channel degrades to "the
+      // controls never arrive" — a state §4.2 already describes. SET2 extends
+      // that await to the PER-TAP path, where the degraded state is instead
+      // "Play never re-enables", which §2.3 treats as the worst outcome this
+      // path can produce. ⚠️ THE TWO TOLERANCES THEREFORE DISAGREE, and whether
+      // §2.1 should be revisited is a DESIGN question owed to its own pass: a
+      // bounded `load()` falling back to `GameSettings()` defaults is one
+      // option, and it reverses a decision this commit has no business
+      // reversing.
       // ⛔ NO RETRY LOOP AND NO FALLBACK PUZZLE OR TIER: silently serving
       // something else would mask a build defect behind a working-looking app,
       // which is the invisible-drift class this project hunts everywhere else.

@@ -83,11 +83,27 @@ class GameScreen extends StatefulWidget {
   /// The tier, for the status header's label and (later) the stats key.
   final Difficulty difficulty;
 
-  /// ⏸ Constructor parameters with defaults UNTIL THE SETTINGS PORT, per §10
-  /// items 3 and 4. Killer has no settings repository, and Splendid resolves
-  /// these in its selection screen specifically to avoid racing an async load
-  /// against `initState`. [showErrors] is read here; the other two are declared
-  /// for G4 and are not consumed yet.
+  /// ⛔ RESOLVED BY THE CALLER, NEVER LOADED HERE (§10 items 3 and 4).
+  /// `SelectionScreen._onPlay` reads `GameSettingsStore` on every tap and
+  /// threads all three in (SET2) — Splendid's shape, for Splendid's stated
+  /// reason: `initState` seeds `_hintsRemaining` from [hintBudget]
+  /// SYNCHRONOUSLY, so an async load inside this screen would race its own
+  /// fresh-init.
+  ///
+  /// ⚠️ THE DEFAULTS ARE WHAT A CALLER THAT OMITS THEM GETS, NOT WHAT A GAME
+  /// RUNS ON. On the product path `_onPlay` always passes resolved values, and
+  /// `GameSettingsStore.load()` is total — it falls back per field rather than
+  /// returning nothing — so these literals are reachable only from a caller
+  /// that leaves them out, which today means tests. They are pinned equal to
+  /// `GameSettings`' own defaults by a test that CONSTRUCTS this widget and
+  /// asks it (`game_settings_store_test.dart`), not by a literal-vs-literal
+  /// assertion.
+  ///
+  /// ⚠️ ALL THREE ARE CONSUMED, AND HAVE BEEN SINCE G4 — this comment claimed
+  /// otherwise until SET2. [showErrors] gates the ink through `SudokuGrid`;
+  /// [mistakeLimit] drives `_checkLoss`, the status table and the game-over
+  /// dialog; [hintBudget] seeds `_hintsRemaining` in `initState` and is the
+  /// status table's denominator.
   final bool showErrors;
   final int mistakeLimit;
   final int hintBudget;

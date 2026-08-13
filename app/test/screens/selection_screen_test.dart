@@ -13,12 +13,17 @@
 // double.
 //
 // ⭐ THE SEAM IS THE SCREEN'S ONE `@visibleForTesting` CONSTRUCTOR PARAMETER: an
-// already-built PoolLoader. Supplying it skips BOTH the store load and the real
-// asset bundle, so these tests need no `SharedPreferences` binding and no
-// `TestWidgetsFlutterBinding.ensureInitialized()` beyond what `testWidgets`
-// already does. The loader is built over `AssetPackSource(bundle: <fake>)` — the
-// idiom `asset_pack_source_test.dart` established — plus the engine's own
-// `InMemorySeenStateStore`.
+// already-built PoolLoader. Supplying it skips BOTH the seen-state store load
+// and the real asset bundle. The loader is built over
+// `AssetPackSource(bundle: <fake>)` — the idiom `asset_pack_source_test.dart`
+// established — plus the engine's own `InMemorySeenStateStore`.
+//
+// ⛔ BUT THAT SEAM NO LONGER MEANS "NO `SharedPreferences`", AND THIS HEADER
+// SAID IT DID UNTIL SET2. The loader seam covers the POOL's store; `_onPlay`
+// now reads `GameSettingsStore` on every tap, which is a SECOND and unrelated
+// `shared_preferences` consumer that no injected loader can skip — and there is
+// no injection seam for it by design (SET1's header: `setMockInitialValues`
+// gives a test everything one would have). The `setUp` below is what serves it.
 //
 // ⭐ T1's "no size options, no chips" CLAUSES ARE LIVE AS OF S1c — they were
 // written vacuous at S1b and labelled as such, and the derived rows are what
@@ -44,7 +49,9 @@ import 'package:killer_app/pool/asset_pack_source.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/selection_controls.dart';
 import 'package:killer_app/screens/selection_screen.dart';
+import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:killer_engine/engine.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// An [AssetBundle] over canned strings.
 ///
@@ -263,6 +270,33 @@ int? selectedSize(WidgetTester tester) {
 }
 
 void main() {
+  // ⛔ REQUIRED AS OF SET2, AND WHAT IT SERVES WAS MEASURED RATHER THAN
+  // REASONED. `_onPlay` awaits `GameSettingsStore().load()` before it serves, so
+  // with no mock store `SharedPreferences.getInstance()` NEITHER RESOLVES NOR
+  // THROWS: the tap parks on the await, `_starting` stays true, and Play never
+  // re-enables.
+  //
+  // ⚠️ IT SERVES THE PRE-SET2 PLAY-TAPPING TESTS, WHICH DO NOT SEED THEMSELVES —
+  // T6, T7, T9 and T10. Removing this line fails every one of them: T6 sees
+  // `serveCalls == 0`, T9 and T10 find no `GameScreen`, and T7 finds no SnackBar
+  // — then, with THAT assertion disabled in a SECOND probe, a null `onPressed`.
+  // ⚠️ TWO PROBES, NOT ONE RUN: `expect` short-circuits, so no single run shows
+  // both of T7's failures. ⭐ T11 AND T12 ARE INDEPENDENT OF IT — each calls
+  // `setMockInitialValues` in its own body, because the STORED VALUES are their
+  // subject — so both pass with this line gone.
+  //
+  // ⛔ AN EARLIER DRAFT OF THIS COMMENT CLAIMED T7 WOULD SILENTLY PASS on a
+  // settings failure, producing the same SnackBar and re-enabled Play that
+  // §6.2's catch does. MEASURED FALSE: a wedged channel does not throw, so the
+  // catch never runs and T7 fails on both of its assertions. Recorded because
+  // that false claim was the stated reason this was a `setUp` at all — the real
+  // reason is simply that the tests named above tap Play without seeding.
+  //
+  // The idiom — a file-level `setUp` seeding the mock — is `widget_test.dart`'s.
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   // ══════════════════════════════════════════════════════════════════════════
   // T1 — the pre-resolve state (§4.2): pumped, NOT settled
   // ══════════════════════════════════════════════════════════════════════════
@@ -601,10 +635,13 @@ void main() {
   // ══════════════════════════════════════════════════════════════════════════
   // T9 — the push (§10 boundary #1)
   //
-  // ⚠️ T9/T10 FOLLOW T7 RATHER THAN T8: the four play-path tests (T6, T7, T9,
-  // T10) read in tap order, and T8's mount failure stays last where it has been
-  // since this file had no play path at all. Ordering here is presentation
-  // only — the runner executes in source order and nothing depends on which.
+  // ⚠️ T9/T10 FOLLOW T7 RATHER THAN T8: the play-path tests (T6, T7, T9, T10,
+  // and SET2's T11/T12) read in tap order, and T8's mount failure stays last
+  // where it has been since this file had no play path at all. Ordering here is
+  // presentation only — the runner executes in source order and nothing depends
+  // on which. ⛔ THE TOTAL IS DELIBERATELY NOT STATED: this line read "the four
+  // play-path tests" until SET2 added two, and a count that must be re-counted
+  // on every addition is a stale claim waiting to happen.
   // ══════════════════════════════════════════════════════════════════════════
   group('T9 — pushing the game', () {
     testWidgets('⭐ leaves the selection screen BENEATH, and popping returns',
@@ -686,6 +723,103 @@ void main() {
       expect(game.difficulty, Difficulty.hard,
           reason: 'the tier is CALLER-HELD (§5.3) — it round-trips through the '
               'screen, not through ServedPuzzle');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T11 — the stored settings reach the pushed game (SET2, §5.3)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T11 — what GameScreen is handed: the settings', () {
+    testWidgets('⭐ stored NON-DEFAULT values arrive, and are CONSUMED',
+        (tester) async {
+      // ⛔ ALL THREE DIFFER FROM THEIR DEFAULTS, so no field can pass by
+      // coincidence — SET1's own discipline, applied one layer out. Both budgets
+      // sit INSIDE `GameSettings.minBudget .. maxBudget` (3..6) deliberately:
+      // the clamp is `game_settings_store_test.dart`'s subject, not this one's.
+      //
+      // ⚠️ SEEDED BEFORE `pumpWidget`, NOT AFTER. `setMockInitialValues` nulls
+      // the package's cached instance, so seeding after the screen had already
+      // read would be testing a different thing.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyShowErrors: false,
+        GameSettingsStore.keyMistakeLimit: 5,
+        GameSettingsStore.keyHintBudget: 4,
+      });
+
+      final loader = _ControlledLoader(
+        _manifest([('medium', 3, 3)]),
+        ready: ServedPuzzle(
+          id: 'test-000000',
+          puzzle: boxValidPuzzle(GridConfig.classic9()),
+        ),
+      );
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+      expect(selectedTier(tester), Difficulty.medium);
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      final game = tester.widget<GameScreen>(find.byType(GameScreen));
+      expect(game.showErrors, isFalse);
+      expect(game.mistakeLimit, 5);
+      expect(game.hintBudget, 4);
+
+      // ⭐ AND THEY ARE CONSUMED, NOT MERELY CARRIED. The status table renders
+      // `$mistakeCount/$mistakeLimit` and `$hintsRemaining/$hintBudget`, so
+      // these two strings are the threaded values having reached the render.
+      //
+      // ⛔ `4/4` IS THE LOAD-BEARING ONE. `_hintsRemaining` is seeded from
+      // `widget.hintBudget` in `initState`, SYNCHRONOUSLY — which is the exact
+      // invariant "resolve in `_onPlay`, never load inside `GameScreen`" exists
+      // to protect. A screen that loaded its own settings would render `3/3`
+      // here on its first frame and correct itself a microtask later, or never.
+      expect(find.text('0/5'), findsOneWidget);
+      expect(find.text('4/4'), findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T12 — empty prefs land on the DEFAULTS (SET2)
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T12 — with nothing stored', () {
+    testWidgets('the pushed game carries the defaults, not zeroes',
+        (tester) async {
+      // ⚠️ SEEDED EXPLICITLY EVEN THOUGH `setUp` ALREADY DOES IT. Empty prefs
+      // ARE this test's subject, so it owns its own seeding rather than resting
+      // on a shared fixture a later edit could change out from under it.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final loader = _ControlledLoader(
+        _manifest([('medium', 3, 3)]),
+        ready: ServedPuzzle(
+          id: 'test-000000',
+          puzzle: boxValidPuzzle(GridConfig.classic9()),
+        ),
+      );
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      // ⚠️ LITERALS, NOT `GameSettings.defaultBudget` — deliberately, and
+      // matching `game_settings_store_test.dart`'s own defaults group. The claim
+      // is that the SHIPPED screen starts a game at true/3/3; asserting against
+      // the constant would restate the store's fallback instead of pinning what
+      // the player gets.
+      final game = tester.widget<GameScreen>(find.byType(GameScreen));
+      expect(game.showErrors, isTrue);
+      expect(game.mistakeLimit, 3);
+      expect(game.hintBudget, 3);
+
+      // ⛔ THE FAILURE THIS GUARDS IS SILENT AND SEVERE, AND EVERY ASSERTION IN
+      // T11 WOULD STILL PASS THROUGH IT: a threading bug that handed over a
+      // zero-valued settings object would lose the game on the first digit
+      // (`_checkLoss` fires at `_mistakeCount >= 0`) and leave the player with
+      // no hints at all.
+      expect(find.text('0/3'), findsOneWidget);
+      expect(find.text('3/3'), findsOneWidget);
     });
   });
 
