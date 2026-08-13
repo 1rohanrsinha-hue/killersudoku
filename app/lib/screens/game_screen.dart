@@ -418,6 +418,36 @@ class _GameScreenState extends State<GameScreen>
     setState(() => _paused = false);
   }
 
+  /// Zeroes the clock and starts it again — the REPLAY path's clock operation.
+  ///
+  /// ⛔ A SIBLING OF [_startTicker] AND [_stopClock], NEVER A LINE INSIDE
+  /// `_stopClock`. Pause shares that method, and zeroing is the one thing a
+  /// pause must never do: a `_stopClock` that reset the stopwatch would wipe the
+  /// player's elapsed time every time they paused. The two operations look alike
+  /// and are opposites — one preserves elapsed so `start()` resumes from it, this
+  /// one discards it.
+  ///
+  /// ⭐ THE TICKER COMES FROM [_startTicker], SO THE NO-`setState` TICK PROPERTY
+  /// HOLDS ON THIS THIRD PATH BY CONSTRUCTION — the same reason [_onResume] calls
+  /// it rather than writing its own `Timer.periodic`. Its leading cancel is what
+  /// makes this safe whether the clock was running, paused, or terminally
+  /// stopped, which are all reachable states for a game that just ended.
+  ///
+  /// ⚠️ THE `Duration.zero` FLUSH IS REQUIRED, NOT COSMETIC. [_onPlayAgain]'s
+  /// `setState` rebuilds the screen and therefore the `ValueListenableBuilder`,
+  /// which re-reads `_elapsed.value` — still the DEAD GAME'S final time until a
+  /// tick overwrites it. Without this line the header shows the lost game's clock
+  /// for up to a second into the new attempt. Same reasoning as [_stopClock]'s
+  /// own flush.
+  void _restartClock() {
+    _stopwatch
+      ..stop()
+      ..reset()
+      ..start();
+    _elapsed.value = Duration.zero;
+    _startTicker();
+  }
+
   /// `mm:ss`, zero-padded, from TOTAL minutes.
   ///
   /// ⚠️ NO HOUR ROLLOVER, DELIBERATELY — Splendid's `_elapsedDisplay` verbatim
@@ -790,14 +820,129 @@ class _GameScreenState extends State<GameScreen>
           style: TextStyle(color: cs.onSurfaceVariant),
         ),
         actionsAlignment: MainAxisAlignment.center,
+        // ⛔ ONE ACTION SLOT HOLDING A `Column`, NOT TWO ACTION ENTRIES — copied
+        // from Splendid WITH its reason (its app/lib/main.dart:1226-1229).
+        // `AlertDialog` lays actions out in an `OverflowBar`, i.e. a ROW that
+        // only wraps once it overflows, so two actions — one of them four words
+        // long — stack or don't depending on the device width. One `Column` in
+        // one slot stacks them the same way everywhere.
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ⭐ PRIMARY, AND THAT IS A JUDGEMENT ABOUT THIS SCREEN RATHER
+              // THAN A COPY: "Close" leaves the player on a DEAD BOARD, because
+              // terminal navigation out of a finished game is still owed to a
+              // later surface. Replay is the only action here that leads
+              // anywhere, so it leads.
+              TextButton(
+                // ⛔ POP FIRST, RESET SECOND — Splendid's order (its
+                // app/lib/main.dart:1270-1272). The dialog is the topmost route,
+                // so this pops IT and leaves `GameScreen` mounted: the same
+                // `State`, the same `KillerPuzzle` and `Board` already in
+                // memory. Nothing is generated, nothing is served, nothing
+                // navigates.
+                //
+                // ⚠️ THE DIALOG'S CONTEXT, NOT THE SCREEN'S — the same rule the
+                // Close button below already follows. The screen's context would
+                // pop the route the dialog is sitting on.
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  _onPlayAgain();
+                },
+                child: const Text(
+                  'Play this again',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  /// Restarts THIS puzzle from its served position — the game-over dialog's
+  /// "Play this again".
+  ///
+  /// ⭐ THE BOARD IS RE-COPIED FROM `widget.puzzle.board`, AND THAT IS THE WHOLE
+  /// MECHANISM — it is the identical call `initState` makes. ⛔ THERE IS
+  /// DELIBERATELY NO GRID SWEEP AND NO `_isGiven` READ. Splendid rebuilds its
+  /// board by walking every cell and zeroing the ones its mask says are not
+  /// givens (its app/lib/main.dart:1414-1418), because it plays on its ONLY
+  /// `Board` and mutates it in place, so the served position is gone and the mask
+  /// is the only way back. Killer never lost it: `_board` is a copy and
+  /// `widget.puzzle.board` is still the pristine givens grid (§1.2). Porting the
+  /// sweep would be reconstructing, cell by cell, a thing we still hold.
+  ///
+  /// ⭐ AND IT CANNOT TOUCH THE CAGES, STRUCTURALLY RATHER THAN BY CARE.
+  /// `Board.copy()` copies cell values; the cages live on `KillerPuzzle`, which
+  /// is `widget` data this method never writes — and `KillerPuzzle.copyWith`
+  /// accepts only `board` and `solution`, so it has no way to replace a partition
+  /// even if something tried. Invariant #5 is upheld by the types here, not by
+  /// this comment.
+  ///
+  /// ⛔ IT RE-SERVES THE IDENTICAL PUZZLE. No `PoolLoader`, no generation, no
+  /// randomness of any kind — the seeded/deterministic behaviour of the pool is
+  /// untouched because nothing here draws.
+  ///
+  /// ⚠️ PARAMETERLESS, UNLIKE SPLENDID'S `_onResetGame({bool asReplay = false})`.
+  /// That flag serves a SECOND caller (Settings > "Reset current game") and a
+  /// best-time gate; Killer has neither, so a parameter would take one value at
+  /// its one call site. ⛔ `_isReplay` IS NOT PORTED for the same reason — it
+  /// exists solely to bar a replay from taking a best time, and Killer has no
+  /// stats to bar it from. When a settings-reset entry point lands, it either
+  /// adds the parameter or both callers share a private reset.
+  void _onPlayAgain() {
+    // ⛔ OUTSIDE THE `setState`, AND BEFORE IT — [_onPause]'s shape. It drives the
+    // stopwatch, the ticker and a notifier; none of those is widget state.
+    _restartClock();
+    setState(() {
+      _board = widget.puzzle.board.copy();
+      // ⛔ `List.generate` PER CELL, NEVER `List.filled` — a filled list stores
+      // ONE Set reference in every slot, so the first note written after a replay
+      // would appear in all 81 cells. Same trap `initState` names.
+      _notes = List.generate(
+        _config.size,
+        (_) => List.generate(_config.size, (_) => <int>{}),
+      );
+      // ⛔ A CORRECTNESS FIX, NOT TIDINESS — THIS IS THE SUBTLEST LINE HERE. A
+      // `_GameSnapshot` holds a FULL board-and-notes copy, so a stack that
+      // survived the reset would let the very next Undo restore the FINISHED
+      // game's board — walking the player back into the position they just lost
+      // from, on a board that now says it is a fresh attempt.
+      _undoStack.clear();
+      _redoStack.clear();
+      _mistakeCount = 0;
+      // ⛔ FROM THE WIDGET, NOT FROM A REMEMBERED FIELD. A replay is a fresh
+      // attempt at the SAME budget the game was served with — not a settings
+      // re-read, and not whatever is left over.
+      _hintsRemaining = widget.hintBudget;
+      _completed = false;
+      _failed = false;
+      _paused = false;
+      _selected = null;
+      _shakingCell = null;
+      // ⚠️ UNOBSERVABLE TODAY, AND SET ANYWAY. `_gameStarted` has no consumer yet
+      // — the stats "started" event and the abandon-confirm dialog are both
+      // unbuilt — so nothing can see this line and no test can reach it. It is
+      // set because `false` is the CORRECT value for a new attempt: a replay's
+      // first digit should re-arm the once-per-game gate, which is Splendid's
+      // semantics. Leaving it `true` would hand whoever wires stats a wrong
+      // default that looks deliberate.
+      _gameStarted = false;
+      _boardVersion++;
+    });
+    // ⏸ THE TAIL EVERY MUTATING PATH HAS (§2.1), body-empty like the rest.
+    // ⚠️ OPEN QUESTION FOR WHOEVER WRITES THAT BODY, RECORDED HERE RATHER THAN
+    // DECIDED: should a replay SAVE the fresh position or CLEAR the save?
+    // Splendid clears (its app/lib/main.dart:1405). Both are unobservable while
+    // `_persist()` is empty, so this call commits to neither.
+    _persist();
   }
 
   /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body

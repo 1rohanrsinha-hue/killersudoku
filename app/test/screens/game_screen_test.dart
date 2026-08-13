@@ -1240,6 +1240,209 @@ void main() {
       expect(pauseButton(), findsOneWidget);
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // REPLAY — the game-over dialog's "Play this again" (`_onPlayAgain`).
+  //
+  // ⛔ APPENDED AT THE END OF `main` for the reason the timer-rung group above
+  // gives: the board-size gate's constant and assertion are cited BY LINE, and
+  // anything inserted above them renumbers the citation.
+  //
+  // ⭐ GAME-OVER IS REACHED DETERMINISTICALLY AND WITHOUT RANDOMNESS. A mistake
+  // is exactly "the placed digit disagrees with `widget.solution`", so a
+  // `mistakeLimit: 1` mount turns ONE wrong digit into a game over. The distinct
+  // limit and budget (1 and 2) are load-bearing the same way the status-table
+  // tests' are: '0/1' and '2/2' cannot be satisfied by one string, so a
+  // cross-wired assertion cannot pass by accident.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('replay — play this again', () {
+    final config = GridConfig.classic9();
+
+    /// Any digit the solution does NOT want at that cell — one mistake, exactly.
+    int wrongFor(int right) => right == 1 ? 2 : 1;
+
+    /// Taps the game-over dialog's replay action and settles.
+    ///
+    /// ⚠️ `pumpAndSettle` IS SAFE HERE DESPITE THE LIVE TICKER `_restartClock`
+    /// starts: it steps 100 ms at a time and stops as soon as no frame is
+    /// scheduled, so it never reaches a 1 s tick boundary.
+    Future<void> playAgain(WidgetTester tester) async {
+      await tester.tap(find.text('Play this again'));
+      await tester.pumpAndSettle();
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 1. THE BOARD CLEARS AND THE COUNTERS RESET
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('replay clears the board and resets mistakes and hints',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      // ⭐ THREE BLANKS, EACH DOING A JOB. (4,4) is filled by a HINT and (5,5)
+      // by a wrong PLAYER digit, so the reset is proven against two different
+      // sources of a filled cell; (6,6) is held back so the post-replay
+      // placement cannot complete the grid and raise a win dialog over the rest
+      // of the test.
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5), (6, 6)],
+        mistakeLimit: 1,
+        hintBudget: 2,
+      ));
+
+      // Nothing selected, so the hint takes the first empty non-given in
+      // row-major order — (4,4).
+      await tapControl(tester, 'Hint');
+      expect(painterOf(tester).board.isEmpty(4, 4), isFalse,
+          reason: 'precondition: the hint filled (4,4)');
+
+      await tester.tapAt(cellCentre(tester, config, 5, 5));
+      await tester.pump();
+      await tapDigit(tester, wrongFor(f.solution.valueAt(5, 5)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Game over'), findsOneWidget,
+          reason: 'precondition: one wrong digit at a limit of 1 ends it');
+      expect(find.text('1/1'), findsOneWidget, reason: 'Mistakes: 1 of 1');
+      expect(find.text('1/2'), findsOneWidget, reason: 'Hints: 1 of 2 left');
+      expect(painterOf(tester).board.isEmpty(5, 5), isFalse,
+          reason: 'precondition: the wrong digit landed');
+
+      await playAgain(tester);
+
+      // ⛔ THE EMPTINESS ASSERTIONS COME FIRST, AND THE ORDER IS DELIBERATE.
+      // `expect` short-circuits, so a regression that skips the board re-copy
+      // must fail HERE — on the thing it broke — rather than on a downstream
+      // counter check that would name the wrong cause.
+      expect(painterOf(tester).board.isEmpty(4, 4), isTrue,
+          reason: '⛔ the hint-filled cell survived the replay — the board was '
+              'not re-copied from the served position');
+      expect(painterOf(tester).board.isEmpty(5, 5), isTrue,
+          reason: '⛔ the player-filled cell survived the replay');
+
+      expect(find.text('0/1'), findsOneWidget,
+          reason: 'the mistake counter is back to zero');
+      expect(find.text('2/2'), findsOneWidget,
+          reason: 'hints are restored to the budget the game was SERVED with, '
+              'not to whatever was left');
+      expect(find.text('Game over'), findsNothing,
+          reason: 'the dialog was popped before the reset ran');
+
+      // And the board is live again — a CORRECT digit, so it adds no mistake,
+      // into the third blank, so it cannot complete the grid.
+      await tester.tapAt(cellCentre(tester, config, 6, 6));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(6, 6));
+      expect(painterOf(tester).board.valueAt(6, 6), f.solution.valueAt(6, 6),
+          reason: '⛔ a replayed board that takes no input is a dead board');
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 2. CAGES AND GIVENS SURVIVE (INVARIANT #5)
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('replay preserves the cages and the givens', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+
+      // ⭐ OBJECT IDENTITY, NOT A VALUE COMPARISON, AND THAT IS THE STRONGER
+      // PROPERTY. `_cageRuns` is `late final` and derived ONCE from immutable
+      // data; the same object must come out the other side. A length or
+      // value check would pass on a recomputed outline, which is the thing
+      // worth forbidding — the derivation asserts and does real work, and
+      // per-replay recomputation would be a silent regression.
+      final cageRunsBefore = painterOf(tester).cageRuns;
+      final puzzleBefore = painterOf(tester).puzzle;
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, wrongFor(f.solution.valueAt(4, 4)));
+      await tester.pumpAndSettle();
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+
+      await playAgain(tester);
+
+      expect(painterOf(tester).cageRuns, isNotEmpty,
+          reason: 'floor: two empty lists would satisfy identical() vacuously');
+      expect(identical(cageRunsBefore, painterOf(tester).cageRuns), isTrue,
+          reason: '⛔ the cage outline was rebuilt by a replay — it is derived '
+              'once per puzzle from immutable data and must outlive a reset');
+      expect(identical(puzzleBefore, painterOf(tester).puzzle), isTrue,
+          reason: '⛔ the KillerPuzzle was replaced — the cages ride on it, and '
+              'a replay re-serves the IDENTICAL puzzle (invariant #5)');
+
+      // ⭐ THE ASSERTION THAT ACTUALLY CATCHES A BAD RE-COPY. A reset that
+      // rebuilt the board from the wrong source — `Board.empty`, or a sweep
+      // that zeroed too much — leaves the cages untouched and still wipes every
+      // given. Identity above cannot see that; this can.
+      expect(painterOf(tester).board.valueAt(0, 0), f.solution.valueAt(0, 0),
+          reason: '⛔ a given lost its value across the replay');
+      expect(painterOf(tester).isGiven[0][0], isTrue,
+          reason: 'and the given mask is intact');
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 3. THE UNDO STACK DOES NOT SURVIVE
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('⛔ undo cannot reach back into the finished game',
+        (tester) async {
+      // ⛔ THE SUBTLE ONE. A `_GameSnapshot` holds a FULL board-and-notes copy,
+      // so an undo stack that survived the reset would let the very next Undo
+      // restore the position the player just LOST from — on a board that now
+      // presents itself as a fresh attempt.
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+
+      // A CORRECT digit first: it pushes an undo entry without spending the
+      // single mistake this mount allows.
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+
+      // Then the wrong one, which both pushes a second entry and ends the game.
+      await tester.tapAt(cellCentre(tester, config, 5, 5));
+      await tester.pump();
+      await tapDigit(tester, wrongFor(f.solution.valueAt(5, 5)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+      expect(painterOf(tester).board.isEmpty(4, 4), isFalse,
+          reason: 'precondition: the stack has something worth restoring');
+
+      await playAgain(tester);
+
+      expect(painterOf(tester).board.isEmpty(4, 4), isTrue,
+          reason: 'sanity: the reset cleared the board');
+
+      // ⭐ `ControlButton` EXPRESSES "NOTHING TO UNDO" ONLY BY A NULL CALLBACK —
+      // enabled is derived purely from `onTap != null`, by that widget's own
+      // stated rule — so this is the whole of what "the stack is empty" looks
+      // like from outside the State.
+      expect(
+        tester
+            .widget<ControlButton>(find.widgetWithText(ControlButton, 'Undo'))
+            .onTap,
+        isNull,
+        reason: '⛔ Undo is live after a replay, so the finished game is still '
+            'on the stack',
+      );
+
+      // Belt and braces: tap it anyway. A future change that re-enabled the
+      // button must still not be able to bring the dead game back.
+      await tapControl(tester, 'Undo');
+      expect(painterOf(tester).board.isEmpty(4, 4), isTrue,
+          reason: '⛔ Undo restored the finished game\'s board across a replay');
+    });
+  });
 }
 
 // ══════════════════════════════════════════════════════════════════════════
