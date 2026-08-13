@@ -1074,6 +1074,172 @@ void main() {
       expect(find.text('1/2'), findsOneWidget, reason: 'Hints: 1 of 2 left');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // THE TIMER RUNG — the three load-bearing properties, none of which had a
+  // test until now (`16bbecf`, `9600053`, `112804b` shipped analyzer-checked
+  // and reasoned only).
+  //
+  // ⛔ APPENDED AT THE END OF `main`, WHICH IS NOT A STYLE CHOICE: the
+  // board-size gate's constant and assertion are cited BY LINE in
+  // docs/G4_DESIGN.md R9, and inserting anything above them renumbers the
+  // citation. Everything here lands below both. Same reasoning as the
+  // fixture-helper block below `main` — see its own header.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('the timer rung', () {
+    final config = GridConfig.classic9();
+
+    /// The header pause control, found BY ICON — which also makes every use of
+    /// this an incidental assertion that the icon is the one the state calls
+    /// for. One `IconButton` swaps both icon and handler on `_paused`, so
+    /// exactly one of these two resolves at any time.
+    Finder pauseButton() => find.byIcon(Icons.pause_rounded);
+    Finder resumeButton() => find.byIcon(Icons.play_arrow_rounded);
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 1. THE RESUME TICK IS NOT A `setState` TICK
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets(
+        '⛔ the resume tick rebuilds the clock ONLY, never the board subtree',
+        (tester) async {
+      // ⭐ THE MECHANISM IS WIDGET-INSTANCE IDENTITY, AND IT IS EXACT.
+      // `SudokuGrid` is constructed fresh inside `_GameScreenState.build`, so
+      // the element's widget becomes a DIFFERENT OBJECT if and only if that
+      // build runs. A notifier tick rebuilds the `ValueListenableBuilder`'s
+      // subtree and leaves the grid's widget untouched; a `setState` tick
+      // rebuilds the whole screen and replaces it. `identical` is therefore a
+      // direct read of "did the board subtree rebuild", not a proxy for it.
+      //
+      // ⛔ THE POSITIVE CONTROL IS NOT OPTIONAL AND MUST STAY IN THIS TEST.
+      // Without it the negative is VACUOUS: if no tick fires in the window,
+      // nothing rebuilds for any reason and `identical` passes while testing
+      // nothing. The clock advancing 00:00 -> 00:01 is what proves a tick
+      // actually fired AND reached the notifier.
+      //
+      // ⚠️ `runAsync` IS WHAT MAKES THAT CONTROL WORK, AND THE REASON IS
+      // MEASURED, NOT ASSUMED. Under `flutter_test`, `Timer.periodic` runs on
+      // the FAKE clock but `Stopwatch` does NOT — probed directly: two
+      // `pump(1s)` calls fired two ticks while the stopwatch accumulated 6 ms
+      // of real time. So a pure fake-clock pump ticks the timer, reads ~0 ms
+      // off the stopwatch, and leaves the display at 00:00. Real time has to
+      // pass for the stopwatch to move, and only `runAsync` lets it.
+      await tester.pumpWidget(host(config));
+      expect(find.byType(SudokuGrid), findsOneWidget,
+          reason: 'precondition: the grid resolves inside the board Stack');
+      expect(find.text('00:00'), findsOneWidget,
+          reason: 'precondition: the clock starts at zero');
+
+      // Through a full pause/resume cycle, so the tick under test is the one
+      // `_onResume` created — the regression path, not the `initState` one.
+      await tester.tap(pauseButton());
+      await tester.pumpAndSettle();
+      await tester.tap(resumeButton());
+      await tester.pumpAndSettle();
+
+      // ⚠️ CAPTURED AFTER `pumpAndSettle`, DELIBERATELY. `_onResume` calls
+      // `setState` itself to clear `_paused`, which legitimately rebuilds the
+      // screen once — capturing before that would compare against a widget the
+      // resume was always going to replace, and the test would fail on correct
+      // code.
+      final gridBefore = tester.widget<SudokuGrid>(find.byType(SudokuGrid));
+
+      // Real time for the stopwatch, then one fake second to fire the timer
+      // that reads it.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('00:01'), findsOneWidget,
+          reason: '⛔ POSITIVE CONTROL — a tick fired and reached the '
+              'notifier. If this fails the negative below is vacuous and '
+              'proves nothing.');
+      expect(
+        identical(gridBefore, tester.widget<SudokuGrid>(find.byType(SudokuGrid))),
+        isTrue,
+        reason: '⛔ THE BOARD SUBTREE REBUILT ON A CLOCK TICK. The tick must '
+            'write the ValueNotifier and nothing else — a `setState` tick '
+            'repaints the cage board once a second, which is the whole reason '
+            'the clock is notifier-driven.',
+      );
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 2. PAUSED REFUSES DIGIT ENTRY
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('paused refuses a digit from the pad', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+
+      // A CORRECT digit into the first blank: it must not trip the mistake
+      // channel, and the second blank stays open so the board cannot complete
+      // and raise a win dialog over the rest of the test.
+      final first = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, first);
+      expect(painterOf(tester).board.valueAt(4, 4), first,
+          reason: 'precondition: input works before the pause');
+
+      // ⛔ SELECTED BEFORE PAUSING, AND THAT ORDERING IS FORCED. The overlay
+      // covers the board and its `GestureDetector` answers taps with RESUME, so
+      // a `tapAt(cellCentre(...))` after the pause would un-pause the game and
+      // silently test nothing.
+      await tester.tapAt(cellCentre(tester, config, 5, 5));
+      await tester.pump();
+      expect(painterOf(tester).selected, (5, 5), reason: 'precondition');
+
+      await tester.tap(pauseButton());
+      await tester.pumpAndSettle();
+
+      // The pad is BELOW the board and covered by nothing, so this tap lands
+      // for real — `_onDigit`'s own `if (_paused) return;` is what refuses it.
+      await tapDigit(tester, f.solution.valueAt(5, 5));
+
+      expect(painterOf(tester).board.isEmpty(5, 5), isTrue,
+          reason: '⛔ a paused board took a digit — the handler guard is the '
+              'only thing standing between the pad and a hidden board');
+      expect(painterOf(tester).board.valueAt(4, 4), first,
+          reason: 'and the digit placed before the pause is untouched');
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 3. THE OVERLAY IS PRESENT IFF PAUSED
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('the overlay appears on pause and clears on tap-to-resume',
+        (tester) async {
+      await tester.pumpWidget(host(config));
+
+      expect(find.text('Tap to resume'), findsNothing,
+          reason: 'a running game shows no cover');
+      expect(pauseButton(), findsOneWidget);
+      expect(resumeButton(), findsNothing);
+
+      await tester.tap(pauseButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tap to resume'), findsOneWidget,
+          reason: 'the cover is up');
+      expect(resumeButton(), findsOneWidget,
+          reason: 'and the one header button has swapped to play');
+      expect(pauseButton(), findsNothing);
+
+      // ⭐ TAPPING THE COVER ITSELF, not the header button — this is the path
+      // test 1 depends on and the one a player uses most.
+      await tester.tap(find.text('Tap to resume'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tap to resume'), findsNothing,
+          reason: '⛔ tapping the cover must resume — an overlay that outlives '
+              'its own tap handler is a dead board');
+      expect(pauseButton(), findsOneWidget);
+    });
+  });
 }
 
 // ══════════════════════════════════════════════════════════════════════════
