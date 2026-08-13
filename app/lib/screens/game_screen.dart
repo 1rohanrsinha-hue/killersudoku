@@ -4,9 +4,10 @@
 // correct grid wins, accumulated mistakes lose, and a hint fills from the
 // solution.
 //
-// ⛔ THE DIALOGS ARE DISMISS-ONLY — there is no navigation out of a finished
-// game, because the surface that would own it (the selection screen) does not
-// exist yet. And `_persist()` is call-wired but body-empty, so nothing here
+// ⛔ THE WIN DIALOG IS DISMISS-ONLY; THE GAME-OVER DIALOG CARRIES A REPLAY
+// ACTION that restarts this puzzle in place. Terminal navigation out of a
+// finished game — new game, back to the selection screen — is still owed to a
+// later surface. And `_persist()` is call-wired but body-empty, so nothing here
 // survives a relaunch. Neither is an oversight; both are named at their sites.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
@@ -806,7 +807,12 @@ class _GameScreenState extends State<GameScreen>
     );
   }
 
-  /// ⏸ Dismiss-only for the same reason as [_showCompletionDialog].
+  /// Two actions: [_onPlayAgain], which restarts this puzzle in place, and a
+  /// plain dismiss.
+  ///
+  /// ⏸ [_showCompletionDialog] is the dismiss-only one. Terminal navigation out
+  /// of a finished game — new game, back to the selection screen — is owed to a
+  /// later surface and is absent from both.
   void _showGameOverDialog() {
     final cs = Theme.of(context).colorScheme;
     showDialog<void>(
