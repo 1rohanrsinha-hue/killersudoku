@@ -768,19 +768,45 @@ class _GameScreenState extends State<GameScreen>
                         aspectRatio: 1,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: SudokuGrid(
-                            puzzle: _puzzle,
-                            board: _board,
-                            cageRuns: _cageRuns,
-                            isGiven: _isGiven,
-                            notes: _notes,
-                            selected: _selected,
-                            highlightedDigit: highlightedDigit,
-                            showErrors: _showErrors,
-                            boardVersion: _boardVersion,
-                            shakingCell: _shakingCell,
-                            shakeAnimation: _shakeAnimation,
-                            onCellTap: _onCellTap,
+                          // ⏸ ONE CHILD TODAY, AND THE `Stack` IS THE POINT: it
+                          // is the attach point a pause overlay needs, added
+                          // ahead of the overlay so that landing it is a second
+                          // child rather than a re-composition of the board's
+                          // layout chain. ⛔ DO NOT "SIMPLIFY" IT AWAY as a
+                          // one-child wrapper — that is exactly what it looks
+                          // like until step 3.
+                          //
+                          // ⭐ STRUCTURALLY INERT, AND `kBoardSideAtSE` IS WHAT
+                          // SAYS SO. `AspectRatio` hands down TIGHT square
+                          // constraints, so the `Stack` is forced to that size
+                          // whatever its fit; the default loose fit then leaves
+                          // the grid's `maxWidth`/`maxHeight` untouched (loosening
+                          // moves the MINIMUM, not the maximum), and `CustomPaint`
+                          // sizes to those. The gate passing is the evidence, not
+                          // this reasoning.
+                          //
+                          // ⚠️ THE CLIP STAYS OUTSIDE THE `Stack`, DELIBERATELY —
+                          // Splendid's shape (its app/lib/main.dart:1682-1749),
+                          // where the paused board and its overlay share one
+                          // `ClipRRect`. Inside, the overlay would paint square
+                          // corners over a rounded board.
+                          child: Stack(
+                            children: [
+                              SudokuGrid(
+                                puzzle: _puzzle,
+                                board: _board,
+                                cageRuns: _cageRuns,
+                                isGiven: _isGiven,
+                                notes: _notes,
+                                selected: _selected,
+                                highlightedDigit: highlightedDigit,
+                                showErrors: _showErrors,
+                                boardVersion: _boardVersion,
+                                shakingCell: _shakingCell,
+                                shakeAnimation: _shakeAnimation,
+                                onCellTap: _onCellTap,
+                              ),
+                            ],
                           ),
                         ),
                       ),
