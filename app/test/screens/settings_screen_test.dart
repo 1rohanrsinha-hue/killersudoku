@@ -14,6 +14,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/app_background.dart';
+import 'package:killer_app/app_theme.dart';
 import 'package:killer_app/screens/settings_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,6 +26,26 @@ Widget host() => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
       home: const SettingsScreen(),
     );
+
+/// Pumps the screen on a surface TALL ENOUGH TO LAY OUT THE WHOLE LIST.
+///
+/// ⛔ REQUIRED SINCE THE APPEARANCE RUNG, AND NOT A CONVENIENCE. The body is a
+/// `ListView`, which builds lazily: with APPEARANCE and a 12-cell WALLPAPER
+/// grid above them, the GAMEPLAY rows fall outside the default 800pt viewport
+/// and are NEVER CONSTRUCTED — `find.text('Timer')` then matches nothing, which
+/// reads as a missing row rather than an unbuilt one.
+///
+/// ⚠️ A TALL SURFACE RATHER THAN SCROLLING, DELIBERATELY. Scrolling to the
+/// gameplay rows DISPOSES the appearance rows above them, so no single scrolled
+/// frame can assert both ends of the list — which is exactly what the
+/// section-order test needs to do.
+Future<void> pumpSettings(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(400, 1600);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(host());
+  await tester.pumpAndSettle();
+}
 
 /// The `Switch` belonging to the row labelled [label].
 ///
@@ -39,16 +61,25 @@ Finder switchFor(String label) => find.descendant(
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // ⛔ BOTH NOTIFIERS ARE MODULE-LEVEL GLOBALS AND THE APPEARANCE ROWS WRITE
+    // THEM DIRECTLY, so a test that leaves one set reads as a bug in the next.
+    // `main_restore_test.dart` resets the same pair for the same reason.
+    themeModeNotifier.value = ThemeMode.light;
+    appWallpaperNotifier.value = AppWallpaper.none;
+  });
+
+  tearDown(() {
+    themeModeNotifier.value = ThemeMode.light;
+    appWallpaperNotifier.value = AppWallpaper.none;
   });
 
   // ══════════════════════════════════════════════════════════════════════════
   // S1 — what renders
   // ══════════════════════════════════════════════════════════════════════════
   group('S1 — the gameplay rows', () {
-    testWidgets('all five render, and nothing from the excluded sections',
+    testWidgets('all seven render, and nothing from the excluded sections',
         (tester) async {
-      await tester.pumpWidget(host());
-      await tester.pumpAndSettle();
+      await pumpSettings(tester);
 
       expect(find.text('GAMEPLAY'), findsOneWidget);
       expect(find.text('Number of hints'), findsOneWidget);
@@ -57,14 +88,19 @@ void main() {
       expect(find.text('Timer'), findsOneWidget);
       expect(find.text('Same-number highlighting'), findsOneWidget);
 
-      // ⛔ THE ABSENCES ARE ASSERTED, NOT ASSUMED. Every one of these is a row
-      // Splendid ships and this screen deliberately drops, and each would be a
-      // control whose setting has no consumer — `GameSettings` carries five
-      // fields and no `darkMode`, `wallpaper` or `soundEnabled`. A copy-adapt
-      // that brought one over would look finished and toggle nothing.
-      expect(find.text('APPEARANCE'), findsNothing);
-      expect(find.text('WALLPAPER'), findsNothing);
-      expect(find.text('Dark Mode'), findsNothing);
+      // ⭐ THE APPEARANCE HALF, LIVE AS OF THE APPEARANCE RUNG. These three
+      // assertions were `findsNothing` until this rung and are inverted here
+      // rather than deleted, because their absence was the claim the rung
+      // falsified.
+      expect(find.text('APPEARANCE'), findsOneWidget);
+      expect(find.text('Dark Mode'), findsOneWidget);
+      expect(find.text('WALLPAPER'), findsOneWidget);
+
+      // ⛔ THE REMAINING ABSENCES ARE ASSERTED, NOT ASSUMED. Both are rows
+      // Splendid ships and this screen still drops: `soundEnabled` is the one
+      // field `GameSettings` deliberately lacks, and Killer has no auth to hang
+      // an ACCOUNT section off. A copy-adapt that brought either over would
+      // look finished and do nothing.
       expect(find.text('Sound & vibration'), findsNothing);
       expect(find.text('ACCOUNT'), findsNothing);
 
@@ -78,6 +114,14 @@ void main() {
 
     testWidgets('the spinner covers the load, then gives way to the rows',
         (tester) async {
+      // ⛔ NOT `pumpSettings`, AND THE DIFFERENCE IS THE WHOLE TEST. That helper
+      // ends in `pumpAndSettle`, which would resolve the store and destroy the
+      // one frame this test exists to observe. Only the SURFACE is borrowed
+      // from it — the pump structure below is the subject.
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       // ⚠️ `pumpWidget` ALONE, DELIBERATELY NOT SETTLED. The store's future
       // cannot have completed AND been rebuilt into the tree within the single
       // frame `pumpWidget` runs, so this observes the null state
@@ -106,8 +150,7 @@ void main() {
   group('S2 — toggling a switch', () {
     testWidgets('⭐ round-trips through the store, not just through setState',
         (tester) async {
-      await tester.pumpWidget(host());
-      await tester.pumpAndSettle();
+      await pumpSettings(tester);
 
       // Seeded empty, so this is `defaultTimerVisible`.
       expect(tester.widget<Switch>(switchFor('Timer')).value,
@@ -148,11 +191,104 @@ void main() {
         GameSettingsStore.keyShowErrors: !GameSettings.defaultShowErrors,
       });
 
-      await tester.pumpWidget(host());
-      await tester.pumpAndSettle();
+      await pumpSettings(tester);
 
       expect(tester.widget<Switch>(switchFor('Error highlighting')).value,
           !GameSettings.defaultShowErrors);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S4 — the appearance rows, and the TWO WRITES each of them makes
+  //
+  // ⛔ EVERY TEST HERE ASSERTS THE PAIR, AND THAT IS THE POINT OF THE GROUP.
+  // Option B has each `onChanged` write the store AND assign the notifier, and
+  // the two do different jobs: the store makes the choice survive a relaunch,
+  // the notifier applies it to the LIVE app. A row that did only one would look
+  // completely correct — the switch moves either way — and would either forget
+  // the choice on relaunch or fail to apply it until one. **A test asserting
+  // one write half-covers exactly that bug**, so neither assertion may be
+  // dropped as redundant.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S4 — the appearance rows write twice', () {
+    testWidgets('⭐ Dark Mode writes the STORE and the NOTIFIER', (tester) async {
+      await pumpSettings(tester);
+
+      expect(themeModeNotifier.value, ThemeMode.light);
+
+      await tester.tap(switchFor('Dark Mode'));
+      await tester.pumpAndSettle();
+
+      // ⛔ BOTH, NOT EITHER.
+      expect((await GameSettingsStore().load()).darkMode, isTrue,
+          reason: 'the store write is what survives a relaunch');
+      expect(themeModeNotifier.value, ThemeMode.dark,
+          reason: 'the notifier write is what applies it to the live app');
+    });
+
+    testWidgets('⭐ and toggling BACK writes both again', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyDarkMode: true,
+      });
+      await pumpSettings(tester);
+
+      expect(themeModeNotifier.value, ThemeMode.light,
+          reason: 'the screen does not restore — that is main()\'s job');
+
+      await tester.tap(switchFor('Dark Mode'));
+      await tester.pumpAndSettle();
+
+      // ⚠️ THE REVERSE TRANSITION IS ITS OWN TEST because a one-way write —
+      // setting dark but never clearing it — passes the test above.
+      expect((await GameSettingsStore().load()).darkMode, isFalse);
+      expect(themeModeNotifier.value, ThemeMode.light);
+    });
+
+    testWidgets('⭐ a thumbnail writes the STORE and the NOTIFIER',
+        (tester) async {
+      await pumpSettings(tester);
+
+      await tester.tap(find.text('Starry Lake'));
+      await tester.pumpAndSettle();
+
+      expect((await GameSettingsStore().load()).wallpaper, 'starry_lake',
+          reason: 'the STORAGE KEY is what persists, never the enum');
+      expect(appWallpaperNotifier.value, AppWallpaper.starryLake);
+    });
+
+    testWidgets('⭐ None is a cell, and it turns the wallpaper OFF',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyWallpaper: 'starry_lake',
+      });
+      appWallpaperNotifier.value = AppWallpaper.starryLake;
+      await pumpSettings(tester);
+
+      // ⛔ WITHOUT THIS THE PICKER IS ONE-WAY. `none` renders as a tappable
+      // cell rather than an absence precisely so a player can get back to a
+      // plain background, and a grid built from anything narrower than
+      // `AppWallpaper.values` would strand them.
+      await tester.tap(find.text('None'));
+      await tester.pumpAndSettle();
+
+      expect((await GameSettingsStore().load()).wallpaper, 'none');
+      expect(appWallpaperNotifier.value, AppWallpaper.none);
+    });
+
+    testWidgets('the grid offers every wallpaper, none included',
+        (tester) async {
+      await pumpSettings(tester);
+
+      // ⚠️ COUNTED THROUGH THE RENDERED CELLS, NOT THE WIDGET TYPE:
+      // `_WallpaperThumbnail` is library-private and a test file is a different
+      // library. The 11 image cells plus the one `none` icon cell must total
+      // `AppWallpaper.values.length`, so a picker that dropped a value fails.
+      final images = find.byType(Image).evaluate().length;
+      final noneCell =
+          find.byIcon(Icons.not_interested_rounded).evaluate().length;
+
+      expect(noneCell, 1);
+      expect(images + noneCell, AppWallpaper.values.length);
     });
   });
 
@@ -169,8 +305,7 @@ void main() {
       expect(GameSettings.minBudget, 3);
       expect(GameSettings.maxBudget, 6);
 
-      await tester.pumpWidget(host());
-      await tester.pumpAndSettle();
+      await pumpSettings(tester);
 
       // The hints dropdown — first of the two, matching the row order.
       await tester.tap(find.byType(DropdownButtonFormField<int>).first);
@@ -191,8 +326,7 @@ void main() {
     });
 
     testWidgets('picking a value writes it through', (tester) async {
-      await tester.pumpWidget(host());
-      await tester.pumpAndSettle();
+      await pumpSettings(tester);
 
       expect((await GameSettingsStore().load()).hintBudget,
           GameSettings.defaultBudget);

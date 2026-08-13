@@ -29,15 +29,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 // invalidation wiring anywhere.
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The settings a served game is started with.
+/// The settings a served game is started with, plus the two the app is
+/// restored with before its first frame.
 ///
-/// ⛔ FIVE FIELDS, AND THE REST ARE OUT BY DECISION RATHER THAN BY OVERSIGHT.
-/// Splendid's `SettingsData` carries eight, and each of the others is excluded
-/// here for its own reason: Killer has no sound; and
-/// restoring `darkMode` / `wallpaper` means an await before `runApp`, which
-/// `main.dart` records as the black-screen-before-first-frame hazard — and the
-/// wallpaper JPGs are not shipped at all. ⚠️ Adding a field here is cheap; adding
-/// one WITHOUT its consumer is what leaves a stub nobody can see.
+/// ⛔ SEVEN FIELDS. The one still out is `soundEnabled` — Splendid's
+/// `SettingsData` carries eight and Killer has no sound. ⚠️ Adding a field here
+/// is cheap; adding one WITHOUT its consumer is what leaves a stub nobody can
+/// see.
+///
+/// ⛔ THE SEVEN SPLIT INTO TWO READ PATHS. The five gameplay fields are read
+/// PER TAP by `SelectionScreen._onPlay`, on a path that has a screen and a
+/// `context`. [darkMode] and [wallpaper] are read ONCE, before `runApp`, by
+/// `main.dart`'s `restoreAppearance`, on a path that has neither. One `load()`
+/// still returns all seven; what differs is who calls it and what a slow
+/// answer costs.
 class GameSettings {
   /// ⛔ THESE DEFAULTS MUST EQUAL `GameScreen`'s CONSTRUCTOR DEFAULTS — the
   /// split-brain rule Splendid's `SettingsRepository` states in prose
@@ -49,6 +54,23 @@ class GameSettings {
   static const bool defaultTimerVisible = true;
   static const bool defaultSameNumberHighlight = true;
   static const int defaultBudget = 3;
+
+  /// Matches Splendid's `darkMode` default.
+  static const bool defaultDarkMode = false;
+
+  /// ⛔ `'none'`, DEPARTING FROM SPLENDID, AND THE DEPARTURE IS THE POINT.
+  /// Splendid defaults this to `'twilight_hills'` and boots fresh installs
+  /// into wallpaper mode (its settings_repository.dart). Killer opens plain: a
+  /// cage board over a photo is the one rendering path nobody has looked at,
+  /// and `GridColors.wallpaper()`'s four cage fields are adopted UNVERIFIED
+  /// (see their declarations). Defaulting to a wallpaper would make the
+  /// unverified path the first thing a new player sees.
+  ///
+  /// ⏸ Flipping this after the on-device contrast pass is a legitimate product
+  /// call — one constant — and is deliberately left open rather than inherited.
+  ///
+  /// ⚠️ A STORAGE KEY, NOT AN `AppWallpaper`. See [GameSettings.wallpaper].
+  static const String defaultWallpaper = 'none';
 
   /// The range a stored budget is clamped into, inclusive.
   ///
@@ -71,6 +93,8 @@ class GameSettings {
     this.sameNumberHighlight = defaultSameNumberHighlight,
     this.mistakeLimit = defaultBudget,
     this.hintBudget = defaultBudget,
+    this.darkMode = defaultDarkMode,
+    this.wallpaper = defaultWallpaper,
   });
 
   /// Whether conflicting digits and cage borders redden.
@@ -96,12 +120,34 @@ class GameSettings {
   /// Hints available at the start of a game.
   final int hintBudget;
 
+  /// Whether the app runs on `AppTheme.dark`.
+  ///
+  /// ⚠️ RESTORED BEFORE THE FIRST FRAME, not read per game — `main.dart`'s
+  /// `restoreAppearance` maps it onto `themeModeNotifier`.
+  final bool darkMode;
+
+  /// The active wallpaper, as an `AppWallpaper` STORAGE KEY.
+  ///
+  /// ⛔ A `String`, NEVER AN `AppWallpaper` AND NEVER AN ORDINAL. `AppWallpaper`
+  /// persists by string key precisely so that appending a value cannot repoint
+  /// an existing player's saved choice at a different image, and its own
+  /// declaration says so. Storing the enum here would make this file a second
+  /// place that has to know the mapping.
+  ///
+  /// ⭐ THE CONVERSION IS TOTAL AND LIVES AT THE READER:
+  /// `AppWallpaper.fromStorageKey` falls back to `none` on any unrecognised
+  /// key, so a corrupt or retired value costs a plain background rather than a
+  /// throw — and this field needs no validation of its own.
+  final String wallpaper;
+
   GameSettings copyWith({
     bool? showErrors,
     bool? timerVisible,
     bool? sameNumberHighlight,
     int? mistakeLimit,
     int? hintBudget,
+    bool? darkMode,
+    String? wallpaper,
   }) =>
       GameSettings(
         showErrors: showErrors ?? this.showErrors,
@@ -109,6 +155,8 @@ class GameSettings {
         sameNumberHighlight: sameNumberHighlight ?? this.sameNumberHighlight,
         mistakeLimit: mistakeLimit ?? this.mistakeLimit,
         hintBudget: hintBudget ?? this.hintBudget,
+        darkMode: darkMode ?? this.darkMode,
+        wallpaper: wallpaper ?? this.wallpaper,
       );
 
   // ⚠️ NO `==` / `hashCode`, matching Splendid's `SettingsData`. Nothing keys a
@@ -152,6 +200,8 @@ class GameSettingsStore {
       'killer_setting_same_number_highlight';
   static const String keyMistakeLimit = 'killer_setting_mistake_limit';
   static const String keyHintBudget = 'killer_setting_hint_budget';
+  static const String keyDarkMode = 'killer_setting_dark_mode';
+  static const String keyWallpaper = 'killer_setting_wallpaper';
 
   /// Reads the persisted settings, falling back PER FIELD.
   ///
@@ -173,10 +223,13 @@ class GameSettingsStore {
           GameSettings.defaultSameNumberHighlight),
       mistakeLimit: _budget(prefs, keyMistakeLimit),
       hintBudget: _budget(prefs, keyHintBudget),
+      darkMode: _bool(prefs, keyDarkMode, GameSettings.defaultDarkMode),
+      wallpaper:
+          _string(prefs, keyWallpaper, GameSettings.defaultWallpaper),
     );
   }
 
-  /// Writes all five.
+  /// Writes all seven.
   ///
   /// ⛔ NOT CLAMPED ON WRITE, AND THAT IS SAFE BECAUSE THE CLAMP IS TOTAL ON
   /// READ. The range has ONE definition, at the read boundary, so whatever
@@ -191,6 +244,8 @@ class GameSettingsStore {
     await prefs.setBool(keySameNumberHighlight, settings.sameNumberHighlight);
     await prefs.setInt(keyMistakeLimit, settings.mistakeLimit);
     await prefs.setInt(keyHintBudget, settings.hintBudget);
+    await prefs.setBool(keyDarkMode, settings.darkMode);
+    await prefs.setString(keyWallpaper, settings.wallpaper);
   }
 
   /// ⛔ `prefs.get`, NEVER `prefs.getBool` — see [load]. The untyped read plus an
@@ -198,6 +253,24 @@ class GameSettingsStore {
   static bool _bool(SharedPreferences prefs, String key, bool fallback) {
     final stored = prefs.get(key);
     return stored is bool ? stored : fallback;
+  }
+
+  /// ⛔ `prefs.get`, NEVER `prefs.getString` — [_bool]'s rule, one type over.
+  /// The typed getter is `_preferenceCache[key] as T?` and throws when the
+  /// stored value is not that type, which would cost ALL SEVEN settings for one
+  /// corrupt entry; the untyped read plus an `is` test costs exactly one.
+  ///
+  /// ⚠️ NO VALIDATION BEYOND THE TYPE, DELIBERATELY. An unrecognised wallpaper
+  /// key is not this method's problem: `AppWallpaper.fromStorageKey` is total
+  /// and maps anything it does not know to `none`. Checking membership here
+  /// would put a second copy of that mapping in this file.
+  static String _string(
+    SharedPreferences prefs,
+    String key,
+    String fallback,
+  ) {
+    final stored = prefs.get(key);
+    return stored is String ? stored : fallback;
   }
 
   /// A stored budget, or the default if it is absent, wrong-typed, or outside

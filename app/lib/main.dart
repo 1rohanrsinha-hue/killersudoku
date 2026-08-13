@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_background.dart';
 import 'app_theme.dart';
 import 'screens/selection_screen.dart';
+import 'settings/game_settings_store.dart';
 
 // The app skeleton. Deliberately thin: everything above the screens and
 // nothing else.
@@ -22,28 +23,91 @@ import 'screens/selection_screen.dart';
 // black-screen-before-first-frame hazard (a native call that HANGS rather than
 // throws is not caught by a try/catch). Do not port it as a straight-line
 // sequence of awaits.
-void main() {
-  // Seeded from DEFAULTS — themeModeNotifier is ThemeMode.light and
-  // appWallpaperNotifier is AppWallpaper.none at their declarations, so there
-  // is nothing to assign here.
-  //
-  // ⚠️ RESTORING A PERSISTED PREFERENCE IS NOT DONE AND IS NOT FORGOTTEN.
-  // Splendid awaits SettingsRepository().load() here and seeds both notifiers
-  // from it, so a returning player keeps their theme and wallpaper.
-  //
-  // ⛔ KILLER NOW HAS A SETTINGS STORE AND IT DOES NOT HELP HERE.
-  // GameSettingsStore (SET1) is GAMEPLAY-ONLY — showErrors, mistakeLimit,
-  // hintBudget — and SelectionScreen._onPlay resolves it per tap and threads it
-  // into GameScreen (SET2). darkMode and wallpaper were excluded from that rung
-  // DELIBERATELY: restoring them means an await BEFORE runApp, which is the
-  // black-screen-before-first-frame hazard named above, and the wallpaper JPGs
-  // are not shipped at all.
-  //
-  // So every launch still starts light with no wallpaper. That is a real
-  // behavioural gap, recorded rather than hidden: it closes with the APPEARANCE
-  // half of the settings port, and NOT with the first screen that merely reads
-  // a notifier.
+Future<void> main() async {
+  // ⛔ FIRST STATEMENT, AND IT IS FORCED RATHER THAN CONVENTIONAL.
+  // restoreAppearance reaches SharedPreferences.getInstance(), which talks over
+  // a platform channel, and a channel call before the binding exists is a
+  // crash — not a slow path. Splendid opens its own main() the same way.
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // The one await before first frame. See restoreAppearance for why it is
+  // BOUNDED here and is not in the port source.
+  await restoreAppearance();
+
   runApp(const SudokuApp());
+}
+
+/// How long [restoreAppearance] waits for the stored appearance before opening
+/// on defaults.
+///
+/// ⚠️ 2 s, NOT SPLENDID'S 5 s, AND THE DIFFERENCE IS THE KIND OF CALL BEING
+/// BOUNDED. Splendid's two pre-`runApp` timeouts guard NETWORK round-trips (its
+/// emulator attach and its UMP consent fetch). This is a local
+/// `shared_preferences` read, measured at 2.4–6.0 ms on a physical iOS device
+/// (SELECTION_SCREEN_DESIGN.md §1, M1) — so 2 s is roughly 330× the measured
+/// worst case, and still ~80× after the 3–4× Android penalty that document
+/// calls measured-owed.
+///
+/// ⛔ TIGHTER IS NOT BETTER. A false trip costs a returning player their theme
+/// for one launch, so the bound wants to be loose enough that only a genuine
+/// wedge reaches it.
+const kAppearanceRestoreTimeout = Duration(seconds: 2);
+
+/// Seeds [themeModeNotifier] and `appWallpaperNotifier` from the stored
+/// appearance, or leaves both at their defaults if the store does not answer.
+///
+/// ⛔ EXTRACTED RATHER THAN INLINED IN `main()`, AND THAT IS A TESTABILITY
+/// REQUIREMENT, NOT A STYLE PREFERENCE. `widget_test.dart` pumps `SudokuApp`
+/// directly and never calls `main()` — a property this app has and Splendid
+/// does not — so anything living inside `main()` is unreachable from the suite.
+/// Inlined, the one genuinely risky piece of this rung would ship untested.
+///
+/// ⛔ THE BOUND IS A DELIBERATE DEPARTURE FROM THE COPY-ADAPT SOURCE. Splendid's
+/// restore (its main.dart:339-343) is `await SettingsRepository().load()` with
+/// NO timeout and NO try/catch — the only naked await in a pre-`runApp`
+/// sequence that otherwise bounds its emulator attach (:54) and its consent
+/// fetch (:62) and try/catches its audio setup (:325-337). Copying it faithfully
+/// would put an unbounded await in the one position that blocks first frame.
+/// ⚠️ **A future reader diffing against Splendid will find this extra code and
+/// must not "simplify" it away** — the guard is the point, not an accretion.
+///
+/// ⛔ AND IT TAKES BOTH HALVES, BECAUSE THEY COVER DIFFERENT FAILURES.
+/// `SELECTION_SCREEN_DESIGN.md` §12 item 10 measured that a wedged-or-absent
+/// plugin makes `SharedPreferences.getInstance()` **neither resolve nor throw**.
+/// So the timeout covers never-resolves, which no `catch` can see; and the
+/// catch covers a throw, which no timeout can see. **Either alone leaves a
+/// hole.** The catch is deliberately bare — `on TimeoutException` would let
+/// every other throw escape into the position that blocks first frame.
+///
+/// ⭐ THE FALLBACK IS NOT AN INVENTED STATE. On timeout or throw both notifiers
+/// keep their declaration seeds — `ThemeMode.light` (app_theme.dart) and
+/// `AppWallpaper.none` (app_background.dart) — which is byte-for-byte the
+/// configuration verified on a physical iPhone at `d9c05be`. The degraded path
+/// is a device-verified path.
+///
+/// ⛔ AND THE FALLBACK IS NEVER WRITTEN BACK. There is no `save()` on the catch
+/// branch and there must never be one: a slow read costs the player their theme
+/// for ONE launch, whereas persisting the fallback would turn it into permanent
+/// data loss.
+///
+/// [load] exists ONLY so the two failure paths are testable — a wedged channel
+/// and a throwing one are not otherwise reachable on demand. Production passes
+/// nothing and gets the real store.
+Future<void> restoreAppearance({
+  Future<GameSettings> Function()? load,
+}) async {
+  try {
+    final settings = await (load ?? GameSettingsStore().load)()
+        .timeout(kAppearanceRestoreTimeout);
+    themeModeNotifier.value =
+        settings.darkMode ? ThemeMode.dark : ThemeMode.light;
+    appWallpaperNotifier.value =
+        AppWallpaper.fromStorageKey(settings.wallpaper);
+  } catch (error, stackTrace) {
+    // ⛔ SEED-ONLY. Do not add a save() here — see the doc comment above.
+    // Splendid's own audio-session catch takes this shape: report, carry on.
+    debugPrint('Appearance restore failed (non-fatal): $error\n$stackTrace');
+  }
 }
 
 /// The root widget: two notifiers, one [MaterialApp], nothing else.

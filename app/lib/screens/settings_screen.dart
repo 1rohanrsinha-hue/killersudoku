@@ -28,18 +28,25 @@
 // the flag, the gate and the notice all go together rather than one of them
 // surviving as dead wiring.
 //
-// ⛔ AND NO `AppBackground`, SO NONE OF SPLENDID'S APPBAR MACHINERY PORTS.
-// Its `extendBodyBehindAppBar: true`, `backgroundColor: Colors.transparent`,
-// `systemOverlayStyle:` and the manual `Padding(top: kToolbarHeight)` are ONE
-// mechanism, not four choices: they let a wallpaper draw behind a transparent
-// bar and then put the list back below it. Killer ships no wallpaper JPGs and
-// all three of its other screens refuse `AppBackground` for that reason, so
-// this bar is plain and opaque. ⚠️ The cost is the same one those screens
-// record: no system-bar overlay style. All four close together with the
-// wallpaper assets.
+// ⭐ AND IT WRAPS `AppBackground`, WITH SPLENDID'S FOUR-PART APPBAR MACHINERY
+// INTACT: `extendBodyBehindAppBar: true`, a transparent `AppBar`, an explicit
+// `systemOverlayStyle`, and the manual `Padding(top: kToolbarHeight)`. Those
+// are ONE mechanism, not four choices — they let the wallpaper draw behind a
+// transparent bar and then put the list back below it. ⛔ Do not "simplify" any
+// one of them away: an `AppBar` with no explicit style derives one from its
+// background colour, and a TRANSPARENT background estimates as dark (alpha is
+// ignored), asking for light glyphs on a white screen.
+//
+// ⚠️ THIS SCREEN NEEDS THE STYLE RE-DERIVED MORE THAN ANY OTHER, and Splendid
+// says why: it is the one screen where the wallpaper can change WHILE IT IS
+// OPEN — the picker is right there. `_update` calls `setState`, so this whole
+// build re-runs on a selection and the style cannot go stale behind it. That is
+// why the picker and this bar had to land together.
 
 import 'package:flutter/material.dart';
 
+import '../app_background.dart';
+import '../app_theme.dart';
 import '../settings/game_settings_store.dart';
 
 /// The gameplay settings, editable between games.
@@ -94,17 +101,71 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final s = _settings;
-    if (s == null) {
-      return Scaffold(
-        appBar: _appBar(cs),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
+    // ⛔ ONE `Scaffold`, BRANCHING AT THE BODY RATHER THAN TWO BRANCHING AT THE
+    // ROOT. The chrome — bar, background, insets — is identical either side of
+    // the load, so expressing it once is what stops the two from drifting, and
+    // it is what keeps the bar from appearing a frame late.
     return Scaffold(
-      appBar: _appBar(cs),
-      body: ListView(
+      extendBodyBehindAppBar: true,
+      appBar: _appBar(context, cs),
+      body: AppBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(top: kToolbarHeight),
+            child: s == null
+                ? const Center(child: CircularProgressIndicator())
+                : _list(s, cs),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list(GameSettings s, ColorScheme cs) => ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          // ── APPEARANCE ────────────────────────────────────────────────────
+          //
+          // ⛔ BOTH ROWS WRITE TWICE, AND BOTH WRITES ARE REQUIRED. `_update`
+          // persists so the choice survives a relaunch; the notifier assignment
+          // applies it to the LIVE app, which nothing else would do — the
+          // restore that reads the store runs once, before `runApp`.
+          //
+          // ⚠️ A DIRECT NOTIFIER WRITE, DELIBERATELY UNLIKE SPLENDID, which
+          // calls back up through `onThemeModeChanged` / `onWallpaperChanged`.
+          // Its notifiers are private to `main.dart`; Killer's are public and
+          // live beside the layers they drive, and `app_theme.dart`'s own
+          // declaration records that as a deliberate reversal. Porting the
+          // callback would re-introduce the asymmetry that reversal removed.
+          const _SectionHeader('APPEARANCE'),
+          _SwitchTile(
+            label: 'Dark Mode',
+            subtitle: 'Use a dark color theme',
+            value: s.darkMode,
+            onChanged: (v) {
+              _update(s.copyWith(darkMode: v));
+              themeModeNotifier.value = v ? ThemeMode.dark : ThemeMode.light;
+            },
+          ),
+          const SizedBox(height: 24),
+          // ── WALLPAPER ─────────────────────────────────────────────────────
+          //
+          // ⚠️ FED `AppWallpaper.values`, SO `none` IS A CELL RATHER THAN AN
+          // ABSENCE — it is how a player turns the wallpaper OFF, and a grid
+          // that omitted it would be one-way.
+          const _SectionHeader('WALLPAPER'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _WallpaperGrid(
+              wallpapers: AppWallpaper.values,
+              current: AppWallpaper.fromStorageKey(s.wallpaper),
+              onSelect: (w) {
+                _update(s.copyWith(wallpaper: w.storageKey));
+                appWallpaperNotifier.value = w;
+              },
+            ),
+          ),
+          const SizedBox(height: 24),
           const _SectionHeader('GAMEPLAY'),
           // ⚠️ NO `_Divider` BETWEEN THE TWO DROPDOWNS — Splendid's order
           // exactly. The dividers separate the switches; the budget pair reads
@@ -141,16 +202,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => _update(s.copyWith(sameNumberHighlight: v)),
           ),
         ],
-      ),
-    );
-  }
+      );
 
-  /// The bar, defined ONCE so the two `Scaffold`s cannot disagree about it.
+  /// The transparent bar the body draws behind.
   ///
-  /// ⚠️ The spinner branch carries it deliberately: a screen that grows its bar
-  /// a frame later is a visible jump, and the title is knowable before the
-  /// settings are.
-  PreferredSizeWidget _appBar(ColorScheme cs) => AppBar(
+  /// ⛔ `backgroundColor: Colors.transparent` AND AN EXPLICIT
+  /// `systemOverlayStyle` ARE ONE DECISION. A transparent bar with no style
+  /// estimates its own from the background colour, and alpha is ignored — so
+  /// `0x00000000` reads as black and Material asks for light glyphs over a
+  /// white screen. That was the original bug in Splendid, and its
+  /// `appOverlayStyle` is the single definition both apps route through.
+  ///
+  /// ⚠️ `darkBackgroundFor` IS NOT `brightness == dark`. A wallpaper is a dark
+  /// photo under ANY theme, so a light-theme wallpaper user still needs light
+  /// glyphs; the helper folds both in and the caller must not second-guess it.
+  ///
+  /// ⭐ RE-DERIVED ON EVERY BUILD, WHICH IS WHY IT CANNOT GO STALE HERE — the
+  /// picker calls `setState`, so choosing a wallpaper re-runs this method in
+  /// the same frame the background changes.
+  PreferredSizeWidget _appBar(BuildContext context, ColorScheme cs) => AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        systemOverlayStyle: appOverlayStyle(
+          darkBackground: darkBackgroundFor(context, appWallpaperNotifier.value),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           onPressed: () => Navigator.of(context).pop(),
@@ -317,6 +393,136 @@ class _BudgetDropdown extends StatelessWidget {
               onChanged: (n) {
                 if (n != null) onChanged(n);
               },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The wallpaper picker — a manual grid, three across.
+//
+// COPY-CLEAN from Splendid's `_WallpaperGrid` / `_WallpaperThumbnail` (its
+// app/lib/settings_screen.dart:883-997). Namespace edits only; the layout, the
+// selected border weights and the check badge are its.
+//
+// ⚠️ A MANUAL `Column` OF `Row`s, NOT A `GridView`, AND THAT IS THE PORT
+// SOURCE'S CHOICE KEPT: this sits inside a scrolling `ListView`, where a
+// `GridView` needs `shrinkWrap` plus its own scroll physics to behave. The
+// ragged last row is filled with `SizedBox.shrink()` so the surviving cells
+// keep their width instead of stretching.
+class _WallpaperGrid extends StatelessWidget {
+  const _WallpaperGrid({
+    required this.wallpapers,
+    required this.current,
+    required this.onSelect,
+  });
+
+  static const _perRow = 3;
+
+  final List<AppWallpaper> wallpapers;
+  final AppWallpaper current;
+  final ValueChanged<AppWallpaper> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < wallpapers.length; i += _perRow) {
+      final chunk = wallpapers.skip(i).take(_perRow).toList();
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 12));
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var j = 0; j < _perRow; j++) ...[
+              if (j > 0) const SizedBox(width: 12),
+              Expanded(
+                child: j < chunk.length
+                    ? _WallpaperThumbnail(
+                        wallpaper: chunk[j],
+                        selected: current == chunk[j],
+                        onTap: () => onSelect(chunk[j]),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+}
+
+class _WallpaperThumbnail extends StatelessWidget {
+  const _WallpaperThumbnail({
+    required this.wallpaper,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppWallpaper wallpaper;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final asset = wallpaper.assetPath;
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected ? cs.primary : cs.outline,
+                  width: selected ? 3 : 1.5,
+                ),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // ⚠️ `none` HAS NO ASSET AND RENDERS AN ICON. That is what
+                  // makes turning the wallpaper off a tappable cell rather than
+                  // a missing one.
+                  asset != null
+                      ? Image.asset(asset, fit: BoxFit.cover)
+                      : Icon(
+                          Icons.not_interested_rounded,
+                          color: cs.onSurfaceVariant,
+                        ),
+                  if (selected)
+                    Container(
+                      alignment: Alignment.topRight,
+                      padding: const EdgeInsets.all(4),
+                      child: CircleAvatar(
+                        radius: 10,
+                        backgroundColor: cs.primary,
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 14,
+                          color: cs.onPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            wallpaper.displayName,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: cs.onSurfaceVariant,
             ),
           ),
         ],
