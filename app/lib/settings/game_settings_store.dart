@@ -4,11 +4,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 // THE DURABLE GAME-SETTINGS STORE — SET1, the settings rung's mechanism half.
 //
 // It gives the three settings `GameScreen` takes a home that survives a
-// relaunch, instead of the constructor defaults they sit at today.
+// relaunch, instead of the constructor defaults a game would otherwise run on.
 //
-// ⛔ NOTHING READS IT YET, AND THAT IS THE COMMIT BOUNDARY RATHER THAN AN
-// OVERSIGHT. A later rung threads these into `GameScreen`; nothing reads them
-// today.
+// ✅ SET2 (`be491a5`) IS THE READER: `SelectionScreen._onPlay` resolves this
+// store at the tap and threads all three into `GameScreen`. ⛔ THIS HEADER READ
+// "NOTHING READS IT YET … A later rung threads these into `GameScreen`"; that
+// rung has landed, so the boundary it described is CLOSED rather than pending.
 //
 // ⛔ NO ABSTRACT INTERFACE, UNLIKE `PrefsSeenStateStore` — and the difference is
 // structural rather than stylistic. That store implements `SeenStateStore`

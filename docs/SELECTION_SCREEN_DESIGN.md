@@ -180,6 +180,11 @@ channel degrades to "the controls never enable", which §4.2's state already des
 a timeout would mean designing a timeout-distinct error surface for a failure with no evidence
 behind it.
 
+⚠️ **THIS DECISION IS CHALLENGED BY §12 ITEM 10, AND THE POINTER IS BIDIRECTIONAL SO NEITHER END
+READS AS SETTLED ALONE.** SET2 put the same `getInstance()` await on the PER-TAP path, where the
+degraded state is a permanently disabled Play button rather than controls that never arrive — and
+MEASURED that the failure is a HANG rather than a throw, so §6.2's catch cannot cover it.
+
 ### 2.2 Mount failure — catch, and fail VISIBLY
 
 **`_init()` is wrapped, and a throw is held in `_initError` and rendered.**
@@ -212,6 +217,7 @@ _onPlay() async:
 
   setState(() => _starting = true);                   // before the first await
   try:
+    settings = await GameSettingsStore().load()       // SET2 — §5.3, BEFORE serve
     served   = await _loader!.serve(config: config, tier: tier, now: DateTime.now())
     solution = served.puzzle.solution ?? throw StateError(…)      // §5.2
     if (!mounted) return;
@@ -219,12 +225,19 @@ _onPlay() async:
     await Navigator.push(context, MaterialPageRoute(
       settings: const RouteSettings(name: 'game'),
       builder: (_) => GameScreen(puzzle: served.puzzle, solution: solution,
-                                 difficulty: tier)))
+                                 difficulty: tier,
+                                 showErrors: settings.showErrors,
+                                 mistakeLimit: settings.mistakeLimit,
+                                 hintBudget: settings.hintBudget)))
   catch (error):
     if (!mounted) return;
     setState(() => _starting = false);
     show a SnackBar naming the failure                // §6.2
 ```
+
+⭐ **`load()` GOES FIRST BECAUSE `serve` STAMPS THE SEEN-STATE STORE** — a tap that served and THEN
+failed would consume a puzzle out of the tier for nothing. ⚠️ **There is deliberately no `mounted`
+check between the two** (§3.1's one-stamp magnitude), **and deliberately no timeout** — §12 item 10.
 
 ⭐ **`_starting` CLEARS BEFORE THE PUSH, NOT AFTER — PORTED FROM SPLENDID'S `_onPlay` (:2769,
 :2798) AND THE REASON MATTERS.** `Navigator.push`'s future does not complete until the player
@@ -433,7 +446,8 @@ is exactly why it is specified from the API's guarantees and tested against a sy
 
 ### 5.3 What is handed to `GameScreen`
 
-**`puzzle`, `solution`, `difficulty` — and nothing else.**
+**`puzzle`, `solution`, `difficulty`, and — since SET2 (`be491a5`) — `showErrors`, `mistakeLimit`
+and `hintBudget`. Nothing else.**
 
 - ⚠️ **THE TIER IS CALLER-HELD, NOT ROUND-TRIPPED.** `ServedPuzzle` carries `{id, puzzle}` and no
   tier, and `KillerPuzzle` has none either, so the screen re-supplies to `GameScreen` exactly what
@@ -445,14 +459,17 @@ is exactly why it is specified from the API's guarantees and tested against a sy
   §4.1(iii) puts that discharge at the call site, once, so the screen below carries no
   nullable-solution path. It currently lives in `main_g3_debug.dart`; **this screen is where it
   belongs, and ⛔ not as a bare `!`** — the throw names the violated invariant.
-- ⛔ **`showErrors`, `mistakeLimit` and `hintBudget` ARE NOT THREADED — `GameScreen`'s constructor
-  defaults stand** (`GAME_SCREEN_DESIGN.md` §10 items 3 and 4). ⭐ **A STORE FOR THEM NOW EXISTS —
-  `GameSettingsStore` (SET1, `54d5479`), gameplay settings only — BUT NOTHING READS IT**, so the
-  defaults are still what a game runs on.
-  ⭐ **AND THE RULE THIS BULLET DESCRIBES IS EXACTLY WHAT SET2 BUILDS:** the values are resolved
-  **HERE**, in the tap handler, and threaded in — **never read inside `GameScreen`**, whose
-  fresh-init runs synchronously in `initState` and would race an async settings load. Splendid's
-  `_onPlay` states this at :2750–2753 and it is the reason its budgets are parameters at all.
+- ✅ **`showErrors`, `mistakeLimit` and `hintBudget` ARE THREADED AS OF SET2 (`be491a5`)** —
+  resolved from `GameSettingsStore` in the tap handler and passed to `GameScreen`
+  (`GAME_SCREEN_DESIGN.md` §10 items 3 and 4, both now settled). ⛔ **THIS BULLET READ *"ARE NOT
+  THREADED"* AND *"BUT NOTHING READS IT"*; both are SUPERSEDED.** The constructor defaults remain,
+  and are now reachable only from a caller that omits them — on the product path `_onPlay` always
+  supplies resolved values.
+  ⭐ **THE RULE THIS BULLET DESCRIBED IS EXACTLY WHAT SET2 BUILT — the anticipation is SATISFIED,
+  not deleted:** the values are resolved **HERE**, in the tap handler, and threaded in — **never
+  read inside `GameScreen`**, whose fresh-init runs synchronously in `initState` and would race an
+  async settings load. Splendid's `_onPlay` states this at :2750–2753 and it is the reason its
+  budgets are parameters at all.
 
 ---
 
@@ -486,9 +503,20 @@ serving something else on a corrupt pack **masks a build defect behind a working
 the pool would degrade quietly, which is the invisible-drift class this project hunts everywhere
 else. **A visible failure on a case that cannot happen in a correct build is the right trade.**
 
-⚠️ **The three throws get ONE treatment on purpose.** They differ in cause and not in what the
+⚠️ **`serve`'s three throws get ONE treatment on purpose.** They differ in cause and not in what the
 player can do about them, which is nothing. Distinguishing them in the UI would be inventing three
 error experiences for three build defects.
+
+⭐ **SET2 (`be491a5`) ADDS A FOURTH SOURCE UNDER THE SAME TREATMENT, AND ITS THROW SURFACE IS
+NARROW.** `GameSettingsStore.load()` is tolerant per field, so corrupt or legacy prefs cost one
+default rather than a throw; what remains is `SharedPreferences.getInstance()` failing, and when it
+THROWS it lands here like the rest.
+
+⛔ **BUT A CATCH COVERS THROWS, WHICH IS NARROWER THAN "COVERS FAILURE" — MEASURED, NOT REASONED.**
+A wedged or absent platform channel makes `getInstance()` **NEITHER RESOLVE NOR THROW**: the tap
+parks on the await, `_starting` stays true, Play never re-enables, and **nothing in this section
+runs, because there is no exception to catch.** ⚠️ **Do not describe §6.2 as covering a settings
+failure** — it covers a settings THROW. **The hang is §12 item 10's subject.**
 
 ---
 
@@ -587,6 +615,8 @@ and a four-line in-memory `SeenStateStore`.
 | T8 | mount throws → the terminal error surface renders; the screen does **not** sit in T1's state | §2.2 |
 | T9 | ⭐ Play pushes `GameScreen` **and the selection screen is still beneath it** — popping returns here | §10 boundary #6: `push`, never `pushReplacement` |
 | T10 | the tier handed to `GameScreen` is the tier tapped | §5.3, caller-held tier |
+| T11 | ⭐ stored NON-DEFAULT settings reach the pushed `GameScreen` **and are consumed** — the status table renders them | §5.3 — SET2's threading, end to end |
+| T12 | empty prefs → the pushed `GameScreen` carries the defaults, not zeroes | §5.3 — the silent-zeroing failure |
 
 ⛔ **T9 IS NOT A NAVIGATION FORMALITY.** It is the only mechanical guard that the deferral of
 terminal navigation stays a deferral: if the push were ever changed to `pushReplacement`, the
@@ -663,6 +693,13 @@ settings port, the stats port, in-progress persistence and Resume, the ad seam a
 the rules and statistics screens, auth and `AuthGate`, analytics and `RouteAware`, and any change
 to `PoolLoader`, `serve` or `availableBuckets`.
 
+⚠️ **SET2 EDITED FILES THIS DESIGN'S §0 AND §11 EXCLUDE, AND THAT IS RECORDED HERE RATHER THAN LEFT
+AS A CONTRADICTION.** The settings port sits on both out-lists, yet SET2 (`be491a5`) changed
+`_onPlay` and this doc. **Its authority is `CLAUDE.md` and Rohan's sequencing, not this file** —
+`CLAUDE.md` wins on conflict, as the header says. §5.3's own bullet anticipated SET2 by name, so the
+tension was internal to this doc from the moment that bullet was written. ⛔ **The out-lists are NOT
+retroactively amended:** they record what THIS design licensed, which is still true.
+
 ---
 
 ## 12 — Open, and what would settle each
@@ -692,3 +729,36 @@ to `PoolLoader`, `serve` or `availableBuckets`.
 9. ⏸ **LARGE TEXT SCALE**, inherited from `GAME_SCREEN_DESIGN.md` §10 item 6 and unresolved there
    too. This screen's labels are shorter and its layout is a scrollable-free `Column` with a
    `Spacer`, so the failure mode differs — **and neither has been evaluated on a device.**
+10. ⛔ **SHOULD §2.1's NO-TIMEOUT DECISION BE REVISITED NOW THAT THE SAME AWAIT SITS ON THE PER-TAP
+    PATH? MEASURED, NOT HYPOTHESISED.**
+
+    **What was measured (SET2, `be491a5`):** with no mock store under `flutter_test`,
+    `SharedPreferences.getInstance()` **NEITHER RESOLVES NOR THROWS.** `_onPlay` parks on
+    `await GameSettingsStore().load()`, `_starting` stays true, and **Play never re-enables** — the
+    bricked screen §2.3 calls "the single worst failure this path can produce". T7 came back with
+    zero SnackBars, and with that assertion disabled, `play.onPressed == null`.
+
+    ⚠️ **IT IS A MISSING-PLUGIN CONDITION AND IS NOT EVIDENCE OF A DEVICE DEFECT** — on a real build
+    the plugin is registered. It establishes the SHAPE of the failure (non-throwing,
+    never-completing), not its reachability. ⛔ **Do not restate it as "the app can hang."**
+
+    ⛔ **THE EXPOSURE IS INHERITED, NOT INTRODUCED.** `_init` already awaits the same
+    `getInstance()` through `PrefsSeenStateStore.load()`, and **§2.1 chose NO TIMEOUT** there
+    because a wedged channel degrades to "the controls never arrive" — §4.2's state. SET2 extends
+    that await to the per-tap path, where the degraded state is "Play never re-enables" instead, and
+    §2.3's tolerance for that is the opposite. **The two tolerances disagree, and neither was
+    written knowing about the other.** ⚠️ **AND §6.2 DOES NOT COVER IT** — a catch covers throws.
+
+    **The option, and its cost:** a bounded `load()` falling back to `GameSettings()` defaults — the
+    defaults are a perfectly good game, so the fallback itself is cheap. ⛔ **It CONTRADICTS §2.1**
+    and is a second design decision rather than a threading concern, which is why SET2 documented
+    the hazard instead of fixing it.
+
+    **Settled by:** a design pass deciding for BOTH call sites at once — mount and tap — since
+    splitting them is what produced the disagreement.
+
+    ⏸ **THE TRIGGER THAT MAKES IT AMIT'S:** a real device ever exhibiting the hang. The question
+    then stops being "should we harden" and becomes "is app-kill recovery on a wedged channel an
+    acceptable never-observed edge" — a product risk-tolerance call. ⛔ **It is NOT an open Amit
+    item today**; asking him to set a tolerance for a condition no evidence says can occur
+    manufactures a decision from nothing.

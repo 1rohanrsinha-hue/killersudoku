@@ -642,16 +642,15 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
    under 50 ms, so it was decided on clarity rather than on performance.** ⚠️ Read §1.3 for what
    these numbers do NOT carry — M5 is a 6×6-hard figure and **must not be restated as a flat
    zero**, and Android is measured-owed.
-3. ⚠️ **WHERE `mistakeLimit` AND `hintBudget` COME FROM.** Splendid resolves them from settings
-   in `_onPlay` and threads them in, explicitly to avoid racing `initState`. ⭐ **THE PREMISE HAS
-   CHANGED AND THE CONCLUSION HAS NOT: Killer NOW HAS a settings store** — `GameSettingsStore`
-   (SET1, `54d5479`), which carries both budgets — **but nothing reads it**, so the screen still
-   takes them as constructor parameters with defaults. **Settled by:** SET2, which resolves them
-   in `SelectionScreen._onPlay` and threads them in, exactly as Splendid does.
-4. ⚠️ **`showErrors` HAS A PRODUCER AND NO CONSUMER — THE INVERSE OF WHAT THIS ITEM USED TO SAY.**
-   `GameSettingsStore` persists it (SET1, `54d5479`); nothing passes it to the screen, so it is
-   still a constructor parameter defaulting to `true`. Same boundary as item 3: the store is
-   SET1, the threading is SET2.
+3. ✅ **WHERE `mistakeLimit` AND `hintBudget` COME FROM — SETTLED (SET2, `be491a5`).**
+   `SelectionScreen._onPlay` resolves them from `GameSettingsStore` at the tap and threads them in,
+   exactly as Splendid does and for Splendid's stated reason: `initState` seeds `_hintsRemaining`
+   synchronously, so an async load inside this screen would race its own fresh-init. ⚠️ **The
+   parameters and their defaults REMAIN** — they bind only a caller that omits them, which on the
+   product path is nobody. **This item read *"but nothing reads it"* until SET2; superseded.**
+4. ✅ **`showErrors` — SETTLED WITH ITEM 3 (SET2, `be491a5`), AND THE INVERSION IS CLOSED IN BOTH
+   DIRECTIONS.** It had a producer and no consumer; `_onPlay` is now the consumer. The parameter and
+   its `true` default remain, on item 3's terms.
 5. ⏸ **THE COMPLETION DIALOG'S CONTENT** beyond "you won" — best time, stats, replay — depends
    on the stats repository, which is out of scope here. The dialog lands with its structure
    and minimal content; **the stats port fills it.**

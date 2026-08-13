@@ -2,7 +2,7 @@
 // lists, re-validation on a geometry change, and the Play tap through to the
 // pushed game. S1b through S2b.
 //
-// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1 through T10 — the whole of
+// Covers docs/SELECTION_SCREEN_DESIGN.md §9's T1 through T12 — the whole of
 // that section's plan for this screen.
 //
 // ⚠️ TWO LOADER SHAPES LIVE HERE AS OF S2a, DELIBERATELY, AND THE SPLIT IS THE
