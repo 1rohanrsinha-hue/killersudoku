@@ -32,6 +32,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
+import '../app_background.dart';
 import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
 import 'game_controls.dart';
@@ -1101,15 +1102,29 @@ class _GameScreenState extends State<GameScreen>
             ? 0
             : _board.valueAt(_selected!.$1, _selected!.$2);
 
-    // ⛔ PLAIN `Scaffold`, DELIBERATELY NOT WRAPPED IN `AppBackground`. No
-    // wallpaper JPG ships in this repo and `pubspec.yaml` declares no
-    // `assets/wallpapers/`, so a non-`none` `appWallpaperNotifier` would call
-    // `Image.asset` on a missing file. The crash is gated only by the notifier's
-    // default. ⚠️ The cost, recorded so it is not a surprise: `AppBackground`
-    // also supplies the system-bar overlay style for an AppBar-less screen, so
-    // this screen has none. Both close together, with the wallpaper assets.
+    // ⭐ WRAPPED IN `AppBackground`. It was deferred while no wallpaper JPG
+    // shipped — a non-`none` `appWallpaperNotifier` would have called
+    // `Image.asset` on a missing file, gated only by the notifier's default —
+    // and the appearance rung shipped the images and the `assets/wallpapers/`
+    // pubspec entry, which is what closed that gap.
+    //
+    // ⛔ IT ALSO SUPPLIES THIS SCREEN'S SYSTEM-BAR OVERLAY STYLE, which the
+    // refusal cost and which is the more easily lost half: `AppBackground`'s
+    // `AnnotatedRegion` covers screens WITHOUT an `AppBar`, and it wraps the
+    // no-wallpaper branch as well, so this is not conditional on a photo being
+    // active. Removing the wrap would unstyle the bars, not just stop painting.
+    //
+    // ⚠️ INSIDE THE `Scaffold`, OUTSIDE THE `SafeArea`: the wallpaper reaches
+    // the physical edges while the board and its controls stay within the
+    // insets. The reverse order would inset the photo and band the screen.
+    //
+    // ⛔ THE BOARD IS NOT TRANSPARENT AND MUST NOT BECOME SO. `GridPainter`
+    // paints its own cell fills; a wallpaper reads AROUND the board, not
+    // through it, and `GridColors.wallpaper()` exists precisely because the ink
+    // over a photo is a different palette rather than a different opacity.
     return Scaffold(
-      body: SafeArea(
+      body: AppBackground(
+        child: SafeArea(
         child: Column(
           children: [
             // Header — 56 high and CONTENT-INDEPENDENT: the Padding and the
@@ -1358,6 +1373,7 @@ class _GameScreenState extends State<GameScreen>
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -26,30 +26,26 @@
 // pool answers and the selected pair is one the pool can serve.
 //
 // ══════════════════════════════════════════════════════════════════════════
-// ⛔ A RECORDED DEPARTURE FROM A CLOSED DESIGN: NO `AppBackground`.
+// ⭐ THE BODY IS WRAPPED IN `AppBackground`, WHICH IS §7's CHAIN AS DESIGNED:
+// `AppBackground` → `SafeArea` → `Padding(24)` → `Column`. It was deferred
+// while no wallpaper JPG shipped — a non-`none` `appWallpaperNotifier` would
+// have made `AppBackground` call `Image.asset` on a missing file — and the
+// appearance rung shipped the images and the `assets/wallpapers/` pubspec
+// entry, which is what closed that gap.
 //
-// §7 says the body ports copy-clean as `AppBackground` → `SafeArea` →
-// `Padding(24)` → `Column`, and that is a FAITHFUL description of Splendid,
-// which ships its wallpaper JPGs. Killer does not: `CLAUDE.md` records that the
-// wallpaper images are NOT shipped and that `pubspec.yaml` declares no
-// `assets/wallpapers/` entry, so a non-`none` `appWallpaperNotifier` makes
-// `AppBackground` call `Image.asset` on a missing file. `widget_test.dart` sets
-// `appWallpaperNotifier.value = AppWallpaper.beachSunset` at three sites and
-// pumps `SudokuApp`, so the moment S3 points `home:` at this screen that
-// becomes live — turning S3 from the design's deliberate one-line change into a
-// one-line change plus a test repair.
+// ⛔ AND IT IS NOT DECORATION: `AppBackground` ALSO SUPPLIES THIS SCREEN'S
+// SYSTEM-BAR OVERLAY STYLE. Its `AnnotatedRegion` covers screens WITHOUT an
+// `AppBar`, which this is, and it wraps the no-wallpaper branch too — so
+// removing the wrap would not merely stop painting a photo, it would leave the
+// status and navigation bars unstyled, which is the shipped bug Splendid's
+// `appOverlayStyle` doc comment records. **A screen that later grows an
+// `AppBar` inherits the opposite obligation** and must pass `appOverlayStyle`
+// to it directly, as `SettingsScreen` does.
 //
-// CLAUDE.md wins on conflict, and CLAUDE.md is what names the missing
-// precondition. PRECEDENT: `shell_placeholder_screen.dart` and
-// `game_screen.dart` (its `build`, at the `return Scaffold`) both refuse
-// `AppBackground` for this same reason, each saying so. All three Killer
-// screens now agree, so they close together in one later wallpaper commit
-// rather than this one diverging alone.
-//
-// ⚠️ THE COST, CARRIED FROM `game_screen.dart` SO IT IS NOT A SURPRISE:
-// `AppBackground` also supplies the system-bar overlay style for an AppBar-less
-// screen. This screen therefore has none. Both close together, with the
-// wallpaper assets.
+// ⚠️ `widget_test.dart` SETS `appWallpaperNotifier.value` TO A REAL WALLPAPER
+// AT THREE SITES AND PUMPS `SudokuApp`, so those tests now render an actual
+// JPG through this screen rather than selecting a theme against a screen that
+// painted nothing. That is the intended consequence, not a side effect.
 // ══════════════════════════════════════════════════════════════════════════
 
 // `visibleForTesting` arrives via material.dart's foundation re-export; a
@@ -57,6 +53,7 @@
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
+import '../app_background.dart';
 import '../pool/asset_pack_source.dart';
 import '../pool/seen_state_store_prefs.dart';
 import '../settings/game_settings_store.dart';
@@ -248,15 +245,23 @@ class _SelectionScreenState extends State<SelectionScreen> {
     // child of the body Column with nothing appended below it. Zero shipped
     // pixels, and the retrofit never has to re-cut the layout.
     //
-    // ⛔ PLAIN `Scaffold` — see the AppBackground departure at the top of this
-    // file.
+    // ⭐ `AppBackground` WRAPS THE BODY — see the note at the top of this file
+    // for what it paints and for the system-bar style it carries.
+    //
+    // ⚠️ IT SITS INSIDE THE `Scaffold` AND OUTSIDE THE `SafeArea`, WHICH IS THE
+    // ONLY ORDER THAT WORKS. The wallpaper must reach the physical screen edges
+    // — under the status bar and the gesture pill — while the CONTENT stays
+    // inside the insets. Swapping them would inset the photo and leave bands of
+    // scaffold colour at top and bottom.
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: _initError != null
-              ? _MountErrorSurface(error: _initError!)
-              : _body(context, cs),
+      body: AppBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: _initError != null
+                ? _MountErrorSurface(error: _initError!)
+                : _body(context, cs),
+          ),
         ),
       ),
     );
