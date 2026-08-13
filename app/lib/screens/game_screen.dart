@@ -26,6 +26,8 @@
 // what holds that: ⛔ if it ever goes red, find what changed the board size.
 // Never re-pin the number.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
@@ -220,6 +222,43 @@ class _GameScreenState extends State<GameScreen>
   final List<_GameSnapshot> _undoStack = [];
   final List<_GameSnapshot> _redoStack = [];
 
+  // ── The clock ─────────────────────────────────────────────────────────────
+  //
+  // ⛔ IN-SESSION ONLY. Nothing here is persisted, `_persist()` is untouched,
+  // and there is no `elapsedMs` anywhere — surviving a backgrounding is
+  // resume's job, not this rung's. `WidgetsBindingObserver` is still
+  // deliberately not mixed in (see the class doc), so a backgrounded game keeps
+  // counting; that is a known consequence of this step, not an oversight.
+
+  /// Wall time spent on this board, started on MOUNT.
+  ///
+  /// ⚠️ ON MOUNT, NOT ON THE FIRST MOVE — Splendid's behaviour, ported. It
+  /// therefore DISAGREES with [_gameStarted], which arms on the first digit
+  /// (§2.4): a player who opens a board and stares at it is not "started" for
+  /// stats but is accumulating time. The two answer different questions and
+  /// must not be wired to each other.
+  final Stopwatch _stopwatch = Stopwatch();
+
+  /// Drives [_elapsed] once a second. Null once the clock has been stopped.
+  Timer? _ticker;
+
+  /// What the header's clock reads.
+  ///
+  /// ⛔ A NOTIFIER, AND THE TICK MUST NEVER BE A `setState` — THIS IS THE ONE
+  /// PLACE KILLER DELIBERATELY DIVERGES FROM SPLENDID'S TIMER. Splendid's
+  /// periodic callback is `setState(() {})` with an empty body (its
+  /// app/lib/main.dart:766-768 and three sibling sites), which rebuilds the
+  /// WHOLE screen subtree every second to advance two digits. Killer cannot
+  /// afford that: `GridPainter` repaints a cage board — perimeter runs, sum
+  /// labels, notes and two conflict channels — against Splendid's flat grid.
+  ///
+  /// ⭐ WHAT REBUILDS ON A TICK, EXACTLY: the `ValueListenableBuilder` in the
+  /// header centre slot, and nothing else. `SudokuGrid`, `GridPainter`, the
+  /// control row and the number pad are all outside that builder and none of
+  /// them listens to this, so a tick cannot reach them. `_boardVersion` is
+  /// untouched by the clock, so even a stray board rebuild could not repaint.
+  final ValueNotifier<Duration> _elapsed = ValueNotifier(Duration.zero);
+
   @override
   void initState() {
     super.initState();
@@ -256,12 +295,59 @@ class _GameScreenState extends State<GameScreen>
       TweenSequenceItem(tween: Tween(begin: 3.0, end: -2.0), weight: 2),
       TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
     ]).animate(_shakeController);
+
+    // ⚠️ THE TICK WRITES THE NOTIFIER AND NEVER CALLS `setState` — see
+    // [_elapsed]. It reads the stopwatch rather than accumulating a count, so a
+    // dropped or late callback self-corrects on the next one instead of making
+    // the clock drift permanently slow.
+    _stopwatch.start();
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _elapsed.value = _stopwatch.elapsed,
+    );
   }
 
   @override
   void dispose() {
+    // ⛔ THE TICKER MUST BE CANCELLED HERE. A `Timer.periodic` outlives its
+    // State — it holds the callback, and the callback holds `this` — so leaving
+    // it running writes a disposed notifier once a second, forever.
+    _ticker?.cancel();
+    _elapsed.dispose();
     _shakeController.dispose();
     super.dispose();
+  }
+
+  /// Freezes the clock at the terminal moment.
+  ///
+  /// ⭐ IT FLUSHES THE FINAL VALUE, AND THAT LAST LINE IS THE POINT. Stopping
+  /// alone would leave the display showing the last TICK, up to a second behind
+  /// the winning move — so the frozen time would be wrong by an amount the
+  /// player can see. Writing `_stopwatch.elapsed` once more makes the freeze
+  /// exact.
+  ///
+  /// ⚠️ IDEMPOTENT BY CONSTRUCTION: `Stopwatch.stop` on a stopped watch is a
+  /// no-op and `_ticker` is nulled, so a second call cannot double-cancel or
+  /// advance the frozen value. Its two callers already guard on
+  /// `_completed || _failed`, which makes this belt and braces rather than the
+  /// only protection.
+  void _stopClock() {
+    _stopwatch.stop();
+    _ticker?.cancel();
+    _ticker = null;
+    _elapsed.value = _stopwatch.elapsed;
+  }
+
+  /// `mm:ss`, zero-padded, from TOTAL minutes.
+  ///
+  /// ⚠️ NO HOUR ROLLOVER, DELIBERATELY — Splendid's `_elapsedDisplay` verbatim
+  /// (its app/lib/main.dart:1287-1292). A 90-minute game reads `90:00`, not
+  /// `1:30:00`. Killer's sessions are longer than classic Sudoku's, so this
+  /// will be seen; changing it is a display decision, not a bug fix.
+  static String _formatElapsed(Duration e) {
+    final m = e.inMinutes;
+    final s = e.inSeconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
   // ── The mutation path ─────────────────────────────────────────────────────
@@ -488,6 +574,9 @@ class _GameScreenState extends State<GameScreen>
       'not a non-win.',
     );
     if (!_puzzle.isSolvedBy(_board)) return;
+    // ⭐ WITH THE TERMINAL FLIP AND BEFORE THE DIALOG. The clock must read the
+    // winning move, not the moment the player dismisses the dialog.
+    _stopClock();
     setState(() => _completed = true);
     _showCompletionDialog();
   }
@@ -502,6 +591,8 @@ class _GameScreenState extends State<GameScreen>
   void _checkLoss() {
     if (_completed || _failed) return;
     if (_mistakeCount < widget.mistakeLimit) return;
+    // ⭐ Same placement as [_checkWin]'s — with the flip, before the dialog.
+    _stopClock();
     setState(() => _failed = true);
     _showGameOverDialog();
   }
@@ -730,10 +821,46 @@ class _GameScreenState extends State<GameScreen>
                         onPressed: () => Navigator.maybePop(context),
                       ),
                     ),
-                    // ⏸ The timer (centre) and the pause / settings buttons
-                    // (right) are deliberately absent: the stopwatch, the pause
-                    // overlay and the settings screen are all excluded (§8.1),
-                    // and the header's height does not depend on them.
+                    // ⭐ THE CENTRE SLOT, NOW FILLED. The header is a fixed 40pt
+                    // `SizedBox`, so this text cannot move the board however it
+                    // renders — `kBoardSideAtSE` is the gate on that.
+                    //
+                    // ⛔ THE `ValueListenableBuilder` WRAPS THE `Text` AND
+                    // NOTHING ELSE, WHICH IS THE WHOLE POINT (see [_elapsed]).
+                    // Widening it — to the `Align`, to the `Stack`, to the
+                    // header `Padding` — would put a once-a-second rebuild back
+                    // on a subtree that has no business repainting, and the
+                    // cost grows with whatever lands in the header next.
+                    //
+                    // ⏸ SHOWN UNCONDITIONALLY: timer VISIBILITY is not a
+                    // setting in Killer. Splendid ships `timerVisible` (its
+                    // settings_repository.dart) gating display only, but
+                    // `GameSettings` forbids a field without its consumer and
+                    // the visibility question is owed from Amit. ⚠️ TRACKING is
+                    // owed regardless — "best completion time per level+size"
+                    // is in the stats model and is unmeasurable without a clock
+                    // — so this rung builds the mechanism and leaves the toggle
+                    // to whoever answers that question.
+                    Align(
+                      alignment: Alignment.center,
+                      child: ValueListenableBuilder<Duration>(
+                        valueListenable: _elapsed,
+                        builder: (context, elapsed, _) => Text(
+                          _formatElapsed(elapsed),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 2,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    // ⏸ The pause / settings buttons (right) are still
+                    // deliberately absent: the pause overlay and the settings
+                    // screen are both excluded (§8.1), and the header's height
+                    // does not depend on them.
                   ],
                 ),
               ),
