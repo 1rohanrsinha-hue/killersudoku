@@ -55,6 +55,7 @@ import '../pool/seen_state_store_prefs.dart';
 import '../settings/game_settings_store.dart';
 import 'game_screen.dart';
 import 'selection_controls.dart';
+import 'settings_screen.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
 class SelectionScreen extends StatefulWidget {
@@ -248,7 +249,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
           padding: const EdgeInsets.all(24),
           child: _initError != null
               ? _MountErrorSurface(error: _initError!)
-              : _body(cs),
+              : _body(context, cs),
         ),
       ),
     );
@@ -263,7 +264,7 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// is worse than nothing — it is a flash the player reads as jank. ⛔ IT MUST
   /// NOT GROW: §1.1 closed it as a formality, and anything richer is optimising
   /// a window nobody can see.
-  Widget _body(ColorScheme cs) {
+  Widget _body(BuildContext context, ColorScheme cs) {
     // ⚠️ READ ONCE INTO A LOCAL, so the two derived rows cannot disagree about
     // whether the Map has landed and the null gate is expressed in one place.
     // A `null` here is §4.2's pre-resolve state: both rows are simply ABSENT,
@@ -300,24 +301,84 @@ class _SelectionScreenState extends State<SelectionScreen> {
         // real copy is a product call (SELECTION_SCREEN_DESIGN.md §7) and must
         // not gate the build; the SHAPE below is what ports.
         //
-        // ⛔ SPLENDID'S HEADER ICON ROW DOES NOT PORT — Rules, Statistics and
-        // Settings do not exist here. With the icons gone the wordmark no longer
-        // shares a Row, so Splendid's `Expanded` + `CrossAxisAlignment.center`
-        // machinery goes with them. The `FittedBox` stays: its job is scaling a
+        // ⛔ SPLENDID'S HEADER ICON ROW STILL DOES NOT PORT AS A ROW OF ICONS —
+        // Rules and Statistics do not exist here. What ports is SETTINGS ALONE,
+        // as a single trailing gear, so the wordmark shares a ONE-ACTION `Row`
+        // rather than Splendid's three-icon one: the wordmark takes the
+        // `Expanded` so it keeps every pixel left of the gear, and
+        // `CrossAxisAlignment.center` sits it against the gear's 40pt box. The
+        // `FittedBox` stays, now inside that `Expanded`: its job is scaling a
         // long wordmark down on a narrow phone, which is independent of the
         // icons and survives whatever copy Amit lands on.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            'Killer Sudoku',
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              color: cs.onSurface,
+        //
+        // ⚠️ THE GEAR IS THE ONLY SETTINGS ENTRY POINT, AND `GameScreen`
+        // DELIBERATELY HAS NONE. That screen reads all five settings at
+        // CONSTRUCTION (`_onPlay` threads them in), so a mid-game write could
+        // not reach the live board — Splendid's screen takes an `inGame` flag
+        // and greys its budget dropdowns for exactly that reason, and offering
+        // the surface only where it can take effect is the same rule without
+        // the flag.
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Killer Sudoku',
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
             ),
-          ),
+            // ⚠️ THE VOCABULARY IS `game_screen.dart`'s PAUSE BUTTON, MATCHED
+            // FIELD FOR FIELD — `cs.onSurfaceVariant`, iconSize 24, zero
+            // padding, a 40x40 constraint box and a tooltip. This screen had no
+            // `IconButton` before, so the two in that header are the only
+            // precedent and there is no reason to invent a second style.
+            IconButton(
+              icon: const Icon(Icons.settings_rounded),
+              color: cs.onSurfaceVariant,
+              iconSize: 24,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              tooltip: 'Settings',
+              // ⚠️ `push`, AND THE ROUTE IS NAMED, matching `_onPlay`'s
+              // `name: 'game'`. Popping back returns to a live selection
+              // screen, which is also what lets the next Play tap read what the
+              // settings screen just wrote — `GameSettingsStore` is
+              // construct-and-discard, so `_onPlay`'s own `load()` sees it with
+              // no invalidation wiring anywhere.
+              //
+              // ⛔ UNGATED BY `_buckets`, UNLIKE PLAY — the settings are
+              // readable and writable whether or not the pool ever answered.
+              // ⚠️ And on the mount-failure path the gear cannot render at all:
+              // `build` swaps the WHOLE body for `_MountErrorSurface`, and the
+              // gear lives in `_body`, which is the branch not taken.
+              //
+              // ⚠️ UNGATED BY `_starting` TOO, WHICH LEAVES ONE ORDERING WORTH
+              // KNOWING RATHER THAN ONE ARGUED SAFE: tapping the gear while a
+              // serve is in flight pushes settings, and the serve then pushes
+              // the game ON TOP of it — selection → settings → game, so popping
+              // the game lands on settings rather than here. Nothing is
+              // corrupted, and the window is essentially one serve, which
+              // SELECTION_SCREEN_DESIGN.md §1.1 measures under 50 ms on iOS
+              // (Android is measured-owed, its §1.3). It is behaviour, not an
+              // impossibility.
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: 'settings'),
+                  builder: (_) => const SettingsScreen(),
+                ),
+              ),
+            ),
+          ],
         ),
         Text(
           'Choose your puzzle',

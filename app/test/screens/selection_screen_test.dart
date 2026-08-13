@@ -49,6 +49,7 @@ import 'package:killer_app/pool/asset_pack_source.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/selection_controls.dart';
 import 'package:killer_app/screens/selection_screen.dart';
+import 'package:killer_app/screens/settings_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -889,6 +890,67 @@ void main() {
       expect(shown.data, contains('boxRows'),
           reason: 'the thrown FormatException names the offending field, and '
               'that string is the whole diagnosis');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T13 — the settings gear
+  //
+  // ⚠️ THE FILE-LEVEL `setUp` IS LOAD-BEARING HERE FOR A SECOND REASON. It was
+  // added for the Play tap, which reads `GameSettingsStore`; the gear pushes a
+  // screen whose `initState` reads the SAME store, so without that seed
+  // `SharedPreferences.getInstance()` neither resolves nor throws and the
+  // pushed screen parks on its spinner forever.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T13 — the settings gear', () {
+    testWidgets('renders alongside Play, without displacing it', (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Settings'), findsOneWidget);
+
+      // ⛔ THIS SECOND CLAUSE IS THE POINT OF THE TEST, NOT PADDING. The gear
+      // arrived by wrapping the wordmark in a `Row` with an `Expanded`, which
+      // is exactly the class of change that can push a later child of the body
+      // `Column` out of the tree without failing any assertion about the gear
+      // itself. `game_screen.dart` has `kBoardSideAtSE` standing guard over its
+      // own header; this screen has no size gate, so Play's continued presence
+      // is what stands in for one.
+      expect(find.text('Play'), findsOneWidget);
+    });
+
+    testWidgets('⭐ pushes a route named settings, leaving selection BENEATH',
+        (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      // ⚠️ `skipOffstage: false` FOR T9's REASON — a completed
+      // `MaterialPageRoute` transition leaves the route beneath OFFSTAGE, and
+      // the default finder skips it.
+      expect(find.byType(SelectionScreen, skipOffstage: false), findsOneWidget);
+
+      // ⚠️ READ OFF THE PUSHED ROUTE ITSELF, which T9 had no need to do. The
+      // name is not decoration: `_onPlay` names its route `game`, and a pair of
+      // named routes is what makes a navigation trace legible.
+      final route = ModalRoute.of(tester.element(find.byType(SettingsScreen)));
+      expect(route?.settings.name, 'settings');
+
+      // ⛔ THE POP IS WHAT MAKES THIS DISCRIMINATING — T9's argument exactly. A
+      // `pushReplacement` would also put a SettingsScreen on screen and satisfy
+      // everything above; only popping back to a live selection screen rejects
+      // it. And a live selection screen is what lets the NEXT Play tap read
+      // what settings just wrote.
+      Navigator.of(tester.element(find.byType(SettingsScreen))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(find.byType(SelectionScreen), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
     });
   });
 }
