@@ -1193,8 +1193,16 @@ class _GameScreenState extends State<GameScreen>
                     // is what lets it sit in the fixed 40pt header without
                     // touching the board — `kBoardSideAtSE` is the gate.
                     //
-                    // ⏸ The settings button that shares this slot in Splendid is
-                    // still absent: there is no settings screen to push (§8.1).
+                    // ⛔ THE SETTINGS BUTTON THAT SHARES THIS SLOT IN SPLENDID
+                    // IS DELIBERATELY ABSENT HERE, AND ITS ABSENCE IS A
+                    // DECISION RATHER THAN A GAP. This screen reads all five
+                    // settings at CONSTRUCTION — `SelectionScreen._onPlay`
+                    // resolves the store and threads them in — so a mid-game
+                    // write could not reach the live board, and a gear here
+                    // would offer a control that silently does nothing until
+                    // the next game. The entry point is the SELECTION screen's
+                    // gear (`ff8bf27`), which is the surface where a write
+                    // takes effect.
                     Align(
                       alignment: Alignment.centerRight,
                       child: IconButton(

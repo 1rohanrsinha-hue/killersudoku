@@ -1,7 +1,8 @@
 // The screen that chooses a puzzle: it mounts, resolves what the pool can
 // serve, derives the grid-size options and difficulty chips from that answer,
-// seeds a selection, re-validates it when the geometry changes, and fails
-// visibly if the pool cannot be read.
+// seeds a selection, re-validates it when the geometry changes, pushes the
+// settings screen from a header gear, and fails visibly if the pool cannot be
+// read.
 //
 // COPY-ADAPTED from Splendid's `SelectionScreen` / `_SelectionScreenState` (its
 // app/lib/main.dart, 2627-3264 at e73e5c3) per docs/TRANSFER_MANIFEST.md's
@@ -10,6 +11,12 @@
 // what renders before the pool answers), §4.3-4.4 (the seed and the one
 // preference rule), §5.1-5.2 (the derived lists and re-validation) and §7
 // (layout).
+//
+// ⚠️ THE GEAR IS THE ONE BEHAVIOUR WITH NO § BEHIND IT. No
+// SETTINGS_SCREEN_DESIGN.md exists and no section of SELECTION_SCREEN_DESIGN.md
+// covers a settings entry point — §7 records only that Splendid's three-icon
+// header row does not port. Its reasoning is at the gear itself and in
+// `ff8bf27`'s message, which is the whole of its anchoring.
 //
 // ⭐ PLAY IS LIVE: `_onPlay` guards against re-entrancy, resolves the stored
 // game settings, serves from the held loader, discharges the non-null-solution

@@ -534,8 +534,9 @@ RE-DERIVED.** The chain above faithfully describes **Splendid**, which ships its
 both the unshipped assets and that trap.**
 
 **So every Killer screen built to date uses a plain `Scaffold` and refuses `AppBackground`** —
-`shell_placeholder_screen.dart`, `game_screen.dart`, and `selection_screen.dart` as built at
-`8cba345` — each saying so at its own site. ⚠️ **The cost is the same at each and is named there:**
+`shell_placeholder_screen.dart`, `game_screen.dart`, `selection_screen.dart` as built at
+`8cba345`, and `settings_screen.dart` (`ff8bf27`) — **four screens**, each saying so at its own
+site. ⚠️ **The cost is the same at each and is named there:**
 `AppBackground` also supplies the system-bar overlay style for an AppBar-less screen, so these
 screens have none.
 
@@ -548,8 +549,11 @@ one-line swap plus a test repair.
 wallpaper assets ship — **as ONE later commit across them all**, which is precisely why they were
 kept identical on this point rather than letting this screen diverge alone.
 
-⛔ **THE HEADER'S ICON ROW DOES NOT PORT — Rules, Statistics and Settings do not exist.** The
-wordmark and subtitle port as shape; their strings are a product call, not this design's.
+⛔ **THE HEADER'S ICON ROW DOES NOT PORT AS A ROW OF ICONS — Rules and Statistics do not exist.**
+⭐ **SETTINGS PORTS ALONE, as a single trailing gear** (`ff8bf27`): the wordmark takes an
+`Expanded` inside a one-action `Row` and the gear sits beside it, matching `game_screen.dart`'s
+pause-button vocabulary. **The wordmark and subtitle port as shape; their strings are a product
+call, not this design's.**
 
 ### 7.1 The banner's structural slot — A COMMENT AND A LAYOUT RULE, NOT A WIDGET
 
@@ -749,13 +753,23 @@ retroactively amended:** they record what THIS design licensed, which is still t
     §2.3's tolerance for that is the opposite. **The two tolerances disagree, and neither was
     written knowing about the other.** ⚠️ **AND §6.2 DOES NOT COVER IT** — a catch covers throws.
 
+    ⛔ **THERE IS NOW A THIRD CALL SITE, AND IT DEGRADES DIFFERENTLY AGAIN.**
+    `SettingsScreen.initState` (`ff8bf27`) awaits the same `GameSettingsStore().load()`, and its
+    null guard renders a spinner until it resolves — so a wedged channel there is a **PERMANENT
+    SPINNER**, a screen that never becomes usable at all. **Three sites, three degraded states:**
+    mount → the controls never arrive (§4.2); tap → Play never re-enables (§2.3); settings →
+    a spinner forever. ⚠️ **It is reachable only by the back gesture**, so unlike the tap it
+    strands nothing the player cannot leave — which makes it the mildest of the three and not a
+    new argument for a timeout, only a third tolerance the one design pass has to set.
+
     **The option, and its cost:** a bounded `load()` falling back to `GameSettings()` defaults — the
     defaults are a perfectly good game, so the fallback itself is cheap. ⛔ **It CONTRADICTS §2.1**
     and is a second design decision rather than a threading concern, which is why SET2 documented
     the hazard instead of fixing it.
 
-    **Settled by:** a design pass deciding for BOTH call sites at once — mount and tap — since
-    splitting them is what produced the disagreement.
+    **Settled by:** a design pass deciding for ALL THREE call sites at once — mount, tap and the
+    settings screen — since splitting them is what produced the disagreement in the first place,
+    and the third arrived the same way: one site at a time, each unaware of the others.
 
     ⏸ **THE TRIGGER THAT MAKES IT AMIT'S:** a real device ever exhibiting the hang. The question
     then stops being "should we harden" and becomes "is app-kill recovery on a wedged channel an

@@ -33,7 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// ⛔ FIVE FIELDS, AND THE REST ARE OUT BY DECISION RATHER THAN BY OVERSIGHT.
 /// Splendid's `SettingsData` carries eight, and each of the others is excluded
-/// here for its own reason: Killer has no timer and no sound; and
+/// here for its own reason: Killer has no sound; and
 /// restoring `darkMode` / `wallpaper` means an await before `runApp`, which
 /// `main.dart` records as the black-screen-before-first-frame hazard — and the
 /// wallpaper JPGs are not shipped at all. ⚠️ Adding a field here is cheap; adding
