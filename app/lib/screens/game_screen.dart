@@ -117,10 +117,15 @@ class GameScreen extends StatefulWidget {
 /// ⚠️ `SingleTickerProviderStateMixin` ONLY — for [_shakeController], which G3d
 /// now actually fires.
 ///
-/// ⛔ `WidgetsBindingObserver` IS DELIBERATELY NOT MIXED IN. Splendid uses it for
-/// `didChangeAppLifecycleState`, which drives the anti-cheat pause and the
-/// autosave-on-background — both excluded from this chunk (§8.1). Mixing it in
-/// "for later" would mean an observer registered against no handler.
+/// ⛔ `WidgetsBindingObserver` IS STILL DELIBERATELY NOT MIXED IN. Splendid uses
+/// it for `didChangeAppLifecycleState`, which drives the anti-cheat auto-pause
+/// and the autosave-on-background. ⚠️ SUPERSEDED — this read *"the anti-cheat
+/// pause and the autosave-on-background — both excluded from this chunk"*:
+/// PAUSE NOW EXISTS ([_onPause]), and what is absent is its LIFECYCLE TRIGGER,
+/// so backgrounding the app does not pause the game and the clock keeps
+/// running. Autosave is still excluded outright (§8.1; `_persist()` is
+/// body-empty). Mixing the observer in "for later" would still mean an observer
+/// registered against no handler.
 class _GameScreenState extends State<GameScreen>
     with SingleTickerProviderStateMixin {
   // ── Immutable inputs: GETTERS, never copied fields ────────────────────────
@@ -207,6 +212,26 @@ class _GameScreenState extends State<GameScreen>
   /// [_checkWin] and [_checkLoss] are the only writers.
   bool _completed = false;
   bool _failed = false;
+
+  /// The player has paused. The board is hidden and input is refused.
+  ///
+  /// ⛔ NOT A TERMINAL STATE, AND IT SITS HERE ONLY BECAUSE IT READS LIKE ONE.
+  /// [_completed] and [_failed] are absorbing — nothing clears them — while this
+  /// flips both ways, so a guard written as `_completed || _failed || _paused`
+  /// is a guard against "input is refused right now", NOT against "the game is
+  /// over". Anything that must fire once per finished game keys off the other
+  /// two.
+  ///
+  /// ⛔ IN-SESSION, DELIBERATELY NOT PERSISTED. Splendid ships `paused` in its
+  /// save (its persisted_game_state.dart) because its save carries the clock and
+  /// a resumed game must come back still paused. Killer has no save at all yet —
+  /// `_persist()` is body-empty — so persisting this would be a field written
+  /// into nothing. It lands with resume, alongside elapsed.
+  ///
+  /// ⛔ NO LIFECYCLE AUTO-PAUSE. `WidgetsBindingObserver` is still not mixed in
+  /// (see the class doc), so backgrounding the app does NOT pause the game and
+  /// the clock keeps running. This step ships the manual button only.
+  bool _paused = false;
 
   /// Wrong digits placed this game — the LOSS channel.
   ///
@@ -296,15 +321,8 @@ class _GameScreenState extends State<GameScreen>
       TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
     ]).animate(_shakeController);
 
-    // ⚠️ THE TICK WRITES THE NOTIFIER AND NEVER CALLS `setState` — see
-    // [_elapsed]. It reads the stopwatch rather than accumulating a count, so a
-    // dropped or late callback self-corrects on the next one instead of making
-    // the clock drift permanently slow.
     _stopwatch.start();
-    _ticker = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => _elapsed.value = _stopwatch.elapsed,
-    );
+    _startTicker();
   }
 
   @override
@@ -318,24 +336,86 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
-  /// Freezes the clock at the terminal moment.
+  /// Starts the once-a-second tick.
+  ///
+  /// ⛔ THE ONE DEFINITION OF THE TICK, AND FACTORING IT IS THE POINT — it is
+  /// created from `initState` AND from [_onResume], and a second hand-written
+  /// copy is exactly how a `setState` tick would creep back in. Whatever this
+  /// body is, both paths get it.
+  ///
+  /// ⚠️ IT WRITES THE NOTIFIER AND NEVER CALLS `setState` — see [_elapsed]; that
+  /// is the whole reason the clock does not repaint the cage board. It reads the
+  /// stopwatch rather than accumulating a count, so a dropped or late callback
+  /// self-corrects on the next one instead of leaving the clock permanently
+  /// slow.
+  ///
+  /// The leading cancel makes it safe to call on a live ticker: a second
+  /// scheduled timer would tick the notifier twice a second and never be
+  /// cancellable, since only the last handle is kept.
+  void _startTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _elapsed.value = _stopwatch.elapsed,
+    );
+  }
+
+  /// Stops the clock and freezes the display at THIS instant.
+  ///
+  /// ⛔ IT IS NOT TERMINAL-ONLY — [_onPause] uses it too, and nothing here may
+  /// assume the game is over. Every line is reversible on purpose:
+  /// `Stopwatch.stop` preserves elapsed so `start()` resumes from it, and
+  /// nulling `_ticker` is exactly what [_startTicker] undoes. ⚠️ ANYTHING
+  /// TERMINAL-ONLY — a stats write, a one-shot event, a permanent freeze flag —
+  /// MUST NOT BE ADDED HERE; it would fire on every pause, silently. Its callers
+  /// are [_checkWin], [_checkLoss] and [_onPause].
   ///
   /// ⭐ IT FLUSHES THE FINAL VALUE, AND THAT LAST LINE IS THE POINT. Stopping
   /// alone would leave the display showing the last TICK, up to a second behind
   /// the winning move — so the frozen time would be wrong by an amount the
   /// player can see. Writing `_stopwatch.elapsed` once more makes the freeze
-  /// exact.
+  /// exact, on a pause as much as on a win.
   ///
   /// ⚠️ IDEMPOTENT BY CONSTRUCTION: `Stopwatch.stop` on a stopped watch is a
   /// no-op and `_ticker` is nulled, so a second call cannot double-cancel or
-  /// advance the frozen value. Its two callers already guard on
-  /// `_completed || _failed`, which makes this belt and braces rather than the
-  /// only protection.
+  /// advance the frozen value.
   void _stopClock() {
     _stopwatch.stop();
     _ticker?.cancel();
     _ticker = null;
     _elapsed.value = _stopwatch.elapsed;
+  }
+
+  /// Pauses the game: the clock stops and the board is covered.
+  ///
+  /// ⛔ A FINISHED GAME DOES NOT PAUSE. The guard is not cosmetic — without it
+  /// the pause button would cover a won board with "Tap to resume" and restart a
+  /// clock that has already recorded its final time.
+  void _onPause() {
+    if (_completed || _failed) return;
+    _stopClock();
+    setState(() => _paused = true);
+  }
+
+  /// Resumes: the clock restarts from where it stopped and the board reappears.
+  ///
+  /// ⛔ THE TICK COMES FROM [_startTicker], NEVER FROM A HAND-WRITTEN
+  /// `Timer.periodic` HERE — and this is the load-bearing line of the pause
+  /// work. Splendid's resume recreates its ticker inline as `setState(() {})`
+  /// (its app/lib/main.dart:888-890), which is precisely the whole-subtree
+  /// per-second rebuild the clock was built to avoid. Recreating it here rather
+  /// than calling the factored starter would reintroduce that on the resume path
+  /// only — live, and invisible until someone profiled a resumed game.
+  ///
+  /// ⚠️ SAME TERMINAL GUARD AS [_onPause], for the symmetric reason: the button
+  /// cannot offer resume on a finished game, and the handler enforces it anyway
+  /// (§2.2 — a ceiling belongs where state is mutated, not only where it is
+  /// offered).
+  void _onResume() {
+    if (_completed || _failed) return;
+    _stopwatch.start();
+    _startTicker();
+    setState(() => _paused = false);
   }
 
   /// `mm:ss`, zero-padded, from TOTAL minutes.
@@ -406,6 +486,12 @@ class _GameScreenState extends State<GameScreen>
     // mutated and not only where it is offered — Splendid's erase had it only
     // on the button, which it records as a latent gap.
     if (_completed || _failed) return;
+    // ⛔ A PAUSED BOARD TAKES NO INPUT EITHER, AND THE PAD IS WHY THIS GUARD IS
+    // LOAD-BEARING RATHER THAN BELT-AND-BRACES. The overlay covers the BOARD, so
+    // it stops cell taps; the number pad sits BELOW the board and is not covered
+    // by anything. Splendid guards the same handler for the same reason (its
+    // app/lib/main.dart:914) and leaves its pad enabled.
+    if (_paused) return;
     if (_selected == null) return;
     final (r, c) = _selected!;
     if (_isGiven[r][c]) return;
@@ -483,8 +569,9 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _onErase() {
-    // ⛔ Same guard as [_onDigit], in the handler as well as on the button.
+    // ⛔ Same guards as [_onDigit], in the handler as well as on the button.
     if (_completed || _failed) return;
+    if (_paused) return;
     if (_selected == null) return;
     final (r, c) = _selected!;
     if (_isGiven[r][c]) return;
@@ -609,6 +696,7 @@ class _GameScreenState extends State<GameScreen>
   /// button the player pressed for help would read as a rebuke.
   void _onHint() {
     if (_completed || _failed) return;
+    if (_paused) return;
     if (_hintsRemaining <= 0) return;
 
     // Prefer the selected cell when it can take a hint; else the first empty
@@ -769,6 +857,64 @@ class _GameScreenState extends State<GameScreen>
     return exhausted;
   }
 
+  /// The pause cover — an opaque lid over the board with a resume affordance.
+  ///
+  /// ⛔ IT MUST HIDE THE BOARD COMPLETELY, WHICH IS THE FEATURE AND NOT A STYLE
+  /// CHOICE. A translucent or blurred cover would leave a Killer board partly
+  /// readable — and a cage board leaks MORE through a scrim than a classic one,
+  /// because cage outlines and sum labels are large high-contrast shapes that
+  /// survive what would smudge a digit. `scaffoldBackgroundColor` is fully
+  /// opaque and matches the page around the board, so the board reads as gone
+  /// rather than as obscured.
+  ///
+  /// ⛔ NO WALLPAPER VARIANT. Splendid branches here on its wallpaper mode (its
+  /// app/lib/main.dart:1710-1746, a blurred photo under a tint). Killer ships no
+  /// wallpaper JPGs and this screen is deliberately not wrapped in
+  /// `AppBackground`, so that branch would be dead code guarding an asset that
+  /// does not exist.
+  ///
+  /// ⛔ NO `ClipRRect` HERE. The `Stack` this returns into is already inside the
+  /// board's, so the cover inherits the rounded corners; adding a second would
+  /// be two statements of one radius, free to drift.
+  ///
+  /// ⭐ `Positioned.fill` RATHER THAN A BARE `Container`. Splendid relies on
+  /// `Container(alignment:)` expanding to fill its loose constraints — true, but
+  /// a side effect of `alignment` being non-null, so deleting the centring would
+  /// silently shrink the cover to its content and uncover the board. This states
+  /// the intent instead of inheriting it.
+  Widget _pauseOverlay(ColorScheme cs) {
+    return Positioned.fill(
+      // ⛔ THE TAP TARGET IS THE WHOLE COVER, not just the icon — the overlay is
+      // what the player's finger lands on when they tap the board to carry on.
+      child: GestureDetector(
+        onTap: _onResume,
+        child: Container(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.play_circle_outline_rounded,
+                size: 56,
+                color: cs.primary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Tap to resume',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -857,10 +1003,43 @@ class _GameScreenState extends State<GameScreen>
                         ),
                       ),
                     ),
-                    // ⏸ The pause / settings buttons (right) are still
-                    // deliberately absent: the pause overlay and the settings
-                    // screen are both excluded (§8.1), and the header's height
-                    // does not depend on them.
+                    // ⭐ THE RIGHT SLOT, NOW HOLDING PAUSE. One button that
+                    // swaps BOTH its icon and its handler on [_paused] —
+                    // Splendid's shape (its app/lib/main.dart:1622-1636), where
+                    // the two states are one control rather than two stacked
+                    // ones that could both be visible.
+                    //
+                    // ⚠️ IT KEEPS ITS 40x40 TAP TARGET WITH ZERO PADDING, which
+                    // is what lets it sit in the fixed 40pt header without
+                    // touching the board — `kBoardSideAtSE` is the gate.
+                    //
+                    // ⏸ The settings button that shares this slot in Splendid is
+                    // still absent: there is no settings screen to push (§8.1).
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        icon: Icon(
+                          _paused
+                              ? Icons.play_arrow_rounded
+                              : Icons.pause_rounded,
+                        ),
+                        color: cs.onSurfaceVariant,
+                        iconSize: 24,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        tooltip: _paused ? 'Resume' : 'Pause',
+                        // ⛔ NULL ON A FINISHED GAME, so the control is visibly
+                        // dead rather than a no-op — the same "enabled is
+                        // derived from the callback" rule `ControlButton`
+                        // states. Both handlers re-check it anyway.
+                        onPressed: (_completed || _failed)
+                            ? null
+                            : (_paused ? _onResume : _onPause),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -933,6 +1112,14 @@ class _GameScreenState extends State<GameScreen>
                                 shakeAnimation: _shakeAnimation,
                                 onCellTap: _onCellTap,
                               ),
+                              // ⛔ THE LATER CHILD, WHICH IS WHAT PUTS IT ON TOP
+                              // AND IS THE WHOLE INPUT-BLOCK FOR THE BOARD.
+                              // `Stack` paints and hit-tests children in order,
+                              // so the overlay is above `SudokuGrid` and takes
+                              // the tap its `GestureDetector` would otherwise
+                              // get. Reordering these two would leave a hidden
+                              // board that still accepts cell taps.
+                              if (_paused) _pauseOverlay(cs),
                             ],
                           ),
                         ),
@@ -950,12 +1137,23 @@ class _GameScreenState extends State<GameScreen>
                     // Null when the stack is empty — `ControlButton` derives
                     // enabled purely from `onTap != null`, so this greys the
                     // button and blocks the tap in one expression.
-                    onUndo: _undoStack.isEmpty ? null : _undo,
-                    onRedo: _redoStack.isEmpty ? null : _redo,
-                    onErase: (_completed || _failed) ? null : _onErase,
+                    //
+                    // ⚠️ `_paused` GATES ALL FOUR, AND IT HAS TO BE HERE: the
+                    // control row sits BELOW the board, so the pause overlay
+                    // does not cover it. Without these the buttons stay live and
+                    // fully tappable over a hidden board.
+                    onUndo: (_paused || _undoStack.isEmpty) ? null : _undo,
+                    onRedo: (_paused || _redoStack.isEmpty) ? null : _redo,
+                    onErase: (_completed || _failed || _paused)
+                        ? null
+                        : _onErase,
                     // ⚠️ THE BUTTON GATE IS NOT THE HANDLER GATE, and §2.2 wants
-                    // both. `_onHint` re-checks all three of these itself.
-                    onHint: (_completed || _failed || _hintsRemaining <= 0)
+                    // both. `_onHint` re-checks all of these itself.
+                    onHint:
+                        (_completed ||
+                            _failed ||
+                            _paused ||
+                            _hintsRemaining <= 0)
                         ? null
                         : _onHint,
                     notesMode: _notesMode,
