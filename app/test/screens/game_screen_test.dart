@@ -838,6 +838,46 @@ void main() {
       expect(find.text('Puzzle solved'), findsOneWidget);
     });
 
+    // ⭐ THE INVARIANT, STATED RATHER THAN ENFORCED AS A SIDE EFFECT. Every win
+    // test above already runs `_playApplause` for real, so any of them would go
+    // red if audio broke the win — but none of them SAYS that is the guarantee,
+    // and a test that fails for an unnamed reason teaches nothing.
+    //
+    // ⛔ UNDER `flutter_test` THE AUDIO PLUGIN IS NOT REGISTERED, so this is a
+    // genuine audio-dead run, not a simulation of one: the platform channel
+    // never answers, `play` stays pending forever, and `_playApplause`'s future
+    // is never completed. That is precisely the hostile case — measured, not
+    // assumed, by a throwaway probe built in the shipping shape before this
+    // landed.
+    //
+    // ⛔ WHAT WOULD BREAK IT, which is the point of naming it: an `await` on
+    // `_playApplause()` at the call site (the win would never reach the dialog,
+    // because that future never completes), or dropping the try/catch swallow
+    // (a throwing player would take the win with it). Both are edits a later
+    // reader could make in good faith while tidying.
+    testWidgets('⭐ a win COMPLETES with audio dead — applause never throws '
+        'into the win path', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+
+      // ⚠️ `pumpAndSettle` IS THE ASSERTION AS MUCH AS THE `expect` BELOW. If
+      // applause ever schedules a self-renewing frame callback — audioplayers
+      // has one, `FramePositionUpdater`, reachable only once its create call
+      // resolves — this HANGS rather than fails, the same way confetti does
+      // and for the same reason. Reaching the next line at all is the result.
+      await tester.pumpAndSettle();
+
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'the win must complete even when audio cannot play at all');
+      expect(tester.takeException(), isNull,
+          reason: 'audio failure must be SWALLOWED, never surfaced into the '
+              'widget tree as an error');
+    });
+
     testWidgets('a WRONG digit into the last empty cell does NOT win',
         (tester) async {
       // ⛔ THE CONTROL FOR THE TEST ABOVE. Without it, a `_checkWin` that fired

@@ -32,6 +32,7 @@
 
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
@@ -42,6 +43,15 @@ import '../board/sudoku_grid.dart';
 import 'game_controls.dart';
 import 'number_pad.dart';
 import 'win_confetti.dart';
+
+/// The win applause, named RELATIVE to the `assets/` prefix [AssetSource]
+/// prepends — so this resolves to `assets/sounds/applause.mp3`.
+///
+/// ⛔ DO NOT WRITE THE `assets/` PREFIX HERE. It would resolve to
+/// `assets/assets/sounds/applause.mp3`, which fails at play time and nowhere
+/// earlier — and [_playApplause] swallows that failure, so the only symptom
+/// would be a silent win.
+const _kApplauseAsset = 'sounds/applause.mp3';
 
 /// One undo/redo entry: a deep copy of the board and the notes.
 ///
@@ -202,6 +212,23 @@ class _GameScreenState extends State<GameScreen>
   /// push a nullable through `initState`, `dispose` and [_checkWin] to save
   /// nothing.
   late final ConfettiController _confettiController;
+
+  /// The applause player, built at the FIRST win and never before.
+  ///
+  /// ⛔ NULLABLE AND LAZY — THE EXACT INVERSE OF [_confettiController] ABOVE,
+  /// AND THE REASONING DOES NOT TRANSFER. A [ConfettiController] nothing listens
+  /// to is inert; an [AudioPlayer] opens a platform channel the moment it is
+  /// constructed. Lazy construction is what keeps every game that is never won
+  /// off audio entirely — measured, not assumed: a throwaway probe drove a
+  /// non-winning screen and counted zero players constructed.
+  AudioPlayer? _applausePlayer;
+
+  /// False once applause has failed; it is never retried after that.
+  ///
+  /// ⚠️ THIS EARNS ITS KEEP BECAUSE OF REPLAY. The game-over dialog restarts
+  /// this same puzzle, so one [State] can reach [_checkWin] more than once —
+  /// without the flag a dead speaker would be retried on every win.
+  bool _audioReady = true;
 
   (int, int)? _selected;
 
@@ -367,6 +394,11 @@ class _GameScreenState extends State<GameScreen>
     _elapsed.dispose();
     _shakeController.dispose();
     _confettiController.dispose();
+    // ⚠️ NULL ON EVERY GAME THAT WAS NEVER WON — that is what lazy construction
+    // buys, so this is a guard rather than a formality. `unawaited` because
+    // `dispose` is async and this one is not.
+    final applause = _applausePlayer;
+    if (applause != null) unawaited(applause.dispose());
     super.dispose();
   }
 
@@ -734,7 +766,63 @@ class _GameScreenState extends State<GameScreen>
     // later digit can re-blast. ⚠️ UNGATED BY REDUCE-MOTION — the gate is on the
     // MOUNT, so under reduce-motion this plays into a controller with no widget.
     _confettiController.play();
+    // ⛔ `unawaited`, NEVER `await`. This method is `void` and SYNCHRONOUS, and
+    // the once-only property above depends on it staying that way: an await
+    // here would yield between the [_completed] flip and the dialog. It is also
+    // what keeps a dead speaker out of the win — a platform channel that never
+    // answers leaves this future pending forever, and nothing waits on it.
+    //
+    // ⚠️ UNGATED BY REDUCE-MOTION, UNLIKE THE CONFETTI LINE ABOVE. Sound is not
+    // motion. A reduce-motion player gets the applause and no confetti.
+    unawaited(_playApplause());
     _showCompletionDialog();
+  }
+
+  /// Plays the applause, and swallows every way that can fail.
+  ///
+  /// ⛔ AUDIO MUST NEVER THROW INTO THE WIN PATH. A missing asset, a codec
+  /// failure, a session another app is holding, a platform channel that never
+  /// answers — none of it is allowed to interrupt a win. The player has just
+  /// solved the puzzle; the game celebrates regardless of the speaker.
+  /// `game_screen_test.dart` states that as a named test.
+  ///
+  /// ⛔ THE `ctx:` ARGUMENT IS THE LOAD-BEARING LINE, AND IT IS NOT STYLE.
+  /// Android COPIES the global audio context into the player AT CONSTRUCTION
+  /// (audioplayers_android's AudioplayersPlugin.kt, `defaultAudioContext.copy()`
+  /// in its create branch), so configuring the context globally AFTER building
+  /// the player silently loses `respectSilence` — on the platform this project
+  /// has no device to catch it on. Passing `ctx` to `play` routes to that
+  /// player's own `updateAudioContext` instead, overwriting the snapshot. On
+  /// iOS per-player contexts do not exist, so the same call applies the global
+  /// `AVAudioSession` category (the darwin plugin says so in its own log line).
+  /// Correct on both platforms, with construction gated behind nothing.
+  ///
+  /// ⚠️ `respectSilence: true` IS THE MUTE-SWITCH MECHANISM, not a nicety. The
+  /// default maps to the iOS `playback` category, which deliberately IGNORES
+  /// the hardware silent switch — a muted phone would clap out loud. `true`
+  /// maps to `ambient`: silenced by the switch, and mixable, so it also leaves
+  /// whatever the player was already listening to alone.
+  ///
+  /// ⛔ NEVER `await`ED BY [_checkWin] — see the call site.
+  Future<void> _playApplause() async {
+    if (!_audioReady) return;
+    try {
+      var player = _applausePlayer;
+      if (player == null) {
+        player = AudioPlayer();
+        // Leaving mid-clap disposes the player and cuts the sound, which is
+        // what you want: applause should never outlive the screen that won.
+        player.setReleaseMode(ReleaseMode.stop);
+        _applausePlayer = player;
+      }
+      await player.play(
+        AssetSource(_kApplauseAsset),
+        ctx: AudioContextConfig(respectSilence: true).build(),
+      );
+    } catch (e, st) {
+      _audioReady = false;
+      debugPrint('Applause playback failed (non-fatal): $e\n$st');
+    }
   }
 
   /// The loss check — rides the MISTAKE channel and only that channel.
