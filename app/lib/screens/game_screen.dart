@@ -6,8 +6,11 @@
 //
 // ⛔ THE WIN DIALOG IS DISMISS-ONLY; THE GAME-OVER DIALOG CARRIES A REPLAY
 // ACTION that restarts this puzzle in place. Terminal navigation out of a
-// finished game — new game, back to the selection screen — is still owed to a
-// later surface. And `_persist()` is call-wired but body-empty, so nothing here
+// finished game — new game, back to the selection screen — is absent from both
+// dialogs. ⚠️ ABSENT, NOT BLOCKED — THIS READ "still owed to a later surface"
+// AND THAT SURFACE HAS ARRIVED: `SelectionScreen` sits beneath this screen on
+// the product path, so what is missing is the wiring and no longer the thing to
+// wire to. And `_persist()` is call-wired but body-empty, so nothing here
 // survives a relaunch. Neither is an oversight; both are named at their sites.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
@@ -785,13 +788,22 @@ class _GameScreenState extends State<GameScreen>
     _persist();
   }
 
-  /// ⏸ DISMISS-ONLY, AND THAT IS SCOPE RATHER THAN OMISSION (G4_DESIGN R6).
+  /// ⏸ DISMISS-ONLY, AND THAT WAS SCOPE RATHER THAN OMISSION (G4_DESIGN R6).
   /// Splendid's completion dialog offers "New Game", which pops to its selection
-  /// screen. ⛔ Killer has no selection screen, and `GameScreen` is the first
-  /// route everywhere it is currently mounted, so `popUntil(isFirst)` would be a
-  /// no-op wearing the costume of a working button. Terminal navigation —
-  /// restart, new game — lands with the selection screen as its own chunk.
-  /// **G4 ends the game; it does not restart it.**
+  /// screen. **G4 ends the game; it does not restart it.**
+  ///
+  /// ⚠️ R6'S PREMISE HAS SINCE GONE FALSE, AND THE DECISION IS KEPT AS A RECORD
+  /// RATHER THAN REWRITTEN — it was TRUE WHEN MADE. It read *"Killer has no
+  /// selection screen, and `GameScreen` is the first route everywhere it is
+  /// currently mounted, so `popUntil(isFirst)` would be a no-op wearing the
+  /// costume of a working button"*. `SelectionScreen` now exists and pushes this
+  /// screen with a live route beneath it — its `_onPlay` uses `push` and never
+  /// `pushReplacement`, precisely so that route survives — so
+  /// `popUntil(isFirst)` reaches it and is no longer a no-op.
+  ///
+  /// ⛔ THE DEFERRAL IS THEREFORE COMING DUE, NOT DISCHARGED. Its blocker is
+  /// gone; nothing here has changed, and this dialog's one action still only
+  /// closes it.
   void _showCompletionDialog() {
     final cs = Theme.of(context).colorScheme;
     showDialog<void>(
@@ -823,8 +835,14 @@ class _GameScreenState extends State<GameScreen>
   /// plain dismiss.
   ///
   /// ⏸ [_showCompletionDialog] is the dismiss-only one. Terminal navigation out
-  /// of a finished game — new game, back to the selection screen — is owed to a
-  /// later surface and is absent from both.
+  /// of a finished game — new game, back to the selection screen — is absent
+  /// from both dialogs.
+  ///
+  /// ⚠️ ABSENT, NOT BLOCKED — AND THIS CLAUSE READ *"owed to a later surface"*
+  /// UNTIL THAT SURFACE ARRIVED. `SelectionScreen` exists and sits beneath this
+  /// screen on the product path, so what is missing is the WIRING to it and no
+  /// longer the thing to wire to. [_showCompletionDialog] carries the full
+  /// record of the R6 premise this retires.
   void _showGameOverDialog() {
     final cs = Theme.of(context).colorScheme;
     showDialog<void>(
@@ -850,9 +868,10 @@ class _GameScreenState extends State<GameScreen>
             children: [
               // ⭐ PRIMARY, AND THAT IS A JUDGEMENT ABOUT THIS SCREEN RATHER
               // THAN A COPY: "Close" leaves the player on a DEAD BOARD, because
-              // terminal navigation out of a finished game is still owed to a
-              // later surface. Replay is the only action here that leads
-              // anywhere, so it leads.
+              // neither dialog wires terminal navigation. ⚠️ THIS READ "still
+              // owed to a later surface" — the surface has arrived, so what is
+              // missing is the wiring rather than the destination. Replay is
+              // still the only action here that leads anywhere, so it leads.
               TextButton(
                 // ⛔ POP FIRST, RESET SECOND — Splendid's order (its
                 // app/lib/main.dart:1270-1272). The dialog is the topmost route,
