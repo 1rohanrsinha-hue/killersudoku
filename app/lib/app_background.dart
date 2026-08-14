@@ -24,10 +24,24 @@ import 'package:flutter/services.dart';
 // ⚠️ THE CONTRAST NUMBERS BELOW ARE SPLENDID'S, MEASURED AGAINST SPLENDID'S
 // BOARD — and they are carried as PROVENANCE, not as a Killer result. They were
 // taken against a classic grid whose entered digits paint light blue
-// (#4A9FE4). Killer's board does not exist yet, and a Killer cage board also
-// has to keep CAGE OUTLINES and CAGE-SUM LABELS legible — two ink classes
-// Splendid never measured. ⛔ DO NOT TREAT THIS SET AS VALIDATED FOR KILLER.
-// Whichever wallpapers Killer ships get re-measured against Killer's own board.
+// (#4A9FE4). A Killer cage board also has to keep CAGE OUTLINES and CAGE-SUM
+// LABELS legible — two ink classes Splendid never measured.
+//
+// ⚠️ THIS COMMENT SAID "Killer's board does not exist yet", WHICH IS NO LONGER
+// TRUE: the cage board ships and renders (SudokuGrid / GridPainter).
+//
+// ⛔ AND IT COMMITTED THAT "whichever wallpapers Killer ships get re-measured
+// against Killer's own board" — WHICH DID NOT HAPPEN AS WORDED. A5 (`821f66b`)
+// cleared that gate by CONFIRMING the shipped palette by eye on an API 36
+// Android emulator, at the 0.51 scrim-plus-tint stack: cage borders, dashed
+// borders and sum labels read cleanly, so nothing was retuned. NO PER-CELL
+// FIGURES WERE TAKEN — the numbers below are still the only contrast numbers
+// in this file, and they are still Splendid's.
+//
+// ⛔ SO THE SET IS NOT VALIDATED FOR KILLER IN THE MEASURED SENSE, AND IT IS
+// NOT UNLOOKED-AT EITHER. What holds is a device judgement: Android only, and
+// for GridColors.wallpaper() only. iOS is unverified. Anyone wanting Killer
+// contrast RATIOS still has to take them.
 enum AppWallpaper {
   none,
   beachSunset,
@@ -81,20 +95,32 @@ enum AppWallpaper {
     AppWallpaper.violetRibbon => 'violet_ribbon',
   };
 
-  // ⛔ NONE OF THESE FILES EXIST IN THIS REPO YET, AND THE PUBSPEC DECLARES NO
-  // `assets/wallpapers/` ENTRY. The shell scaffold ports the wallpaper
-  // MECHANISM without the images: which wallpapers Killer ships is a product
-  // decision (Splendid's set was measured against Splendid's board — see the
-  // enum comment), and adding assets speculatively would presume it.
+  // ✅ ALL 11 JPGs AND THE `assets/wallpapers/` PUBSPEC ENTRY SHIPPED AT
+  // `6f8a600`. This comment read "NONE OF THESE FILES EXIST IN THIS REPO YET,
+  // AND THE PUBSPEC DECLARES NO `assets/wallpapers/` ENTRY", and called the
+  // missing-asset throw a "latent trap, not a live bug" on the ground that
+  // nothing could reach it.
   //
-  // ⚠️ THE CONSEQUENCE, STATED PLAINLY: activating any value other than `none`
-  // today makes AppBackground call Image.asset on a missing asset, which
-  // THROWS. Nothing can currently do that — appWallpaperNotifier is seeded to
-  // `none` and the scaffold has no settings surface to change it — so this is a
-  // latent trap, not a live bug. Shipping wallpapers is therefore ONE change
-  // with THREE parts that must land together: the jpgs under
-  // app/assets/wallpapers/, an `assets/wallpapers/` pubspec entry, and the
-  // re-measured contrast numbers.
+  // ⛔ THE TRAP IS GONE AT ITS ROOT — the assets exist, so Image.asset cannot
+  // miss — AND ITS CONTAINMENT ARGUMENT IS GONE TOO: SettingsScreen's picker
+  // writes appWallpaperNotifier directly, and restoreAppearance sets it from
+  // the store before first frame. Activating a wallpaper is the shipped path,
+  // not an unreachable throw.
+  //
+  // ⚠️ IT CALLED SHIPPING WALLPAPERS ONE CHANGE WITH THREE PARTS THAT MUST
+  // LAND TOGETHER, AND ALL THREE HAVE — BUT THE THIRD DID NOT LAND AS WORDED.
+  // The jpgs and the pubspec entry landed at `6f8a600`. The third was "the
+  // re-measured contrast numbers", and A5 (`821f66b`) discharged that gate by
+  // CONFIRMING the existing values on an API 36 Android emulator: cage
+  // borders, dashed borders and sum labels read cleanly at the 0.51 stack, so
+  // no retune was needed.
+  //
+  // ⛔ SO KILLER STILL HAS NO CONTRAST NUMBERS OF ITS OWN, AND NOTHING SHOULD
+  // SAY IT DOES. A5 was a device judgement by eye, not a per-cell measurement
+  // producing ratios. The figures in the enum comment above are still
+  // Splendid's, still taken against ENTERED DIGITS, still not Killer's board.
+  // What is settled is that the shipped palette is legible over the shipped
+  // wallpapers on Android — not that any number was re-taken.
   //
   // ⛔ AND THE POOL'S TWO PUBSPEC ENTRIES ARE NOT A MODEL TO COPY FROM HERE:
   // `assets/pool/` + `assets/pool/packs/` are two lines because Flutter's

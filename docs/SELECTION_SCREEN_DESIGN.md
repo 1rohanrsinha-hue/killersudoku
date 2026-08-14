@@ -526,28 +526,34 @@ failure** — it covers a settings THROW. **The hang is §12 item 10's subject.*
 `Column` — header, `GRID SIZE` label, the size row, `DIFFICULTY` label, the chip `Wrap`, `Spacer`,
 then full-width Play at the bottom.
 
-⚠️ **AS BUILT, THE `AppBackground` LINK OF THAT CHAIN IS DEFERRED — RECORDED HERE SO IT IS NOT
-RE-DERIVED.** The chain above faithfully describes **Splendid**, which ships its wallpaper JPGs.
-**Killer does not:** the images are not in this repo and `app/pubspec.yaml` declares no
-`assets/wallpapers/` entry, so a non-`none` `appWallpaperNotifier` makes `AppBackground` call
-`Image.asset` on a missing file. ⛔ **`CLAUDE.md` wins on conflict, and `CLAUDE.md` is what records
-both the unshipped assets and that trap.**
+⚠️ **AS BUILT, THE `AppBackground` LINK OF THAT CHAIN WAS DEFERRED — AND THE DEFERRAL IS NOW
+DISCHARGED.** This section read *"the images are not in this repo and `app/pubspec.yaml` declares
+no `assets/wallpapers/` entry"*, so a non-`none` `appWallpaperNotifier` would make
+`AppBackground` call `Image.asset` on a missing file. ✅ **`6f8a600` SHIPPED ALL 11 JPGs AND THE
+ONE PUBSPEC LINE** — the trap is gone rather than gated. ⛔ **`CLAUDE.md` still wins on conflict,
+but it no longer records unshipped assets either**, so that pointer now leads to the inverted
+claim, not to a trap.
 
-**So every Killer screen built to date uses a plain `Scaffold` and refuses `AppBackground`** —
-`shell_placeholder_screen.dart`, `game_screen.dart`, `selection_screen.dart` as built at
-`8cba345`, and `settings_screen.dart` (`ff8bf27`) — **four screens**, each saying so at its own
-site. ⚠️ **The cost is the same at each and is named there:**
-`AppBackground` also supplies the system-bar overlay style for an AppBar-less screen, so these
-screens have none.
+⛔ **AND THE "FOUR SCREENS REFUSE `AppBackground`" COUNT IS SUPERSEDED — THE LIVE SET IS THREE
+SCREENS THAT NOW USE IT.** `settings_screen.dart` was wrapped at `6f8a600`; `game_screen.dart`
+and `selection_screen.dart` at `4f36046`. **Only `shell_placeholder_screen.dart` still refuses,
+and it is unreferenced dead code** whose deletion `CLAUDE.md` records as deliberately deferred.
+⚠️ **The count entered this file at `b63ba07` and was falsified JOINTLY by A1/A2 and A3** — by
+neither alone, which is why no single commit message reads as the one that broke it. **The
+overlay-style obligation it named did NOT go away:** `AppBackground` supplies the system-bar
+style for an AppBar-less screen, which is what these screens gained by being wrapped.
 
-⚠️ **AND THE CONCRETE COST OF "RESTORING" IT EARLY IS WHY THIS IS A DEFERRAL RATHER THAN A
-PREFERENCE:** `widget_test.dart` activates `AppWallpaper.beachSunset` and pumps `SudokuApp`, so
-wrapping this screen would turn §11's S3 — deliberately alone, deliberately one line — into a
-one-line swap plus a test repair.
+⚠️ **THE COST THIS SECTION PREDICTED DID NOT MATERIALISE, AND THAT IS RECORDED RATHER THAN
+DELETED.** It argued the deferral was concrete rather than a preference: `widget_test.dart`
+activates `AppWallpaper.beachSunset` and pumps `SudokuApp`, so wrapping this screen would mean
+*"a one-line swap plus a test repair"*. ✅ **`4f36046` CHANGED NO TEST FILE** — its diff is two
+`lib/` files — **and its message records `widget_test` green at its baseline.** **The deferral
+was still reasonable on what was known then; the predicted cost simply was not there.**
 
-⭐ **THE DESIGN INTENT STANDS; ONLY ITS LITERAL EXECUTION IS DEFERRED.** The chain resumes when the
-wallpaper assets ship — **as ONE later commit across them all**, which is precisely why they were
-kept identical on this point rather than letting this screen diverge alone.
+⛔ **AND IT DID NOT LAND AS "ONE LATER COMMIT ACROSS THEM ALL".** That intent — the screens kept
+identical on this point precisely so they could close together — was overtaken by the rung's
+shape: settings closed with the appearance work it belonged to, selection and game followed as
+their own reviewed commit. **Two commits, not one, and nothing was lost by the split.**
 
 ⛔ **THE HEADER'S ICON ROW DOES NOT PORT AS A ROW OF ICONS — Rules and Statistics do not exist.**
 ⭐ **SETTINGS PORTS ALONE, as a single trailing gear** (`ff8bf27`): the wordmark takes an
@@ -756,20 +762,36 @@ retroactively amended:** they record what THIS design licensed, which is still t
     ⛔ **THERE IS NOW A THIRD CALL SITE, AND IT DEGRADES DIFFERENTLY AGAIN.**
     `SettingsScreen.initState` (`ff8bf27`) awaits the same `GameSettingsStore().load()`, and its
     null guard renders a spinner until it resolves — so a wedged channel there is a **PERMANENT
-    SPINNER**, a screen that never becomes usable at all. **Three sites, three degraded states:**
+    SPINNER**, a screen that never becomes usable at all. **Three sites AT THAT POINT, three degraded states:**
     mount → the controls never arrive (§4.2); tap → Play never re-enables (§2.3); settings →
     a spinner forever. ⚠️ **It is reachable only by the back gesture**, so unlike the tap it
     strands nothing the player cannot leave — which makes it the mildest of the three and not a
     new argument for a timeout, only a third tolerance the one design pass has to set.
+
+    ⛔ **AND A FOURTH SITE ARRIVED THE SAME WAY — BUT THIS ONE TOOK THE BOUNDED OPTION.**
+    `restoreAppearance` (`6f8a600`) awaits the same `GameSettingsStore().load()` before `runApp`,
+    and it is the ONE site that could not defer the decision: an unbounded await there is the
+    black-screen-before-first-frame hazard, so *"document the hazard instead of fixing it"* was
+    never available to it. It is wrapped in `.timeout(kAppearanceRestoreTimeout)` inside a bare
+    `catch`, and its degraded state is **the only one of the four that RESOLVES** — both notifiers
+    keep their declaration seeds and the app opens light with no wallpaper.
+
+    ⚠️ **SO THE OPTION BELOW IS NO LONGER HYPOTHETICAL — IT IS SHIPPED, AT ONE SITE, AND THE OTHER
+    THREE ARE UNCHANGED.** ⛔ **That does NOT settle §2.1:** a forced decision at the one site that
+    cannot degrade gracefully is not a ruling for the three that can. **But the design pass now
+    inherits a precedent rather than a blank page, and owes an answer to whether it is the pattern
+    or the exception.** ⭐ **AND IT CONFIRMS THIS ITEM'S OWN DIAGNOSIS** — the fourth arrived
+    exactly as predicted, one site at a time, unaware of the others.
 
     **The option, and its cost:** a bounded `load()` falling back to `GameSettings()` defaults — the
     defaults are a perfectly good game, so the fallback itself is cheap. ⛔ **It CONTRADICTS §2.1**
     and is a second design decision rather than a threading concern, which is why SET2 documented
     the hazard instead of fixing it.
 
-    **Settled by:** a design pass deciding for ALL THREE call sites at once — mount, tap and the
-    settings screen — since splitting them is what produced the disagreement in the first place,
-    and the third arrived the same way: one site at a time, each unaware of the others.
+    **Settled by:** a design pass deciding for ALL FOUR call sites at once — mount, tap, the
+    settings screen and the pre-`runApp` restore — since splitting them is what produced the
+    disagreement in the first place, and the third and fourth both arrived the same way: one site
+    at a time, each unaware of the others.
 
     ⏸ **THE TRIGGER THAT MAKES IT AMIT'S:** a real device ever exhibiting the hang. The question
     then stops being "should we harden" and becomes "is app-kill recovery on a wedged channel an

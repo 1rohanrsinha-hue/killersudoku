@@ -321,15 +321,24 @@ picker is right there — but `_update()` calls setState, so this whole build (A
 re-runs on selection and the style cannot go stale behind it."* **That reasoning transfers
 verbatim and is the reason the picker and the AppBar work must land together.**
 
-⛔ **AND THE REFUSAL IS FOUR FILES, NOT ONE.** `SELECTION_SCREEN_DESIGN.md` §7 (as amended at
-`b63ba07`) records **four screens** refusing `AppBackground` —
-`shell_placeholder_screen.dart`, `game_screen.dart:1104–1110`, `selection_screen.dart:29–46`,
-`settings_screen.dart:31–39` — each saying so at its own site, and §7 states the intent that
-they *"close together … as ONE later commit across them all, which is precisely why they were
-kept identical on this point rather than letting this screen diverge alone."*
+⛔ **THE REFUSAL WAS FOUR FILES — THAT COUNT IS SUPERSEDED, AND SO IS ITS DIRECTION.**
+`SELECTION_SCREEN_DESIGN.md` §7 (as amended at `b63ba07`) recorded **four screens** refusing
+`AppBackground`; §7 has since been reconciled. `settings_screen.dart` was wrapped at `6f8a600`,
+`game_screen.dart` and `selection_screen.dart` at `4f36046`. ⚠️ **THE LIVE SET IS STILL THREE,
+BUT IT MEANS THE OPPOSITE NOW** — three screens that USE `AppBackground`, where it was three
+that refused it. **A reader matching on the number alone will get the sense backwards.**
 
-⚠️ **`shell_placeholder_screen.dart` IS UNREFERENCED DEAD CODE** (CLAUDE.md records it), so the
-live set is three. **Whether the dead file is updated or deleted in this rung is its own
+⛔ **AND §7's INTENT — *"close together … as ONE later commit across them all"* — DID NOT HOLD.**
+It landed as two commits: settings with the appearance work it belonged to, the other two after.
+**Nothing was lost by the split**, and §7 now records the same.
+
+⚠️ **THE LINE-NUMBER CITATIONS THIS BLOCK CARRIED HAVE ROTTED AND ARE NOT WORTH REPAIRING** —
+`game_screen.dart:1104–1110`, `selection_screen.dart:29–46`, `settings_screen.dart:31–39` all
+pointed at refusal comments the wraps rewrote. **CLAUDE.md's symbol-not-line-number rule is
+exactly this failure; cite `AppBackground(` and let grep resolve it.**
+
+⚠️ **`shell_placeholder_screen.dart` IS UNREFERENCED DEAD CODE** (CLAUDE.md records it), and is
+now **the only file still refusing.** **Whether the dead file is updated or deleted is its own
 decision** and must not be swept in silently — CLAUDE.md already flags its deletion as
 deliberately deferred.
 
@@ -457,6 +466,26 @@ planning→Code→review loop.
 | **A4** | `docs(claude)` | The paired reconcile — see below. | — |
 | **A5** | on-device | The contrast pass (§6.2). Either confirms, or produces a `feat(app)` retune of `GridColors.wallpaper()`'s four cage fields. | device |
 
+⭐ **AS BUILT — THE TABLE ABOVE IS THE PLAN AND IS LEFT AS WRITTEN; THIS IS WHAT LANDED.** A1 and
+A2 shipped as ONE commit, `6f8a600` — **and it took A3's assets with it**, which is precisely
+what the recommendation below prescribes, so the 11 JPGs and the pubspec line landed there too.
+`4f36046` carried A3's remaining half: `AppBackground` restored on the live screens, their
+refusal comments rewritten. `821f66b` then wired the board's wallpaper palette and applied the
+board tint — **no table row covers it, because this design did not foresee that `SudokuGrid` was
+never passed `wallpaperActive`.** A4 is this reconcile. A5 ran and **CONFIRMED**: no retune,
+`GridColors.wallpaper()`'s four cage fields unchanged.
+
+⛔ **AND THE A3 ROW'S "iOS build run" GATE BELONGS TO `6f8a600`, NOT TO `4f36046`.** The pubspec
+rule binds on the commit that TOUCHES `pubspec.yaml`, and the assets moved into A1/A2 —
+`4f36046` changed two `lib/` files and no pubspec at all. `6f8a600` ran the iOS build and records
+`Podfile.lock` confirmed untouched, the correct outcome for an assets-only entry, which adds no
+pod. **Reading the gate off the A3 row sends a future author hunting for a build that commit
+never owed.**
+
+⚠️ **AND A5's GATE READS "device" — IT RAN ON AN EMULATOR.** API 36 Android, chosen because
+API 35+ is the edge-to-edge enforcement line. **iOS wallpaper ink is not device-verified**, and
+no per-cell contrast figures were taken: the pass was a by-eye legibility judgement.
+
 ⛔ **A1 BEFORE A2 IS NOT NEGOTIABLE.** A2 makes the wallpaper writable; without A3's assets a
 write throws, and without A1 nothing remembers it. ⚠️ **Between A2 and A3 the trap is briefly
 LIVE** — a picker exists, the assets do not. **Either land A2 and A3 as one commit, or A2 must
@@ -483,7 +512,13 @@ comment rewrites can still be their own commit after.
 ⚠️ **A4 is a `docs(claude):` commit and rides AFTER the code commits**, per CLAUDE.md's pairing
 rule — and per the sharpened rule that rule now carries: *"a `docs(claude):` commit that
 reconciles a design doc is NOT finished until it has asked whether CLAUDE.md makes the same
-claim."* **This rung falsifies claims in both, at eight sites.**
+claim."* **This rung falsifies claims in both, at eight sites.** ⭐ **AS BUILT, A4 RAN WIDER — EIGHT IS
+THIS LIST'S MINIMUM, NOT THE RECONCILE'S TOTAL.** It also reached `CLAUDE.md`'s suite count and its
+`fromStorageKey` round-trip block, both `app_background.dart` comment blocks (the trap and the
+`AppWallpaper` header), both `grid_colors.dart` provenance blocks, and this file's own §4.3 and §7 —
+**eight further sites.** ⚠️ **AND TWO OF THE EIGHT NEEDED NOTHING FROM A4:** `game_settings_store.dart`
+and `main.dart` were reconciled by A1 itself, in the same commit that falsified them — **a code commit
+updating its own comments is the cheapest possible reconcile, and it is why neither reached A4.**
 
 ---
 

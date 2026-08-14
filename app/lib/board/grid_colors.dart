@@ -60,12 +60,20 @@ class GridColors {
   // ── The cage layer (step 2b) ───────────────────────────────────────────────
   //
   // ⚠️ THESE FOUR VALUES ARE CAGE_BOARD_DESIGN.md §4's, WHICH IT LABELS
-  // "proposed, to be verified not adopted". They are adopted here because the
-  // layer has to paint something, and they remain UNVERIFIED against a real
-  // board — CLAUDE.md records that cage outlines and sum labels are two ink
-  // classes Splendid never measured. The wallpaper row is the weakest: those
-  // contrast numbers were checked per cell against entered DIGITS, and a stroke
-  // over a photo is not a glyph on a fill.
+  // "proposed, to be verified not adopted". They were adopted because the layer
+  // has to paint something. ⭐ THE WALLPAPER ROW HAS SINCE BEEN LOOKED AT ON A
+  // DEVICE AND THE OTHER TWO HAVE NOT: A5 (`821f66b`) judged
+  // GridColors.wallpaper()'s four cage fields legible over all 11 shipped
+  // wallpapers on an API 36 Android emulator, at the 0.51 stack, and nothing
+  // was retuned. ⛔ .light() AND .dark() REMAIN UNVERIFIED, and iOS is
+  // unverified for all three.
+  //
+  // ⚠️ SO THE "WEAKEST ROW" READING IS INVERTED, NOT DELETED. This comment
+  // called the wallpaper row the weakest, because Splendid's contrast numbers
+  // were checked per cell against entered DIGITS and a stroke over a photo is
+  // not a glyph on a fill — still exactly true of those NUMBERS. It is now also
+  // the only row anyone has looked at on hardware. Both hold: the inherited
+  // numbers cover it worst, the device evidence covers it best.
   //
   // ⛔ cageBorderConflict CANNOT REUSE conflictText. That is a glyph colour
   // tuned for a digit sitting on a cell fill; this is a stroke drawn over grid
@@ -122,7 +130,12 @@ class GridColors {
   //
   // ⚠️ CLAUDE.md records that cage outlines and sum labels are two ink classes
   // Splendid never measured — its wallpaper set was contrast-checked against
-  // entered digits only. That gap is 2b's to face, not this file's.
+  // entered digits only. ⭐ THAT GAP WAS FACED BY A5 (`821f66b`), NOT BY 2b:
+  // this comment said "that gap is 2b's to face, not this file's", and 2b did
+  // ship the values — but the on-device judgement came later, once the
+  // wallpaper was actually wired to the board. What closed it is a by-eye
+  // Android pass, not a measurement; see the block above the cage-field
+  // declarations.
   factory GridColors.wallpaper() => GridColors(
     zoneHighlight: const Color(0xFF1A2840),
     selectedCell: const Color(0xFF1E3C6E),
