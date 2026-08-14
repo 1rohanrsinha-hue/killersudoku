@@ -46,6 +46,14 @@ dependencies:
   # which commits in the SAME commit as this line (CLAUDE.md's pubspec rule).
   shared_preferences: ^2.3.5
 
+  # The win celebration (commit 3). ⚠️ NOT A PLUGIN — pure Dart/Flutter, with no
+  # android/ or ios/ directory and no `flutter: plugin:` block, and its one
+  # transitive dep (vector_math) already ships with the SDK. So NO NEW POD is
+  # expected and app/ios/Podfile.lock should not move. ⛔ THE iOS BUILD OBSERVES
+  # THAT RATHER THAN ASSUMING IT, per CLAUDE.md's pubspec rule — 41449cf is the
+  # precedent for recording a no-change observation rather than skipping the run.
+  confetti: ^0.8.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

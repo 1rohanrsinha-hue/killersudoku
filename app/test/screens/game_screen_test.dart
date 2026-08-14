@@ -26,6 +26,7 @@ import 'package:killer_app/board/sudoku_grid.dart';
 import 'package:killer_app/screens/game_controls.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/number_pad.dart';
+import 'package:killer_app/screens/win_confetti.dart';
 import 'package:killer_engine/engine.dart';
 
 /// ⭐ THE BOARD'S SIDE ON A 375x667 SURFACE — PINNED IN G3b, REPRODUCED IN G3d.
@@ -110,6 +111,41 @@ Offset cellCentre(WidgetTester tester, GridConfig config, int row, int col) {
 }
 
 void main() {
+  // ⛔ CONFETTI IS OFF BY DEFAULT IN THIS SUITE, AND IT IS NOT A PREFERENCE —
+  // IT IS THE ONLY THING KEEPING ~20 WIN TESTS FROM HANGING.
+  //
+  // MEASURED, not predicted: with a won game and `WinConfetti` mounted, frames
+  // are still scheduled after 6s of simulated time (pumps=60). The cause is in
+  // confetti-0.8.0 — `_animationStatusListener` calls `_continueAnimation()`
+  // unconditionally on `completed` (`shouldLoop: false` stops only EMISSION), so
+  // the controller re-forwards forever, and its only exit is a `DateTime.now()`
+  // wall-clock delta that barely advances under `flutter_test`'s simulated
+  // clock. ⚠️ AND THE COMPLETION DIALOG DOES NOT SAVE US: `showDialog` pushes a
+  // `PopupRoute`, whose `opaque` is false, so `Overlay`'s build loop leaves the
+  // route beneath ticker-enabled — asserted, not assumed, by the throwaway probe
+  // that established all of this before it was deleted.
+  //
+  // ⛔ SO EVERY TEST THAT ENDS IN `pumpAndSettle()` AFTER A WIN WOULD TIME OUT.
+  // Setting `disableAnimations` here makes `GameScreen`'s mount gate exclude
+  // `WinConfetti` from the tree, so those tests are untouched. ⛔ DO NOT REMOVE
+  // THIS to "test the real thing" — the tests that DO want confetti clear it
+  // themselves, and they are written to never call `play()`.
+  //
+  // `setUp` has no tester, so this goes through the binding — whose
+  // `platformDispatcher` field is already a `TestPlatformDispatcher`
+  // (flutter_test's binding.dart), hence no cast.
+  // `WidgetTester.platformDispatcher` casts only because `WidgetController`
+  // holds the binding as the base type.
+  final dispatcher = TestWidgetsFlutterBinding.ensureInitialized()
+      .platformDispatcher;
+
+  setUp(() {
+    dispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+  });
+
+  tearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+
   // ══════════════════════════════════════════════════════════════════════════
   // MOUNTING — both geometries
   // ══════════════════════════════════════════════════════════════════════════
@@ -562,6 +598,13 @@ void main() {
   // left after the header, status region, spacers, control row and pad, so
   // deleting any of them moves it. On a taller phone the board is width-bound
   // and this assertion would pass even with the hidden reservation deleted.
+  //
+  // ⚠️ IT MEASURES THE REDUCE-MOTION BRANCH, BY INHERITANCE FROM THE FILE-LEVEL
+  // setUp — confetti is disabled suite-wide, so the page `Stack` has ONE child
+  // here. That is not this gate's subject and it is not asserted here; the
+  // celebration layer's own two board tests below cover both branches
+  // explicitly. Recorded so nobody reads this 319.0 as covering the mounted
+  // case, which it does not.
   // ══════════════════════════════════════════════════════════════════════════
   testWidgets('BOARD-SIZE GATE — 375x667 (height-bound), exact side',
       (tester) async {
@@ -581,6 +624,91 @@ void main() {
         reason: '⛔ if this fails in G3d the input surface changed the board '
             'size — the regression the hidden reserve prevents, not a number '
             'to update');
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // THE CELEBRATION LAYER — PRESENCE, ABSENCE, AND THE BOARD IN BOTH BRANCHES
+  //
+  // ⛔ (a) AND (b) ARE NON-VACUOUS ONLY AS A PAIR, and neither should ever land
+  // without the other. A `findsNothing` passes trivially if the feature was
+  // never wired at all; the `findsOneWidget` in (a) is what rules that out.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  // (a) MOTION ON — the 2-child page Stack.
+  //
+  // ⚠️ IT DELIBERATELY NEVER WINS, AND THAT IS NOT LAZINESS. The pumpAndSettle
+  // hazard is `play()`-gated; layout is MOUNT-gated. `WinConfetti` is in the
+  // tree from the first build, and a playing burst lays out no differently from
+  // an idle one — particles paint, they do not size siblings. So this measures
+  // exactly what it needs to and never starts the animation. ⛔ DO NOT "improve"
+  // it by driving to a win: that reintroduces the hang for no extra coverage.
+  testWidgets('confetti mounted (motion on) does NOT move the board',
+      (tester) async {
+    // Clears the file-level disable — all features false.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(host(GridConfig.classic9()));
+    final size = tester.getSize(find.byType(SudokuGrid));
+
+    expect(find.byType(WinConfetti), findsOneWidget,
+        reason: '⛔ THE ASSERTION THAT MAKES THIS NON-VACUOUS — without it, '
+            'deleting the WinConfetti child leaves the board at 319 and this '
+            'test green, certifying a layout that no longer has the feature');
+    expect(size.width, size.height,
+        reason: 'AspectRatio(1) still holds under the page Stack');
+    expect(size.height, closeTo(kBoardSideAtSE, 0.5),
+        reason: '⛔ the page-level Stack must not resize the board — if this '
+            'fails, find what changed it; never re-pin the number');
+  });
+
+  // (b) MOTION OFF — the gate excludes it from the tree entirely.
+  //
+  // ⚠️ SETS THE VALUE EXPLICITLY rather than leaning on the file-level setUp, so
+  // the test states its own precondition and survives that setUp changing.
+  //
+  // ⚠️ ONE ASSERTION, AND `ConfettiWidget` IS DELIBERATELY NOT ALSO CHECKED —
+  // it reaches the tree only through `WinConfetti`, so a second assertion would
+  // add a `package:confetti` import to this suite to say nothing new.
+  testWidgets('reduce-motion mounts NO confetti', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+
+    await tester.pumpWidget(host(GridConfig.classic9()));
+
+    expect(find.byType(WinConfetti), findsNothing,
+        reason: 'the mount gate is a collection-if on '
+            'MediaQuery.disableAnimationsOf — absence, not a mounted-but-inert '
+            'widget');
+  });
+
+  // (c) MOTION OFF — the 1-child page Stack still sizes the board identically.
+  //
+  // ⚠️ REDUNDANT WITH THE GATE ABOVE UNDER THE FILE-LEVEL setUp, AND KEPT ON
+  // PURPOSE: that gate measures this branch only by inheritance and does not say
+  // so. This one names the branch and sets its own precondition.
+  testWidgets('reduce-motion (1-child Stack) does NOT move the board',
+      (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(host(GridConfig.classic9()));
+    final size = tester.getSize(find.byType(SudokuGrid));
+
+    expect(find.byType(WinConfetti), findsNothing, reason: 'precondition');
+    expect(size.width, size.height);
+    expect(size.height, closeTo(kBoardSideAtSE, 0.5),
+        reason: 'RenderStack gives non-positioned children constraints derived '
+            'from fit + incoming only, never from sibling count — so this must '
+            'match (a) exactly');
   });
 
   // ══════════════════════════════════════════════════════════════════════════

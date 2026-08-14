@@ -32,6 +32,7 @@
 
 import 'dart:async';
 
+import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
@@ -40,6 +41,7 @@ import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
 import 'game_controls.dart';
 import 'number_pad.dart';
+import 'win_confetti.dart';
 
 /// One undo/redo entry: a deep copy of the board and the notes.
 ///
@@ -192,6 +194,15 @@ class _GameScreenState extends State<GameScreen>
   late final AnimationController _shakeController;
   late final Animation<double> _shakeAnimation;
 
+  /// The win celebration's controller — owned here, rendered by [WinConfetti].
+  ///
+  /// ⛔ CONSTRUCTED UNCONDITIONALLY, EVEN UNDER REDUCE-MOTION. The gate is on
+  /// the MOUNT (see `build`), never on this field or on [ConfettiController.play].
+  /// A controller nothing listens to is inert, and gating its construction would
+  /// push a nullable through `initState`, `dispose` and [_checkWin] to save
+  /// nothing.
+  late final ConfettiController _confettiController;
+
   (int, int)? _selected;
 
   /// Notes mode — the [NotesToggle]'s state, owned here because the toggle is
@@ -336,6 +347,12 @@ class _GameScreenState extends State<GameScreen>
       TweenSequenceItem(tween: Tween(begin: 3.0, end: -2.0), weight: 2),
       TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
     ]).animate(_shakeController);
+    // ⚠️ THE DURATION LIVES WITH THE OTHER TUNING VALUES, in win_confetti.dart,
+    // not as a literal here — the controller is constructed on this side of the
+    // seam only because the screen owns its lifecycle.
+    _confettiController = ConfettiController(
+      duration: kWinConfettiDuration,
+    );
 
     _stopwatch.start();
     _startTicker();
@@ -349,6 +366,7 @@ class _GameScreenState extends State<GameScreen>
     _ticker?.cancel();
     _elapsed.dispose();
     _shakeController.dispose();
+    _confettiController.dispose();
     super.dispose();
   }
 
@@ -711,6 +729,11 @@ class _GameScreenState extends State<GameScreen>
     // winning move, not the moment the player dismisses the dialog.
     _stopClock();
     setState(() => _completed = true);
+    // ⭐ AFTER THE FLIP, WHICH IS WHAT MAKES IT ONCE-ONLY: the guard at the top
+    // of this method plus [_completed] being absorbing means no rebuild, hint or
+    // later digit can re-blast. ⚠️ UNGATED BY REDUCE-MOTION — the gate is on the
+    // MOUNT, so under reduce-motion this plays into a controller with no widget.
+    _confettiController.play();
     _showCompletionDialog();
   }
 
@@ -1252,7 +1275,25 @@ class _GameScreenState extends State<GameScreen>
     // making ink translucent, and do not give the board an opaque backing to
     // dodge the question — the photo showing through is the design.
     return Scaffold(
-      body: AppBackground(
+      // ⛔ A PAGE-LEVEL `Stack`, AND THE CELEBRATION IS ITS LAST CHILD — above
+      // the page content, below the completion dialog (a Navigator overlay
+      // route), and OUTSIDE the board's `ClipRRect` so it is never clipped to
+      // the rounded 8pt board rect. Splendid's shape (its main.dart:1569).
+      //
+      // ⚠️ THE `AppBackground` SUBTREE IS DELIBERATELY NOT RE-INDENTED — the
+      // same call this file already made when `AppBackground` wrapped
+      // `SafeArea`, which is why `child: SafeArea(` and `child: Column(` sit at
+      // the same indent below and why two closes stack at the tail. Re-indenting
+      // would churn ~30 lines of comment for no behavioural change.
+      //
+      // ⭐ STRUCTURALLY INERT FOR THE BOARD, AND `kBoardSideAtSE` IS WHAT SAYS
+      // SO. The default loose fit loosens the MINIMUM and leaves maxWidth /
+      // maxHeight untouched; the `Column` is `MainAxisSize.max` so it still
+      // takes maxHeight, and `_ControlRow`'s `Row` has `Expanded` children so it
+      // still takes maxWidth. The gate passing is the evidence, not this.
+      body: Stack(
+        children: [
+          AppBackground(
         child: SafeArea(
         child: Column(
           children: [
@@ -1538,6 +1579,25 @@ class _GameScreenState extends State<GameScreen>
           ],
         ),
       ),
+      ),
+          // ⭐ LAST CHILD, WHICH IS WHAT PUTS IT ABOVE THE PAGE — `Stack` paints
+          // children in order. It is hit-test-transparent in practice (the
+          // particles are painted, not interactive), so it does not steal taps
+          // from the board the way the pause overlay deliberately does.
+          //
+          // ⛔ THE REDUCE-MOTION GATE IS THIS COLLECTION-`if`, AND ABSENCE IS
+          // THE POINT: under `disableAnimations` the widget is not in the tree
+          // at all, rather than mounted and inert. `disableAnimationsOf` rather
+          // than `MediaQuery.of(context).disableAnimations` — same value, but it
+          // depends on that one flag instead of on the whole `MediaQueryData`,
+          // so a size or text-scale change cannot rebuild through it.
+          //
+          // ⚠️ IT REQUIRES A `MediaQuery` ANCESTOR. Every test host wraps in
+          // `MaterialApp`, which supplies one; a future test that pumped
+          // `GameScreen` bare would now throw here.
+          if (!MediaQuery.disableAnimationsOf(context))
+            WinConfetti(controller: _confettiController),
+        ],
       ),
     );
   }

@@ -995,6 +995,29 @@ void main() {
   group('T13 — New Game leaves the finished game', () {
     /// Taps Play, then wins with the Hint button, leaving the dialog up.
     ///
+    /// ⛔ IT DISABLES ANIMATIONS FIRST, AND THAT IS WHAT KEEPS THE SECOND
+    /// `pumpAndSettle` BELOW FROM HANGING. A won game mounts `WinConfetti`, and
+    /// confetti-0.8.0's controller re-forwards forever (`_continueAnimation()`
+    /// on `completed`; `shouldLoop: false` stops only EMISSION), so the settle
+    /// never converges — MEASURED at 60 pumps / 6s simulated.
+    /// `game_screen_test.dart`'s file-level `setUp` records the full mechanism,
+    /// including why the completion dialog does not save us (`showDialog` pushes
+    /// a `PopupRoute`, whose `opaque` is false, so the route beneath stays
+    /// ticker-enabled).
+    ///
+    /// ⚠️ THE DISABLE LIVES IN THIS HELPER, NOT IN A FILE- OR GROUP-LEVEL
+    /// `setUp`, because this is the ONLY path in this file that WINS — T9 and
+    /// T10 mount a `GameScreen` and never play it (see [nearlySolvedServed]).
+    /// The helper is the seam that creates the hazard, so it is the seam that
+    /// suppresses it, and a future third winning test here is covered by calling
+    /// it.
+    ///
+    /// ⛔ SET BEFORE THE PLAY TAP — `GameScreen` does not exist until then, so
+    /// this is early enough; moving it below the tap would be too late.
+    /// ⚠️ AND THE `addTearDown` IS NOT OPTIONAL: the value is per-binding and
+    /// persists across tests, and this file has no `tearDown` of its own. T13
+    /// being the last group today is declaration order, not a guarantee.
+    ///
     /// ⭐ THE HINT BUTTON IS THE WIN, AND IT IS A CHOICE WORTH NAMING. `_onHint`
     /// fills the first empty non-given cell FROM THE SOLUTION and tails straight
     /// into `_checkWin`, so with exactly one blank it wins in a single tap —
@@ -1002,6 +1025,10 @@ void main() {
     /// digit belongs there. ⚠️ It spends a hint, which nothing here asserts on;
     /// the default budget is 3 and this takes one.
     Future<void> playToWin(WidgetTester tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+
       await tester.tap(find.text('Play'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hint'));
