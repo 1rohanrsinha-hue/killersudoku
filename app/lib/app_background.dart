@@ -304,10 +304,15 @@ class AppBackground extends StatelessWidget {
               : Stack(
                   fit: StackFit.expand,
                   children: [
-                    // ⛔ THROWS TODAY — no wallpaper jpg ships in this repo and
-                    // the pubspec declares no assets/wallpapers/ entry. See
-                    // AppWallpaper.assetPath. Unreachable while the notifier
-                    // stays at `none`, which nothing in the scaffold changes.
+                    // ⚠️ THIS IS THE SHIPPED WALLPAPER PATH, NOT AN UNREACHABLE
+                    // BRANCH. It read "⛔ THROWS TODAY — no wallpaper jpg ships
+                    // in this repo and the pubspec declares no
+                    // assets/wallpapers/ entry … Unreachable while the notifier
+                    // stays at `none`", and `6f8a600` falsified all three
+                    // premises: the 11 JPGs ship under app/assets/wallpapers/,
+                    // app/pubspec.yaml declares the directory, and
+                    // SettingsScreen's wallpaper picker writes
+                    // appWallpaperNotifier directly. See AppWallpaper.assetPath.
                     Image.asset(asset, fit: BoxFit.cover),
                     Container(color: wallpaperScrimColor),
                     child,

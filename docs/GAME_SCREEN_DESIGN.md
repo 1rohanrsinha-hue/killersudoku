@@ -38,6 +38,18 @@ internals; the settings screen and repository; the pause / anti-cheat overlay; i
 save serialization (**its own step — see §7**); the rules screen and its §5.3 copy edits; the
 combination helper. **Nothing here licenses building any of those.**
 
+⚠️ **FOUR OF THOSE HAVE SINCE SHIPPED UNDER THEIR OWN DESIGNS, AND NOT ONE LINE ABOVE IS
+DELETED — BECAUSE NOTHING ABOVE IS FALSIFIED.** This list says what THIS design *licenses*,
+which stays true after an item ships elsewhere; §0 was never their authorization. **Shipped:**
+confetti (`d48f3fb`), the settings screen and its store (`ff8bf27` / `54d5479`), a **MANUAL**
+pause (the timer rung), and the selection screen (`d9c05be`). ⛔ **The pause entry is narrowed
+in spirit only:** what shipped is a button, and the lifecycle / anti-cheat trigger this list
+names is still absent — `WidgetsBindingObserver` is still not mixed in. **Applause and the
+audio session are untouched and remain the ad/audio chunk's.** ⚠️ **§8.1 IS TREATED
+DIFFERENTLY ON PURPOSE:** its *"does NOT buy"* is a factual claim about what the chunk
+contains, so the shipped items are DELETED there rather than annotated. §1.3 likewise, being a
+factual state inventory.
+
 ---
 
 ## 1 — What the screen owns, and what it is called
@@ -104,7 +116,7 @@ reads.
 ⛔ **DELIBERATELY ABSENT, and each is absent for a reason stated in §7 or §8, not by
 oversight:** `_paused` / `_stopwatch` / `_ticker` (the pause overlay and timer), `_isReplay`,
 `_isNewBestTime`, `_hintsGranted`, `_rewardedAdShowing`, `_elapsedAtRestore`,
-`_confettiController`, `_applausePlayer`, `_sameNumberHighlight` / `_timerVisible` /
+`_applausePlayer`, `_sameNumberHighlight` / `_timerVisible` /
 `_soundEnabled` (settings-fed).
 
 ⚠️ **`highlightedDigit` IS DERIVED IN `build`, NOT STORED** — from `_selected` and `_board`,
@@ -552,9 +564,8 @@ hint button against a settings-resolved budget.**
 ⛔ **It does NOT buy, and the first commits must not accrete:** the rewarded-ad hint flow
 (`_onWatchAdForHint`, `_preloadRewarded`, `_onRewardEarned`, `_resumeAfterRewardedAd`),
 `_hintsGranted`, `_kMaxRewardedHintsPerGame`, the `+1 Hint` control, the exit interstitial and
-its preload, confetti, applause and the audio session, the analytics events, the pause /
-anti-cheat overlay and the timer, `_isReplay` and the best-time machinery, and the settings
-screen.
+its preload, applause and the audio session, the analytics events, the LIFECYCLE
+anti-cheat pause, and `_isReplay` and the best-time machinery.
 
 ⚠️ **THE AD FLOWS ARE INTERLEAVED INTO THE PORT SOURCE'S OWN INPUT PATH, NOT BOLTED BESIDE
 IT** — `initState` banks an interstitial and preloads a rewarded ad, `_onDigit`'s tail reaches
