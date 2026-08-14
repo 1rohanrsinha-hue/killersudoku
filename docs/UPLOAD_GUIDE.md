@@ -41,7 +41,7 @@ The next chunk: choosing a `(geometry, tier)`, guarding the serve, pushing `Game
 | `STEP8_POOL_LOADER.md` | what `serve` does, the LRS policy, the loader-lifetime question it leaves open |
 | `TRANSFER_MANIFEST.md` | the three copy-adapt mechanisms every port from Splendid runs under |
 | `PG1_PACK_FORMAT.md` | the stable-id contract the seen-state record depends on |
-| `G4_DESIGN.md` | **R6** — dialogs ship dismiss-only, and terminal navigation is owed to *this* screen |
+| `G4_DESIGN.md` | **R6** — dialogs shipped dismiss-only, and terminal navigation was owed to *this* screen. ✅ **DISCHARGED (`c850ae5`): the completion dialog now offers New Game → `popUntil(isFirst)`; R6 is kept there as a superseded record** |
 | `AVAILABLE_BUCKETS_DESIGN.md` | the availability-guard API this screen calls — the derived alternative to a static tier list |
 
 ⚠️ **`G4_DESIGN.md` is referenced by no other doc and by nothing in `CLAUDE.md`** — only by

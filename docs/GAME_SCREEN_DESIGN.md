@@ -569,7 +569,7 @@ copy-clean: the structure transfers, the interleaved services do not.
 | **G1** ✅ **LANDED** | loader wiring | `_decode` reads and expands `s`, throws on missing/malformed; `copyWith(solution:)` attaches it. Engine tests. | — |
 | **G2** ✅ **LANDED** | the win condition | `KillerPuzzle.isSolvedBy`, headless tests including the cage-violating filled grid. | — |
 | **G3** ✅ **LANDED** | the screen plays | mount `SudokuGrid`, state inventory, mutation path, undo/redo, number pad, control row, `_cageRuns`, the `_persist()` seam. **No terminal states.** | G1 (constructor takes the solution) |
-| **G4** ✅ **LANDED** | the game ends | win check wired, completion dialog, mistake counter, loss condition, game-over dialog, hint button — **plus the live status table**. ⛔ Dialogs are dismiss-only; terminal navigation is owed to the selection screen. | G1, G2, G3 |
+| **G4** ✅ **LANDED** | the game ends | win check wired, completion dialog, mistake counter, loss condition, game-over dialog, hint button — **plus the live status table**. ⛔ Dialogs shipped dismiss-only; terminal navigation was owed to the selection screen. ✅ **SUPERSEDED (`c850ae5`)** — the completion dialog now offers New Game plus the final time; the game-over dialog is unchanged. | G1, G2, G3 |
 | **G5** | *(independent, owed)* | the grep and seam-4 widening — §3.4. **Not blocking; not part of the screen.** | — |
 
 **G1 and G2 are engine commits and go first** because both are small, both are independently

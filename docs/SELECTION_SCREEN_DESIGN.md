@@ -42,7 +42,8 @@ the solution seam, the push; what is threaded to `GameScreen`; the failure surfa
 rule that keeps the banner's slot open; the test plan.
 
 ⛔ **Out, deliberately, and each is a boundary this design RECORDS rather than absorbs (§10):**
-terminal navigation out of a finished game; the deletion of `main_g3_debug.dart`; the banner
+terminal navigation out of a finished game — ✅ **SINCE LANDED (`c850ae5`), see §10 boundary #1**;
+the deletion of `main_g3_debug.dart`; the banner
 widget itself; the Resume button and in-progress persistence; the settings port; the rules and
 statistics screens; auth and `AuthGate`; analytics and `RouteAware`; the ad seam. **Nothing here
 licenses building any of those.**
@@ -628,10 +629,17 @@ and a four-line in-memory `SeenStateStore`.
 | T11 | ⭐ stored NON-DEFAULT settings reach the pushed `GameScreen` **and are consumed** — the status table renders them | §5.3 — SET2's threading, end to end |
 | T12 | empty prefs → the pushed `GameScreen` carries the defaults, not zeroes | §5.3 — the silent-zeroing failure |
 
-⛔ **T9 IS NOT A NAVIGATION FORMALITY.** It is the only mechanical guard that the deferral of
-terminal navigation stays a deferral: if the push were ever changed to `pushReplacement`, the
-platform back-exit disappears and a finished game becomes a dead end. **The test fails in that
-world.**
+⛔ **T9 IS NOT A NAVIGATION FORMALITY.** It is a mechanical guard on the push: if the push were
+ever changed to `pushReplacement`, the platform back-exit disappears and a finished game becomes
+a dead end. **The test fails in that world.**
+
+⚠️ **THIS READ *"the ONLY mechanical guard that the deferral of terminal navigation stays a
+deferral"*, AND THE COUNT IS WHAT CHANGED — not just the tense.** Terminal navigation landed at
+`c850ae5`, so there is no deferral left to keep; and **T13 (`selection_screen_test.dart`) now
+guards the same `push` from the other side** — it drives a served puzzle to a win and asserts
+that "New Game" pops back to this screen, which `pushReplacement` would break by leaving
+`popUntil(isFirst)` nothing to reach. ⭐ **Two guards on one constraint, for two different
+reasons.**
 
 ⚠️ **NO REAL-BUNDLE TEST IS ADDED HERE.** `app/test/pool/available_buckets_bundle_test.dart`
 already pins the shipped manifest to exactly six buckets and asserts `beginner`/`expert` are absent
@@ -656,6 +664,14 @@ Each is out, and each is out for a stated reason:
    only to swap out its loading screen, which Killer does not have. **Porting it would strand the
    player on a finished board with no route back — turning a deferred nicety into a shipped
    defect.** T9 guards it.
+
+   ✅ **SUPERSEDED — TERMINAL NAVIGATION LANDED AT `c850ae5`, AND THE CONSTRAINT THIS BOUNDARY
+   IMPOSED IS STRENGTHENED RATHER THAN RETIRED.** The completion dialog's "New Game" calls
+   `popUntil(isFirst)`, which needs a first route that is NOT the game screen — so
+   `Navigator.push` is now required by **two** independent reasons, the platform back-exit and
+   the New Game action, where this boundary named only the first. ⛔ **The boundary is kept as
+   the record of a scope call that was correct when made**; the game-over dialog still offers
+   replay and dismiss only.
 2. ⛔ **`main_g3_debug.dart`'s DELETION IS ITS OWN COMMIT, SEQUENCED AFTER THIS SCREEN IS
    DEVICE-VERIFIED** — not merely after it lands. That harness is the only thing that has ever put
    a served cage board on a physical device, and **invariant #7's on-device prototype is still
@@ -698,7 +714,8 @@ a green `flutter test`.
 "the app now has a product path to the pool", and it is what boundary #2's device verification is
 performed against.
 
-⛔ **NOT licensed by this design:** terminal navigation, the deletion of `main_g3_debug.dart`, the
+⛔ **NOT licensed by this design:** terminal navigation — ✅ **since landed by its own commit
+(`c850ae5`), which is what this exclusion asked for** — the deletion of `main_g3_debug.dart`, the
 settings port, the stats port, in-progress persistence and Resume, the ad seam and `BannerAdSlot`,
 the rules and statistics screens, auth and `AuthGate`, analytics and `RouteAware`, and any change
 to `PoolLoader`, `serve` or `availableBuckets`.

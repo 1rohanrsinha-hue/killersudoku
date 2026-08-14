@@ -4,14 +4,14 @@
 // correct grid wins, accumulated mistakes lose, and a hint fills from the
 // solution.
 //
-// ⛔ THE WIN DIALOG IS DISMISS-ONLY; THE GAME-OVER DIALOG CARRIES A REPLAY
-// ACTION that restarts this puzzle in place. Terminal navigation out of a
-// finished game — new game, back to the selection screen — is absent from both
-// dialogs. ⚠️ ABSENT, NOT BLOCKED — THIS READ "still owed to a later surface"
-// AND THAT SURFACE HAS ARRIVED: `SelectionScreen` sits beneath this screen on
-// the product path, so what is missing is the wiring and no longer the thing to
-// wire to. And `_persist()` is call-wired but body-empty, so nothing here
-// survives a relaunch. Neither is an oversight; both are named at their sites.
+// ⛔ THE WIN DIALOG LEADS OUT — "New Game" pops back to the selection screen and
+// "Close" dismisses onto the finished board; THE GAME-OVER DIALOG CARRIES AN
+// IN-PLACE REPLAY ACTION that restarts this puzzle instead. ⚠️ THIS READ "THE
+// WIN DIALOG IS DISMISS-ONLY … terminal navigation is absent from both dialogs",
+// which that action retired. What is still absent is a new-game exit from the
+// GAME-OVER dialog. And `_persist()` is call-wired but body-empty, so nothing
+// here survives a relaunch. Neither is an oversight; both are named at their
+// sites.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
 // app/lib/main.dart), per docs/TRANSFER_MANIFEST.md — but under the
@@ -788,9 +788,10 @@ class _GameScreenState extends State<GameScreen>
     _persist();
   }
 
-  /// ⏸ DISMISS-ONLY, AND THAT WAS SCOPE RATHER THAN OMISSION (G4_DESIGN R6).
-  /// Splendid's completion dialog offers "New Game", which pops to its selection
-  /// screen. **G4 ends the game; it does not restart it.**
+  /// ⏸ IT SHIPPED DISMISS-ONLY, AND THAT WAS SCOPE RATHER THAN OMISSION
+  /// (G4_DESIGN R6) — a RECORD now, not current state, since this dialog gained
+  /// "New Game". Splendid's completion dialog offers the same action, which pops
+  /// to its selection screen. **G4 ended the game; it did not restart it.**
   ///
   /// ⚠️ R6'S PREMISE HAS SINCE GONE FALSE, AND THE DECISION IS KEPT AS A RECORD
   /// RATHER THAN REWRITTEN — it was TRUE WHEN MADE. It read *"Killer has no
@@ -912,15 +913,18 @@ class _GameScreenState extends State<GameScreen>
   /// Two actions: [_onPlayAgain], which restarts this puzzle in place, and a
   /// plain dismiss.
   ///
-  /// ⏸ [_showCompletionDialog] is the dismiss-only one. Terminal navigation out
-  /// of a finished game — new game, back to the selection screen — is absent
-  /// from both dialogs.
+  /// ⛔ THE TWO DIALOGS NOW OFFER DIFFERENT EXITS, DELIBERATELY.
+  /// [_showCompletionDialog] leads back to the selection screen; this one leads
+  /// back into the SAME puzzle. ⚠️ THIS READ *"[_showCompletionDialog] is the
+  /// dismiss-only one … terminal navigation is absent from both dialogs"* — true
+  /// until that dialog gained "New Game", and kept here as the record of when
+  /// the two diverged. [_showCompletionDialog] carries the full record of the R6
+  /// premise this retires.
   ///
-  /// ⚠️ ABSENT, NOT BLOCKED — AND THIS CLAUSE READ *"owed to a later surface"*
-  /// UNTIL THAT SURFACE ARRIVED. `SelectionScreen` exists and sits beneath this
-  /// screen on the product path, so what is missing is the WIRING to it and no
-  /// longer the thing to wire to. [_showCompletionDialog] carries the full
-  /// record of the R6 premise this retires.
+  /// ⏸ WHAT IS STILL ABSENT HERE IS A NEW-GAME EXIT. A player who loses can
+  /// replay or dismiss, and reaches the selection screen only through the
+  /// header's close button. Whether this dialog should lead out the way the win
+  /// dialog does is a product call, not an oversight.
   void _showGameOverDialog() {
     final cs = Theme.of(context).colorScheme;
     showDialog<void>(
@@ -946,10 +950,11 @@ class _GameScreenState extends State<GameScreen>
             children: [
               // ⭐ PRIMARY, AND THAT IS A JUDGEMENT ABOUT THIS SCREEN RATHER
               // THAN A COPY: "Close" leaves the player on a DEAD BOARD, because
-              // neither dialog wires terminal navigation. ⚠️ THIS READ "still
-              // owed to a later surface" — the surface has arrived, so what is
-              // missing is the wiring rather than the destination. Replay is
-              // still the only action here that leads anywhere, so it leads.
+              // THIS dialog wires no way off it. ⚠️ THIS READ "neither dialog
+              // wires terminal navigation", which stopped being true when
+              // [_showCompletionDialog] gained "New Game" — the win dialog leads
+              // out, this one does not. Replay is still the only action here
+              // that leads anywhere, so it leads.
               TextButton(
                 // ⛔ POP FIRST, RESET SECOND — Splendid's order (its
                 // app/lib/main.dart:1270-1272). The dialog is the topmost route,

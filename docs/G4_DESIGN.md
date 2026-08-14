@@ -10,9 +10,15 @@ check, the completion dialog, the mistake counter, the loss condition, the game-
 hint button) and `00e9411` (stage 3: the live status table) — with `0f27c4a` as the paired
 `docs(claude):` reconcile. The screen renders, plays and ends.
 
-⏸ **WHAT G4 DID NOT BUY IS STILL OWED, AND R6 IS THE ONE THIS DOC HANDS ON:** the dialogs ship
-**dismiss-only**, so terminal navigation — new game, restart — lands with the **selection screen**
+⏸ **WHAT G4 DID NOT BUY WAS OWED, AND R6 IS THE ONE THIS DOC HANDED ON:** the dialogs shipped
+**dismiss-only**, so terminal navigation — new game, restart — landed with the **selection screen**
 as its own chunk. See R6. ⛔ Read a dialog whose only action closes it as scope, not omission.
+
+✅ **SUPERSEDED — R6 IS DISCHARGED FOR THE COMPLETION DIALOG (`c850ae5`).** It now carries a
+"New Game" action that calls `popUntil(isFirst)` and lands on `SelectionScreen`, plus the final
+elapsed time. ⛔ **The game-over dialog is UNCHANGED** — replay and dismiss only — so "the
+dialogs ship dismiss-only" is false of one and never was true of the other. **This paragraph and
+R6 are kept as the record of a decision that was correct when made**, not as current state.
 
 **Scope.** G4 makes the game *end*: win detection, the mistake channel and loss, the hint
 button, the two dialogs, the real `_StatusTable`. G3d left the screen playable but unendable
@@ -170,6 +176,13 @@ dismiss into a dead board is worse than a modal.
 selection screen**, and `GameScreen` is the first route in both the widget tests and
 `main_g3_debug.dart` — so `popUntil(isFirst)` is a no-op and the dialog's only action does
 nothing visible. See Pushback #6.
+
+✅ **SUPERSEDED — THE GAP IS CLOSED (`c850ae5`), AND BOTH OF ITS PREMISES ARE NOW FALSE.**
+`SelectionScreen` exists and is pushed beneath `GameScreen` on the product path, so
+`popUntil(isFirst)` reaches it; and `main_g3_debug.dart` has since been DELETED, so the second
+half of the no-op condition names a file that is gone. ⚠️ **The widget-test half REMAINS TRUE** —
+`game_screen_test.dart` still mounts the screen as `home:`, which is exactly why the navigation
+test lives beside T9 in `selection_screen_test.dart` instead.
 
 **Test binding:** `showDialog` needs a `Navigator` ancestor, which `MaterialApp` supplies;
 `host()` already wraps in one. No extra binding is required beyond `pumpAndSettle` after the
@@ -366,6 +379,12 @@ everywhere it is mounted, so `popUntil(isFirst)` is a no-op that would read as a
 ⏸ **TERMINAL NAVIGATION IS OWED and lands with the selection screen, as its own chunk.**
 ⭐ **G4 ends the game; it does not restart it.** A future reader finding a dialog whose only
 action closes it should read that as scope, not omission.
+
+✅ **SUPERSEDED BY `c850ae5` — R6 STANDS AS A RECORD AND IS KEPT VERBATIM ABOVE.** The
+completion dialog now offers **"New Game"** (`popUntil(isFirst)` → `SelectionScreen`) alongside
+Close, and shows the final elapsed time; the game-over dialog is untouched. ⭐ **R6 WAS CORRECT
+WHEN MADE** — its premise was that Killer had no selection screen, which held until
+`SelectionScreen` landed. **The deferral it names is discharged, not abandoned.**
 
 **R7 — `"fires haptics"` is fixed in G4's PAIRED `docs(claude):` commit. DECIDED.** Not the
 `feat(app)` commit — it is a documentation correction, and it rides with G4's other

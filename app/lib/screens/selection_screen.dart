@@ -624,12 +624,22 @@ class _SelectionScreenState extends State<SelectionScreen> {
 
       // ⛔ `push`, NEVER `pushReplacement`, AND NO `replace:` PARAMETER.
       // Splendid needs the replacing form only to swap out its loading screen,
-      // which Killer does not have. Terminal navigation out of a finished game
-      // is DEFERRED (SELECTION_SCREEN_DESIGN.md §10 boundary #1), and that
-      // deferral is safe ONLY because the platform supplies the exit — Android's
-      // back gesture, iOS's edge swipe — which requires this screen to still be
-      // underneath. Replacing it would strand the player on a finished board and
-      // turn a deferred nicety into a shipped defect. T9 guards it.
+      // which Killer does not have.
+      //
+      // ⭐ THE CONSTRAINT RESTS ON TWO REASONS NOW, AND TERMINAL NAVIGATION
+      // STRENGTHENED IT RATHER THAN RETIRING IT. (1) The platform exit —
+      // Android's back gesture, iOS's edge swipe — requires this screen to still
+      // be underneath. (2) The win dialog's "New Game" calls
+      // `popUntil(isFirst)`, which requires a first route that is NOT the game
+      // screen; under `pushReplacement` that button would silently degrade to a
+      // dialog-dismiss and go nowhere. ⛔ Both reasons want the same line, and
+      // losing either still strands the player on a finished board.
+      //
+      // ⚠️ THIS READ "terminal navigation out of a finished game is DEFERRED
+      // (SELECTION_SCREEN_DESIGN.md §10 boundary #1), and that deferral is safe
+      // ONLY because the platform supplies the exit" — DISCHARGED for the WIN
+      // dialog, which now leads here; the game-over dialog still offers replay
+      // and dismiss only. T9 guards reason (1), T13 guards reason (2).
       //
       // ⚠️ AND THE PUSH SITS INSIDE THE `try` DELIBERATELY: a `GameScreen` mount
       // failure — `validatePerimeter` on a bad partition, say — is a build defect
