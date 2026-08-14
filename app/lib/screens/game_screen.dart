@@ -801,9 +801,10 @@ class _GameScreenState extends State<GameScreen>
   /// `pushReplacement`, precisely so that route survives — so
   /// `popUntil(isFirst)` reaches it and is no longer a no-op.
   ///
-  /// ⛔ THE DEFERRAL IS THEREFORE COMING DUE, NOT DISCHARGED. Its blocker is
-  /// gone; nothing here has changed, and this dialog's one action still only
-  /// closes it.
+  /// ⭐ THE DEFERRAL IS DISCHARGED HERE, AND HERE ONLY. This dialog now carries
+  /// two actions: "New Game" pops the dialog AND this screen in a single
+  /// `popUntil` walk, and "Close" still dismisses onto the finished board — so a
+  /// player who wants to sit and look at the solved grid keeps that.
   void _showCompletionDialog() {
     final cs = Theme.of(context).colorScheme;
     showDialog<void>(
@@ -813,18 +814,95 @@ class _GameScreenState extends State<GameScreen>
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Puzzle solved', textAlign: TextAlign.center),
-        content: Text(
-          '$_difficultyLabel · ${_config.size}×${_config.size}',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: cs.onSurfaceVariant),
+        // ⛔ A `Column`, NOT THE BARE `Text` THIS WAS. `MainAxisSize.min` is
+        // required rather than tidy: an `AlertDialog` gives its content
+        // unbounded height, and a `Column` that does not shrink-wrap expands
+        // into it instead of sizing to its children.
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$_difficultyLabel · ${_config.size}×${_config.size}',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            // ⭐ THE FINAL TIME, READ ONCE RATHER THAN LISTENED TO. [_stopClock]
+            // already ran — [_checkWin] calls it BEFORE raising this dialog —
+            // and its last statement flushes `_stopwatch.elapsed` into the
+            // notifier, so `_elapsed.value` is exact to the winning move rather
+            // than to the last tick. The game is terminal, `_ticker` is null and
+            // nothing can write the notifier again, so a `ValueListenableBuilder`
+            // here would subscribe to a value that cannot change.
+            //
+            // ⛔ UNCONDITIONAL, AND DELIBERATELY NOT GATED ON
+            // [GameScreen.timerVisible] — Splendid's behaviour, taken here as a
+            // decision rather than inherited by accident. That setting hides the
+            // RUNNING clock, which is the pressure a player switches it off to
+            // escape; the final time is the RESULT of the game and not a
+            // pressure on it. ⚠️ THE CONSEQUENCE, STATED SO IT IS NOT A
+            // SURPRISE: with `timerVisible` false the header shows nothing all
+            // game and this line still shows a time at the end. The header's own
+            // gate comment records the same split from the other side.
+            Text(
+              _formatElapsed(_elapsed.value),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 40,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 3,
+                color: cs.primary,
+              ),
+            ),
+          ],
         ),
         actionsAlignment: MainAxisAlignment.center,
+        // ⛔ ONE ACTION SLOT HOLDING A `Column`, NOT TWO ACTION ENTRIES — the
+        // shape [_showGameOverDialog] already uses, adopted here for its stated
+        // reason: `AlertDialog` lays actions out in an `OverflowBar`, a ROW that
+        // wraps only once it overflows, so two entries stack or don't depending
+        // on the device width.
         actions: [
-          TextButton(
-            // The DIALOG's context, not the screen's — popping the screen's
-            // would take the route the dialog sits on.
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ⭐ PRIMARY, because it is the action that leads anywhere.
+              TextButton(
+                // ⛔ `popUntil(isFirst)` POPS THE DIALOG *AND* THIS SCREEN IN ONE
+                // WALK. The stack is [`SelectionScreen`, this screen, dialog] and
+                // only the first survives, which is why one call replaces a pop
+                // plus a navigation.
+                //
+                // ⚠️ THE `dialogContext`-VS-`context` RULE THE `Close` BUTTON
+                // BELOW FOLLOWS DOES NOT APPLY HERE AND MUST NOT BE COPIED AS IF
+                // IT DID. That rule is about `pop()`, which removes exactly ONE
+                // route, so which route the context names decides what goes.
+                // `showDialog` defaults to the ROOT navigator and this screen
+                // sits under that same navigator, so both contexts resolve to one
+                // `NavigatorState` and `popUntil` walks one stack either way.
+                //
+                // ⛔ AN ADDRESSABLE `onPressed`, NEVER A `.then()` ON
+                // `showDialog`'s FUTURE. The interstitial hook lands on THIS
+                // BUTTON when ads arrive, and Splendid hooks its New-Game and
+                // abandon buttons individually with the reason written out: the
+                // game-over dialog's replay action ALSO dismisses the dialog, so
+                // a dismissal-level hook would fire a fullscreen ad onto a fresh
+                // puzzle — mid-puzzle, which the ad rules forbid outright. A
+                // future-based navigation would work today and foreclose that.
+                onPressed: () =>
+                    Navigator.of(dialogContext).popUntil((r) => r.isFirst),
+                child: const Text(
+                  'New Game',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                // The DIALOG's context, not the screen's — popping the screen's
+                // would take the route the dialog sits on.
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
           ),
         ],
       ),
@@ -1219,6 +1297,16 @@ class _GameScreenState extends State<GameScreen>
                     // TRACKING is what "best completion time per level+size"
                     // needs and it must not depend on whether the player is
                     // shown the number. Splendid draws the same line.
+                    //
+                    // ⚠️ AND THE GATE IS SCREEN-LOCAL, NOT SCREEN-WIDE — this
+                    // comment read as though it governed every clock on the
+                    // screen, which was true only while this was the only one.
+                    // [_showCompletionDialog] now shows the FINAL time
+                    // UNCONDITIONALLY: the setting hides the RUNNING clock,
+                    // which is the pressure a player switches it off to escape,
+                    // and a result is not a pressure. ⛔ So `timerVisible: false`
+                    // means no clock here for the whole game AND a time in the
+                    // dialog at the end. That is the intended shape, not a leak.
                     //
                     // ⚠️ A COLLECTION-`if`, NOT A `SizedBox.shrink()` TERNARY.
                     // Splendid needs the shrink because its slot sits inside a

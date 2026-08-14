@@ -225,6 +225,33 @@ KillerPuzzle boxValidPuzzle(GridConfig config) {
   );
 }
 
+/// [boxValidPuzzle] fully revealed EXCEPT one cell — a served puzzle one move
+/// from won, which is what T13 needs and T9/T10 must not have.
+///
+/// ⭐ A SEPARATE BUILDER RATHER THAN A PARAMETER ON [boxValidPuzzle], because
+/// the two fixtures answer different questions. That one's board is
+/// deliberately EMPTY: T9 and T10 assert on what is HANDED to `GameScreen` and
+/// never play it. This one is played to completion.
+///
+/// ⚠️ EVERY REVEALED CELL ARRIVES AS A GIVEN — `GameScreen` derives `_isGiven`
+/// from `!board.isEmpty(r, c)` at mount — so the screen refuses input on all of
+/// them and the single blank is the only playable cell. That is what makes the
+/// win one tap rather than eighty-one, and it is why the blank must be a cell
+/// the fixture left empty rather than one the test clears later.
+///
+/// ⛔ THE SOLUTION IS NOT RE-DERIVED HERE. It is copied off the fixture's own
+/// `solution`, so the board and the solution cannot disagree about the answer —
+/// a hand-typed value would be a second source for the one thing the win turns
+/// on.
+ServedPuzzle nearlySolvedServed(
+  GridConfig config, {
+  (int, int) blank = const (4, 4),
+}) {
+  final full = boxValidPuzzle(config);
+  final board = full.solution!.copy()..setValue(blank.$1, blank.$2, 0);
+  return ServedPuzzle(id: 'test-000000', puzzle: full.copyWith(board: board));
+}
+
 /// The screen under a themed MaterialApp.
 Widget host(PoolLoader loader) => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
@@ -951,6 +978,105 @@ void main() {
       expect(find.byType(SettingsScreen), findsNothing);
       expect(find.byType(SelectionScreen), findsOneWidget);
       expect(find.text('Play'), findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T13 — the win dialog's New Game
+  //
+  // ⭐ IT LIVES HERE AND NOT IN `game_screen_test.dart`, AND THAT IS THE WHOLE
+  // REASON THE GROUP EXISTS RATHER THAN A THIRD WIN TEST OVER THERE. Every mount
+  // in that file is `MaterialApp(home: GameScreen(...))`, so `GameScreen` IS the
+  // first route and `popUntil(isFirst)` stops on it — the button would pop the
+  // dialog, change nothing else, and every assertion available in that harness
+  // would pass. A test for an EXIT needs something to exit TO, and T9 already
+  // built that stack.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T13 — New Game leaves the finished game', () {
+    /// Taps Play, then wins with the Hint button, leaving the dialog up.
+    ///
+    /// ⭐ THE HINT BUTTON IS THE WIN, AND IT IS A CHOICE WORTH NAMING. `_onHint`
+    /// fills the first empty non-given cell FROM THE SOLUTION and tails straight
+    /// into `_checkWin`, so with exactly one blank it wins in a single tap —
+    /// no cell selection, no pad tap, and no need for the test to know which
+    /// digit belongs there. ⚠️ It spends a hint, which nothing here asserts on;
+    /// the default budget is 3 and this takes one.
+    Future<void> playToWin(WidgetTester tester) async {
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hint'));
+      await tester.pumpAndSettle();
+    }
+
+    _ControlledLoader loader() => _ControlledLoader(
+          _manifest([('medium', 3, 3)]),
+          ready: nearlySolvedServed(GridConfig.classic9()),
+        );
+
+    testWidgets('⭐ pops BOTH the dialog and the game, revealing selection',
+        (tester) async {
+      await tester.pumpWidget(host(loader()));
+      await tester.pumpAndSettle();
+
+      await playToWin(tester);
+      expect(find.byType(GameScreen), findsOneWidget,
+          reason: 'precondition: the game is mounted');
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'precondition: the win dialog is up');
+
+      // ⚠️ `skipOffstage: false` IS REQUIRED, NOT DEFENSIVE PADDING — T9's
+      // reason, and it is load-bearing at THIS line specifically. A completed
+      // `MaterialPageRoute` transition leaves the route beneath OFFSTAGE, and
+      // the default finder skips offstage widgets, so without it this assertion
+      // would fail against perfectly correct code.
+      expect(find.byType(SelectionScreen, skipOffstage: false), findsOneWidget,
+          reason: 'precondition: the selection screen is still underneath');
+
+      await tester.tap(find.text('New Game'));
+      await tester.pumpAndSettle();
+
+      // ⛔ THESE TWO ARE THE WHOLE TEST, AND A DIALOG-DISMISS BUTTON FAILS THE
+      // FIRST OF THEM. `popUntil(isFirst)` pops the dialog AND the game; a plain
+      // `pop()` pops only the dialog and leaves `GameScreen` mounted on a dead
+      // board. An assertion that the DIALOG went away passes in BOTH worlds and
+      // would be vacuous — T9's argument, applied to the exit instead of the
+      // entrance.
+      expect(find.byType(GameScreen), findsNothing,
+          reason: '⛔ New Game left the game screen mounted — it dismissed the '
+              'dialog instead of navigating');
+      expect(find.byType(SelectionScreen), findsOneWidget,
+          reason: '⛔ New Game did not land back on the selection screen');
+    });
+
+    testWidgets('the dialog shows the frozen elapsed time', (tester) async {
+      await tester.pumpWidget(host(loader()));
+      await tester.pumpAndSettle();
+
+      await playToWin(tester);
+      expect(find.text('Puzzle solved'), findsOneWidget, reason: 'precondition');
+
+      // ⛔ SCOPED TO THE DIALOG, BECAUSE THE HEADER RENDERS `mm:ss` TOO — an
+      // unscoped finder would match the header's clock and pass with the
+      // dialog's time missing entirely.
+      //
+      // ⚠️ MATCHED BY SHAPE, NOT BY VALUE. `Stopwatch` reads REAL time under
+      // `flutter_test` (the fake clock drives `Timer`, not `Stopwatch`), so the
+      // exact reading depends on how long the run took — `00:00` in practice and
+      // not guaranteed. The claim under test is that a formatted time is THERE,
+      // which is what the format's own test covers the digits of.
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                w.data != null &&
+                RegExp(r'^\d{2}:\d{2}$').hasMatch(w.data!),
+          ),
+        ),
+        findsOneWidget,
+        reason: '⛔ the completion dialog rendered no elapsed time',
+      );
     });
   });
 }
