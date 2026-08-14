@@ -54,6 +54,21 @@ dependencies:
   # precedent for recording a no-change observation rather than skipping the run.
   confetti: ^0.8.0
 
+  # The win applause (commit 4). ⛔ THIS ONE *IS* A PLUGIN — the exact opposite
+  # of the confetti note above, and the case CLAUDE.md's pubspec rule exists for.
+  # It is FEDERATED: the audioplayers package itself carries no ios/ or android/
+  # directory, but declares a `flutter: plugin:` block naming audioplayers_darwin
+  # (iOS/macOS) and audioplayers_android, and the darwin one carries native code.
+  # ⚠️ SO app/ios/Podfile.lock MOVES, and it commits in the SAME commit as this
+  # line. Expect exactly ONE new pod, `audioplayers_darwin` — observed in
+  # Splendid's own Podfile.lock and GeneratedPluginRegistrant.m, where
+  # path_provider (a transitive dep of audioplayers) produces NO pod and NO
+  # registrant line. ⛔ THE iOS BUILD OBSERVES THAT RATHER THAN ASSUMING IT.
+  #
+  # Same constraint Splendid ships (its app/pubspec.yaml), so this is the version
+  # already running in production there — not a newer one picked blind.
+  audioplayers: ^6.7.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -96,6 +111,12 @@ flutter:
     - assets/pool/
     - assets/pool/packs/
     - assets/wallpapers/
+    # ⭐ ONE ENTRY IS ENOUGH HERE, AND THAT IS A CHECKED FACT, NOT AN OVERSIGHT
+    # OF THE TWO-ENTRY RULE ABOVE: assets/sounds/ is FLAT — a single
+    # applause.mp3, with no subdirectories — so the non-recursive directory form
+    # covers it completely. ⚠️ Adding a subdirectory later would need its own
+    # line, exactly as assets/pool/packs/ does.
+    - assets/sounds/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
