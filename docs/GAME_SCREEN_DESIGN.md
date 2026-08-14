@@ -114,7 +114,7 @@ carries no cage state and Splendid's shape is already correct here (§2.3).
 reads.
 
 ⛔ **DELIBERATELY ABSENT, and each is absent for a reason stated in §7 or §8, not by
-oversight:** `_paused` / `_stopwatch` / `_ticker` (the pause overlay and timer), `_isReplay`,
+oversight:** `_isReplay`,
 `_isNewBestTime`, `_hintsGranted`, `_rewardedAdShowing`, `_elapsedAtRestore`,
 `_applausePlayer`, `_sameNumberHighlight` / `_timerVisible` /
 `_soundEnabled` (settings-fed).
