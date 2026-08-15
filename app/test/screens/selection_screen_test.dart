@@ -45,6 +45,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/persistence/saved_game.dart';
+import 'package:killer_app/persistence/saved_game_store.dart';
 import 'package:killer_app/pool/asset_pack_source.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/selection_controls.dart';
@@ -1104,6 +1106,135 @@ void main() {
         findsOneWidget,
         reason: '⛔ the completion dialog rendered no elapsed time',
       );
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T14 — THE RESUME AFFORDANCE (persistence commit 5)
+  //
+  // The screen now reads `SavedGameStore` at mount, offers Resume when a save
+  // exists, pushes it back with `resumeFrom`, and clears it when a FRESH game
+  // starts so no ghost survives.
+  //
+  // ⚠️ `_reloadSavedGame` IS ASYNC (`load().then`), so every mount here needs a
+  // `pumpAndSettle` before asserting — the button arrives on a later frame than
+  // the first paint.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T14 — the resume affordance', () {
+    /// Writes a real save to the store, the way the shipped save path would.
+    Future<SavedGame> seedSave(GridConfig config) async {
+      final puzzle = boxValidPuzzle(config);
+      final saved = SavedGame(
+        puzzle: puzzle,
+        difficulty: Difficulty.medium,
+        board: puzzle.board.copy(),
+        notes: [
+          for (int r = 0; r < config.size; r++)
+            [for (int c = 0; c < config.size; c++) <int>{}],
+        ],
+        undo: const [],
+        redo: const [],
+        paused: true,
+        mistakeCount: 1,
+        hintsRemaining: 2,
+        elapsedMs: 754321,
+      );
+      await SavedGameStore.save(saved);
+      return saved;
+    }
+
+    testWidgets('no save -> no Resume button', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resume'), findsNothing,
+          reason: 'nothing to resume, so the affordance must not be offered');
+      expect(find.text('Play'), findsOneWidget,
+          reason: 'Play is unaffected');
+    });
+
+    testWidgets('a save present -> Resume appears', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await seedSave(GridConfig.classic9());
+
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget,
+          reason: 'Resume is ADDITIVE — it does not replace Play');
+    });
+
+    testWidgets('⭐ Resume pushes GameScreen carrying resumeFrom',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final seeded = await seedSave(GridConfig.classic9());
+
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(GameScreen), findsOneWidget);
+      final pushed = tester.widget<GameScreen>(find.byType(GameScreen));
+      // ⭐ THE DISCRIMINATING ASSERTION. A push that dropped `resumeFrom` would
+      // still mount a GameScreen and still look right — it would just silently
+      // start a fresh game on the saved puzzle, losing the board.
+      expect(pushed.resumeFrom, isNotNull,
+          reason: 'the snapshot must ride along, or resume is a fresh game');
+      expect(pushed.resumeFrom!.elapsedMs, seeded.elapsedMs);
+      expect(pushed.difficulty, Difficulty.medium,
+          reason: 'the tier comes from the SNAPSHOT, not the chip selection');
+    });
+
+    testWidgets('⛔ a fresh Play CLEARS the stale save', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await seedSave(GridConfig.classic9());
+      expect(await SavedGameStore.load(), isNotNull,
+          reason: 'precondition: a save exists before Play');
+
+      final loader = _ControlledLoader(
+        _manifest([('medium', 3, 3)]),
+        ready: ServedPuzzle(
+          id: 'test-000000',
+          puzzle: boxValidPuzzle(GridConfig.classic9()),
+        ),
+      );
+      await tester.pumpWidget(host(loader));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      // ⛔ WITHOUT THE CLEAR, A GHOST SURVIVES: the player starts a new puzzle
+      // and Resume still offers the board they walked away from.
+      expect(await SavedGameStore.load(), isNull,
+          reason: 'a fresh game discards the previous save');
+    });
+
+    testWidgets('a paused dispatch with no store is a no-op', (tester) async {
+      // ⛔ THIS EXERCISES ONLY THE NULL-GUARD, AND THE NAME SAYS SO. Every test
+      // in this file mounts through `host(loader)`, which takes `_init`'s
+      // INJECTED branch — so `PrefsSeenStateStore` is never built and
+      // `_seenStore` is null by construction. The store-present flush path is
+      // wired but UNEXERCISED in test; it runs only on the production branch,
+      // where `_init` builds the store. Recorded in the commit message too.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/lifecycle',
+        const StringCodec()
+            .encodeMessage(AppLifecycleState.paused.toString()),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull,
+          reason: 'a lifecycle event with no store must not throw');
     });
   });
 }

@@ -50,10 +50,14 @@
 
 // `visibleForTesting` arrives via material.dart's foundation re-export; a
 // separate foundation import fires `unnecessary_import`.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../persistence/saved_game.dart';
+import '../persistence/saved_game_store.dart';
 import '../pool/asset_pack_source.dart';
 import '../pool/seen_state_store_prefs.dart';
 import '../settings/game_settings_store.dart';
@@ -79,7 +83,8 @@ class SelectionScreen extends StatefulWidget {
   State<SelectionScreen> createState() => _SelectionScreenState();
 }
 
-class _SelectionScreenState extends State<SelectionScreen> {
+class _SelectionScreenState extends State<SelectionScreen>
+    with WidgetsBindingObserver {
   // ── §4.1's inventory — COMPLETE AS OF S2a, every field with a reader ──────
   //
   // ⚠️ THE FIELDS ARRIVED WITH THEIR READERS, ONE COMMIT AT A TIME. Dart reports
@@ -146,9 +151,27 @@ class _SelectionScreenState extends State<SelectionScreen> {
   /// A mount failure, held and rendered rather than swallowed (§2.2).
   Object? _initError;
 
+  /// The seen-state store, kept so the lifecycle handler can flush it.
+  ///
+  /// ⛔ NULL WHENEVER A LOADER IS INJECTED. `_init` builds this only on the
+  /// production branch; a test that supplies `widget.loader` skips the store
+  /// entirely, which is what makes those tests independent of
+  /// `shared_preferences`. The flush is therefore null-guarded, not asserted.
+  PrefsSeenStateStore? _seenStore;
+
+  /// The resumable save, or null when there is none.
+  ///
+  /// ⚠️ NULL ALSO MEANS "CORRUPT". `SavedGameStore.load()` returns null on both
+  /// absent and unreadable, clearing the key in the second case — so this screen
+  /// needs no parse-failure branch. Splendid's `_onResume` has one only because
+  /// its difficulty arrives as a String.
+  SavedGame? _savedGame;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _reloadSavedGame();
     // ⛔ UNAWAITED, AND `initState` IS NOT ASYNC — the framework calls it
     // synchronously. The idiom is Splendid's `_reloadSavedGame`: kick off, then
     // `setState` when it lands, `mounted`-guarded.
@@ -159,6 +182,46 @@ class _SelectionScreenState extends State<SelectionScreen> {
     // builder forces into `build` is precisely the sub-frame window §4.2 says
     // must not be dressed up as a designed surface.
     _init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Flushes the seen-state store when the app backgrounds.
+  ///
+  /// ⭐ THIS IS THE FLUSH DEFERRED FROM COMMIT 3, WIRED WHERE THE STORE ACTUALLY
+  /// LIVES. `PrefsSeenStateStore.flush`'s own doc asks for "a Phase 4 lifecycle
+  /// handler to call on `AppLifecycleState.paused`" — but `GameScreen` does not
+  /// own the store, this screen does, which is why the observer went here rather
+  /// than being bolted onto the game's handler.
+  ///
+  /// ⚠️ `paused` ONLY, UNLIKE `GameScreen`'s SPLIT. There is nothing to save on
+  /// `inactive` here: the store debounces its own writes and `flush` is about
+  /// getting the last stamps down before the process can be killed.
+  ///
+  /// ⚠️ AND IT IS NULL-TOLERANT BY DESIGN — see [_seenStore]. A test-injected
+  /// loader means no store exists, and that must be a no-op rather than a throw.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      final store = _seenStore;
+      if (store != null) unawaited(store.flush());
+    }
+  }
+
+  /// Re-reads the saved game, driving the Resume affordance.
+  ///
+  /// ⛔ FIRE-AND-FORGET WITH A `mounted` GUARD, WHICH IS SPLENDID'S IDIOM
+  /// (`_reloadSavedGame`, its main.dart:2721) AND THE ONE THIS SCREEN ALREADY
+  /// USES FOR `_init`. A `FutureBuilder` would own nothing this screen does not
+  /// already hold as a field.
+  void _reloadSavedGame() {
+    SavedGameStore.load().then((s) {
+      if (mounted) setState(() => _savedGame = s);
+    });
   }
 
   /// Resolve the store, the loader and the availability Map (§2.1).
@@ -183,6 +246,8 @@ class _SelectionScreenState extends State<SelectionScreen> {
         loader = injected;
       } else {
         final store = await PrefsSeenStateStore.load();
+        // Held so [didChangeAppLifecycleState] can flush it — see [_seenStore].
+        _seenStore = store;
         loader = PoolLoader(source: AssetPackSource(), seen: store);
       }
 
@@ -405,6 +470,43 @@ class _SelectionScreenState extends State<SelectionScreen> {
         const SizedBox(height: 12),
         if (buckets != null) _difficultyChips(buckets),
         const Spacer(),
+        // ── THE RESUME AFFORDANCE — ABOVE PLAY, PRESENT ONLY WITH A SAVE ──────
+        //
+        // ⛔ AN ACCEPTED CORNER, RECORDED RATHER THAN FIXED: this button lives in
+        // `_body`, and a mount failure swaps the WHOLE body for
+        // `_MountErrorSurface` — so a resumable save is unreachable while the
+        // pool cannot be read, even though `resumeFrom` carries its own puzzle
+        // and would not need the pool. That is accepted, not overlooked. Everything
+        // reaching that surface is a BUILD DEFECT (its own doc says so and forbids
+        // growing it into a designed error experience), and widening it to host a
+        // Resume button would be exactly that growth.
+        if (_savedGame != null) ...[
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: OutlinedButton(
+              // ⚠️ OUTLINED, NOT ELEVATED — Splendid's shape (its
+              // main.dart:3132), so Resume reads as the secondary action and
+              // Play stays the primary one.
+              onPressed: _starting ? null : _onResume,
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(color: cs.primary, width: 2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                'Resume',
+                style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         SizedBox(
           width: double.infinity,
           height: 56,
@@ -555,7 +657,22 @@ class _SelectionScreenState extends State<SelectionScreen> {
     // screen's discipline, never a type-level guarantee.
     if (!(buckets[config]?.contains(tier) ?? false)) return;
 
-    setState(() => _starting = true);
+    // ⛔ A FRESH GAME DISCARDS ANY RESUMABLE SAVE, AND THIS IS THE LINE THAT
+    // STOPS A GHOST. Without it, starting a new puzzle would leave the previous
+    // game's save on disk and the Resume button would offer a board the player
+    // has already walked away from. Splendid clears at the same point, before
+    // `_starting` (its main.dart:2746).
+    //
+    // ⚠️ `unawaited` DELIBERATELY: the clear must not delay the serve, and the
+    // save is re-read after the push returns anyway.
+    unawaited(SavedGameStore.clear());
+    setState(() {
+      _starting = true;
+      // Drop the affordance immediately — the save it points at is being
+      // deleted on the line above, so leaving it up for a frame would offer a
+      // Resume that could not work.
+      _savedGame = null;
+    });
     try {
       // ── SET2 — THE SETTINGS RESOLVE, AND IT GOES BEFORE THE SERVE ──────────
       //
@@ -667,6 +784,12 @@ class _SelectionScreenState extends State<SelectionScreen> {
           ),
         ),
       );
+      // ⭐ AFTER THE RETURN, NOT BEFORE — `Navigator.push`'s future completes
+      // when the player comes BACK, so this re-reads whatever the game left
+      // behind: a save if it was abandoned mid-play, nothing if it was won,
+      // lost or replayed. That is what makes the Resume button appear on the
+      // way back without any signal from `GameScreen`.
+      if (mounted) _reloadSavedGame();
     } catch (error) {
       // ⛔ THE CLEAR HERE IS LOAD-BEARING, NOT TIDINESS: a throw that leaves
       // `_starting` true BRICKS the screen — Play never re-enables and the
@@ -720,6 +843,71 @@ class _SelectionScreenState extends State<SelectionScreen> {
         SnackBar(content: Text('Could not start a game: $error')),
       );
     }
+  }
+
+  /// The Resume tap — push the saved game back onto its own screen.
+  ///
+  /// ⛔ IT SERVES NOTHING AND TOUCHES NO LOADER, WHICH IS THE WHOLE DIFFERENCE
+  /// FROM [_onPlay]. The snapshot carries its own puzzle, so resuming consumes
+  /// no puzzle out of the tier and stamps no seen-state. A resume that went
+  /// through `serve` would silently burn a puzzle every time the player came
+  /// back to a game they had already started.
+  ///
+  /// ⛔ AND NO SETTINGS RESOLVE EITHER. `_restoreFromSnapshot` takes
+  /// `hintsRemaining` from the snapshot, so a resumed game keeps the budget it
+  /// STARTED with — reading current settings here would silently re-budget a
+  /// game in progress. `showErrors` / `timerVisible` / `sameNumberHighlight` are
+  /// display-only and are read fresh, matching [_onPlay].
+  ///
+  /// ⚠️ NO DIFFICULTY PARSE, UNLIKE SPLENDID'S `_onResume` (its main.dart:2900).
+  /// Its snapshot stores the tier as a String and can fail to parse, so it
+  /// clears and bails. Killer's `SavedGame.difficulty` is already a `Difficulty`
+  /// and `SavedGameStore.load()` has already rejected anything unreadable, so
+  /// there is no failure branch left to write.
+  Future<void> _onResume() async {
+    if (_starting) return;
+    final saved = _savedGame;
+    if (saved == null) return;
+
+    // ⛔ THE SAME NON-NULL-SOLUTION SEAM `_onPlay` DISCHARGES, FOR THE SAME
+    // REASON. `KillerPuzzle.solution` stays nullable on the type; the loader
+    // guarantees it on the serve path and the envelope round-trips it. A null
+    // here is a violated guarantee, not a puzzle without an answer.
+    final solution = saved.puzzle.solution ??
+        (throw StateError(
+          'a saved game was restored without a solution — SavedGame nests '
+          "KillerPuzzle's own JSON, which round-trips `solution`, so this is a "
+          'corrupt save that SavedGameStore.load should already have rejected',
+        ));
+
+    final settings = await GameSettingsStore().load();
+    if (!mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        // ⭐ THE SAME `'game'` ROUTE NAME AS THE FRESH PUSH. Splendid records
+        // why: resume lands the player on the same screen, and splitting the
+        // name would fragment the funnel.
+        settings: const RouteSettings(name: 'game'),
+        builder: (_) => GameScreen(
+          puzzle: saved.puzzle,
+          solution: solution,
+          difficulty: saved.difficulty,
+          resumeFrom: saved,
+          showErrors: settings.showErrors,
+          timerVisible: settings.timerVisible,
+          sameNumberHighlight: settings.sameNumberHighlight,
+          // ⚠️ THREADED BUT IGNORED ON THIS PATH — `_restoreFromSnapshot`
+          // overwrites `_hintsRemaining` from the snapshot. They are passed
+          // because the parameters are required-by-default and because a failed
+          // restore falls back to `_initFresh`, which DOES read them.
+          mistakeLimit: settings.mistakeLimit,
+          hintBudget: settings.hintBudget,
+        ),
+      ),
+    );
+    if (mounted) _reloadSavedGame();
   }
 }
 
