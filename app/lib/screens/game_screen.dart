@@ -1454,12 +1454,19 @@ class _GameScreenState extends State<GameScreen>
   /// untouched because nothing here draws.
   ///
   /// ⚠️ PARAMETERLESS, UNLIKE SPLENDID'S `_onResetGame({bool asReplay = false})`.
-  /// That flag serves a SECOND caller (Settings > "Reset current game") and a
-  /// best-time gate; Killer has neither, so a parameter would take one value at
-  /// its one call site. ⛔ `_isReplay` IS NOT PORTED for the same reason — it
-  /// exists solely to bar a replay from taking a best time, and Killer has no
-  /// stats to bar it from. When a settings-reset entry point lands, it either
-  /// adds the parameter or both callers share a private reset.
+  /// That flag serves a SECOND caller (Settings > "Reset current game"); Killer
+  /// has no such caller, so a parameter would take one value at its one call
+  /// site. When a settings-reset entry point lands, it either adds the parameter
+  /// or both callers share a private reset.
+  ///
+  /// ⛔ THIS READ *"`_isReplay` IS NOT PORTED for the same reason — it exists
+  /// solely to bar a replay from taking a best time, and Killer has no stats to
+  /// bar it from"*, AND THE STATS RUNG FALSIFIED BOTH HALVES. `_isReplay` IS
+  /// ported, with two write sites (here and [_restoreFromSnapshot]); it rides
+  /// the save envelope; and [_checkWin] reads it as
+  /// `eligibleForBestTime: !isReplay`. Killer now has stats to bar a replay
+  /// from. **The parameter half above still holds — only the field half went
+  /// false.**
   void _onPlayAgain() {
     // ⛔ OUTSIDE THE `setState`, AND BEFORE IT — [_onPause]'s shape. It drives the
     // stopwatch, the ticker and a notifier; none of those is widget state.

@@ -671,9 +671,14 @@ but ⚠️ **it would not catch `isSolved`,** which is why §3.2 puts the check 
 4. ✅ **`showErrors` — SETTLED WITH ITEM 3 (SET2, `be491a5`), AND THE INVERSION IS CLOSED IN BOTH
    DIRECTIONS.** It had a producer and no consumer; `_onPlay` is now the consumer. The parameter and
    its `true` default remain, on item 3's terms.
-5. ⏸ **THE COMPLETION DIALOG'S CONTENT** beyond "you won" — best time, stats, replay — depends
-   on the stats repository, which is out of scope here. The dialog lands with its structure
-   and minimal content; **the stats port fills it.**
+5. ✅ **THE COMPLETION DIALOG'S CONTENT — FILLED BY THE STATS PORT, EXACTLY AS THIS ITEM
+   PREDICTED.** It read *"beyond 'you won' — best time, stats, replay — depends on the stats
+   repository, which is out of scope here. The dialog lands with its structure and minimal
+   content; the stats port fills it."* ⭐ The final time arrived earlier, at `c850ae5`; the stats
+   rung added the **"New best time!"** line (ST2, `98bd3ea`), which renders the verdict
+   `StatsStore.recordGameCompleted` RETURNED rather than re-deriving it — so the label cannot
+   disagree with what was stored. ⛔ **REPLAY IS NOT PART OF THIS** — that action belongs to the
+   game-over dialog, and the win dialog still has none.
 6. ⚠️ **THE STATUS REGION'S HEIGHT IS STABLE ONLY WHILE ITS LABELS DO NOT WRAP — and nothing
    structural guarantees that.** The region has no explicit height: it is
    `lineHeight(15) + 2 + lineHeight(22)`, produced by two `Text` widgets existing at those

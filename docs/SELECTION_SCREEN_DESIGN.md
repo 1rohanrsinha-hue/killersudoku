@@ -800,15 +800,36 @@ retroactively amended:** they record what THIS design licensed, which is still t
     or the exception.** ⭐ **AND IT CONFIRMS THIS ITEM'S OWN DIAGNOSIS** — the fourth arrived
     exactly as predicted, one site at a time, unaware of the others.
 
+    ⛔ **AND A FIFTH SITE ARRIVED WITH THE STATS RUNG — THE FIRST WHOSE DEGRADED STATE IS ON THE
+    WIN PATH.** ST2 (`98bd3ea`) made `GameScreen._checkWin` `async` and await
+    `StatsStore.recordGameCompleted`, which reaches the same `getInstance()`. **The completion
+    dialog is now DOWNSTREAM of it:** before ST2 a win raised its dialog synchronously; now a
+    channel that never resolves means **the player wins and no dialog appears.** ⛔ **ST2 took no
+    `.timeout`, deliberately** — this item owns that decision, and taking it at one site is the
+    fragmentation the item exists to stop.
+
+    ⚠️ **OBSERVED, NOT HYPOTHESISED — AND STILL NOT A DEVICE CLAIM.** Five existing win tests went
+    red on exactly this: the `G4` group carries no mock store, so the write never resolved and no
+    dialog appeared. **That is the missing-plugin condition this item already describes**; it
+    establishes the SHAPE on the win path, not its reachability on a device.
+
+    ⚠️ **AND IT COST A BAR.** C8's audio-dead test asserted the win COMPLETING as its proof that
+    audio could not break the win path; it went red for a reason with nothing to do with audio and
+    was re-isolated. It **can no longer catch an `await` on `_playApplause()`**, because that stall
+    and this one park the same method identically. `docs/stats_checkwin_async_result.md` scores C8
+    FALSIFIED AS WRITTEN, with the property itself preserved.
+
     **The option, and its cost:** a bounded `load()` falling back to `GameSettings()` defaults — the
     defaults are a perfectly good game, so the fallback itself is cheap. ⛔ **It CONTRADICTS §2.1**
     and is a second design decision rather than a threading concern, which is why SET2 documented
     the hazard instead of fixing it.
 
-    **Settled by:** a design pass deciding for ALL FOUR call sites at once — mount, tap, the
-    settings screen and the pre-`runApp` restore — since splitting them is what produced the
-    disagreement in the first place, and the third and fourth both arrived the same way: one site
-    at a time, each unaware of the others.
+    **Settled by:** a design pass deciding for ALL FIVE call sites at once — mount, tap, the
+    settings screen, the pre-`runApp` restore and **the win path** — since splitting them is what
+    produced the disagreement in the first place, and the third, fourth and fifth all arrived the
+    same way: one site at a time, each unaware of the others. ⚠️ **THIS READ "ALL FOUR" UNTIL THE
+    STATS RUNG**; the fifth is the win path, and a pass that decided only the original four would
+    now miss it.
 
     ⏸ **THE TRIGGER THAT MAKES IT AMIT'S:** a real device ever exhibiting the hang. The question
     then stops being "should we harden" and becomes "is app-kill recovery on a wedged channel an

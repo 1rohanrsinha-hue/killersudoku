@@ -130,11 +130,17 @@ class SavedGame {
 
   /// Wall time spent on this board, in milliseconds.
   ///
-  /// ⏸ DEFINED HERE, WRITTEN BY NOBODY YET. `_GameScreenState` holds a single
-  /// `final Stopwatch`, and the offset field that the save/restore arithmetic
-  /// needs (`_elapsedAtRestore`, Splendid's shape) does NOT exist yet. It is
-  /// owed to the restore commit, not to this one. The field is defined now so
-  /// the envelope shape is settled before anything writes through it.
+  /// ⭐ WRITTEN AND READ BACK SINCE THE PERSISTENCE RUNG'S RESTORE COMMIT.
+  /// ⚠️ THIS READ *"DEFINED HERE, WRITTEN BY NOBODY YET … the offset field that
+  /// the save/restore arithmetic needs (`_elapsedAtRestore`, Splendid's shape)
+  /// does NOT exist yet. It is owed to the restore commit, not to this one."*
+  /// That commit landed: the offset field exists, `_persist` writes
+  /// `_stopwatch.elapsed + _elapsedAtRestore` through here, and
+  /// `_restoreFromSnapshot` seeds it back.
+  ///
+  /// ⛔ THE ORIGINAL REASONING IS KEPT BECAUSE IT IS STILL WHY THE FIELD IS
+  /// SHAPED THIS WAY: defining it before anything wrote through it is what
+  /// settled the envelope in one commit instead of two.
   final int elapsedMs;
 
   Map<String, dynamic> toJson() => {

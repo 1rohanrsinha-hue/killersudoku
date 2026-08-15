@@ -411,7 +411,7 @@ and a green suite. ⛔ **ST2 MAY NOT START BEFORE BOTH PREDICTION DOCS ARE COMMI
 | **ENV** | the envelope bump | `isReplay` + `gameStarted` on `SavedGame`, the §5.3 version-gate relaxation, honest restore, the §5.2 resume-autosave test and §5.3's two discriminating cases | — |
 | **ST1** | the store | `StatsRecord`, the static store, `_key`, `read`, both writes. **No callers.** | ENV (not strictly, but it keeps the envelope out of ST2's diff) |
 | **ST2** | the write | `recordGameStarted` at the existing first-digit gate; `recordGameCompleted` in `_checkWin` under doc 2's conversion; `_isReplay` reintroduced with both write sites. ⛔ `_checkLoss` and `_stopClock` untouched. | P1, P2, ENV, ST1 |
-| **ST3** | best-time feedback | `_isNewBestTime` and the completion dialog's line | ST2 |
+| **ST3** | ⛔ **SUPERSEDED — ABSORBED INTO ST2** | `_isNewBestTime` and the dialog's line shipped WITH the write. A field ST2 assigns and only a later commit reads is never read, which `unused_field` reports as a warning — MEASURED with a throwaway probe, not assumed, and `// ignore:` was declined. See `docs/stats_checkwin_async_result.md` §5. | — |
 | **ST4** | the screen | `StatisticsScreen` and its leaf widgets. **No entry point yet.** | ST1 |
 | **ST5** | the entry point | the second header action, and the §4 comment narrowing **in the same diff** | ST4 |
 | **ST-docs** | paired reconcile | `CLAUDE.md`: the §1 hints-clause correction (that clause only), the persistence-rung block's owed stats-store item, `GAME_SCREEN_DESIGN.md` §10 item 5, and the comments this rung falsifies | all |
