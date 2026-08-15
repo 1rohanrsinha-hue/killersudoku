@@ -9,9 +9,11 @@
 // IN-PLACE REPLAY ACTION that restarts this puzzle instead. ⚠️ THIS READ "THE
 // WIN DIALOG IS DISMISS-ONLY … terminal navigation is absent from both dialogs",
 // which that action retired. What is still absent is a new-game exit from the
-// GAME-OVER dialog. And `_persist()` is call-wired but body-empty, so nothing
-// here survives a relaunch. Neither is an oversight; both are named at their
-// sites.
+// GAME-OVER dialog. ⭐ THIS READ "`_persist()` is call-wired but body-empty, so
+// nothing here survives a relaunch" — THE PERSISTENCE RUNG FALSIFIED IT:
+// `_persist` has a body, every mutating path saves, and a resumed game comes
+// back with its board, notes, stacks, counters and clock. What is still absent
+// is the game-over dialog's new-game exit, which is named at its own site.
 //
 // COPY-ADAPTED from Splendid's `GameScreen` / `_GameScreenState` (its
 // app/lib/main.dart), per docs/TRANSFER_MANIFEST.md — but under the
@@ -292,15 +294,21 @@ class _GameScreenState extends State<GameScreen>
   /// over". Anything that must fire once per finished game keys off the other
   /// two.
   ///
-  /// ⛔ IN-SESSION, DELIBERATELY NOT PERSISTED. Splendid ships `paused` in its
-  /// save (its persisted_game_state.dart) because its save carries the clock and
-  /// a resumed game must come back still paused. Killer has no save at all yet —
-  /// `_persist()` is body-empty — so persisting this would be a field written
-  /// into nothing. It lands with resume, alongside elapsed.
+  /// ⭐ PERSISTED, AND THIS READ "IN-SESSION, DELIBERATELY NOT PERSISTED …
+  /// Killer has no save at all yet". The persistence rung falsified all of it:
+  /// `SavedGame` carries `paused`, and `_restoreFromSnapshot` seeds this field
+  /// from the snapshot, so a game paused when it was backgrounded comes back
+  /// paused — which is the same reason Splendid ships `paused` in its own save
+  /// (its persisted_game_state.dart). It landed with resume, alongside elapsed,
+  /// exactly as this comment predicted it would.
   ///
-  /// ⛔ NO LIFECYCLE AUTO-PAUSE. `WidgetsBindingObserver` is still not mixed in
-  /// (see the class doc), so backgrounding the app does NOT pause the game and
-  /// the clock keeps running. This step ships the manual button only.
+  /// ⭐ AND THE LIFECYCLE AUTO-PAUSE EXISTS. This read "NO LIFECYCLE AUTO-PAUSE.
+  /// `WidgetsBindingObserver` is still not mixed in … backgrounding the app does
+  /// NOT pause the game and the clock keeps running." The observer is mixed in
+  /// as of the persistence rung: `didChangeAppLifecycleState` runs `_onPause` on
+  /// `AppLifecycleState.paused`, so backgrounding a started game DOES pause it
+  /// and freeze the clock. ⚠️ The manual button remains the other way in — the
+  /// two share `_onPause` rather than duplicating a pause path.
   bool _paused = false;
 
   /// Wrong digits placed this game — the LOSS channel.
@@ -319,11 +327,17 @@ class _GameScreenState extends State<GameScreen>
 
   // ── The clock ─────────────────────────────────────────────────────────────
   //
-  // ⛔ IN-SESSION ONLY. Nothing here is persisted, `_persist()` is untouched,
-  // and there is no `elapsedMs` anywhere — surviving a backgrounding is
-  // resume's job, not this rung's. `WidgetsBindingObserver` is still
-  // deliberately not mixed in (see the class doc), so a backgrounded game keeps
-  // counting; that is a known consequence of this step, not an oversight.
+  // ⭐ THE CLOCK PERSISTS, AND THIS BANNER READ THE OPPOSITE: "IN-SESSION ONLY.
+  // Nothing here is persisted, `_persist()` is untouched, and there is no
+  // `elapsedMs` anywhere … a backgrounded game keeps counting." All four claims
+  // were falsified by the persistence rung.
+  //
+  // As built: `_persist` writes `elapsedMs` as `_stopwatch.elapsed +
+  // _elapsedAtRestore`, `_restoreFromSnapshot` seeds that offset back, and the
+  // observer pauses the game on `AppLifecycleState.paused` — so a backgrounded
+  // game stops counting rather than running on. ⚠️ The offset exists BECAUSE
+  // `_stopwatch` is `final`: see [_elapsedAtRestore] for why that is the design
+  // rather than a workaround.
 
   /// Wall time spent on this board, started on MOUNT.
   ///
@@ -822,13 +836,17 @@ class _GameScreenState extends State<GameScreen>
       _shakeController.forward(from: 0);
     }
     // ⛔ THE TERMINAL CHECKS RUN BEFORE `_persist()`, NOT AFTER, AND THE ORDER IS
-    // LOAD-BEARING THE MOMENT `_persist()` GAINS A BODY. Splendid's tail is
-    // `_checkLoss() -> _checkWin() -> _saveGame()`, with a comment that
+    // LOAD-BEARING — IT READ "the moment `_persist()` GAINS A BODY … empty
+    // today, so this is unobservable", AND THAT MOMENT ARRIVED. Splendid's tail
+    // is `_checkLoss() -> _checkWin() -> _saveGame()`, with a comment that
     // `_checkWin`'s synchronous prefix sets `_completed` before it yields "so
     // the following `_saveGame()`'s completed-guard still suppresses the
-    // terminal-move save". `_persist()` is empty today, so this is unobservable
-    // — which is exactly why it is worth getting right while the neighbourhood
-    // is open rather than discovering it when persistence lands.
+    // terminal-move save". Killer's is the same, and it is LIVE: `setState`
+    // writes its closure synchronously, so a winning or losing move reaches
+    // `_persist` with the flag already set and its terminal guard withholds the
+    // save. ⭐ A named test asserts the absence of that save rather than the
+    // flag — getting the order right while the neighbourhood was open cost
+    // nothing, which is what this comment was betting on.
     _checkLoss();
     _checkWin();
     _persist();

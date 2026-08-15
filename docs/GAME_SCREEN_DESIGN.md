@@ -542,6 +542,15 @@ saves and does not is worse than no method. Its doc comment must state plainly t
 screen does not yet persist, that resume does not work, and what step fills it in. **A silent
 no-op is not acceptable; a documented one is.**
 
+✅ **DISCHARGED — THE PERSISTENCE RUNG FILLED IT IN, AND THIS SECTION IS KEPT AS THE RECORD OF
+WHY THE EMPTY METHOD WAS ACCEPTABLE WHILE IT LASTED, NOT AS CURRENT STATE.** `_persist()` has a
+body: it builds a `SavedGame` — `KillerPuzzle`'s JSON plus the play board, notes, both stacks,
+the counters and `elapsedMs` — and writes it through `SavedGameStore` behind a terminal guard,
+so a won or lost board is never saved as resumable. Restore is `_restoreFromSnapshot`, reached
+from `initState` via a `resumeFrom` parameter, and `SelectionScreen` offers the Resume button.
+⚠️ **The partial-wiring hazard above is CLOSED: restore has joined the seam**, which is the one
+item this section listed as still to come.
+
 ### 7.3 What the later step inherits for free
 
 ⭐ **§4.1's sub-call (ii) already solved the hard half.** Because the solution rides inside
