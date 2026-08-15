@@ -1,28 +1,52 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+// ⚠️ `show kDebugMode` IS REQUIRED AND IS NOT REDUNDANT WITH material.dart.
+// material re-exports foundation SELECTIVELY: `debugPrint` comes through and
+// `kDebugMode` does NOT, so the two Firebase gates below fail to compile
+// without this line while the debugPrint calls beside them are fine.
+// firebase_options_dev.dart imports it the same way.
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import 'app_background.dart';
 import 'app_theme.dart';
+import 'auth/auth_state.dart';
+import 'auth/firebase_options_dev.dart';
+import 'firebase_options.dart';
 import 'screens/selection_screen.dart';
 import 'settings/game_settings_store.dart';
 
 // The app skeleton. Deliberately thin: everything above the screens and
 // nothing else.
 //
-// ⛔ WHAT main() DELIBERATELY DOES NOT DO, AND WHY THE LIST MATTERS. Splendid's
-// main() runs a long pre-runApp sequence before it ever calls runApp: Firebase
-// init behind a duplicate-app race guard, a debug-only Auth emulator attach
-// under a 5s timeout, UMP consent resolution under a second 5s timeout,
-// Crashlytics/Analytics wiring, a post-first-frame iOS ATT prompt, AdMob SDK
-// init, an audio-session configuration, and a settings load. NONE of it is
-// here. Each belongs to a later chunk — auth, then monetisation — and each
-// carries its own decisions.
+// ⭐ THE PRE-runApp SEQUENCE HAS STARTED LANDING, SO THIS IS NOW A SPLIT LIST
+// RATHER THAN AN EMPTY ONE. Splendid's main() runs a long sequence before it
+// ever calls runApp: Firebase init behind a duplicate-app race guard, a
+// debug-only Auth emulator attach under a 5s timeout, UMP consent resolution
+// under a second 5s timeout, Crashlytics/Analytics wiring, a post-first-frame
+// iOS ATT prompt, AdMob SDK init, an audio-session configuration, and a
+// settings load.
 //
-// ⚠️ The shape of that sequence is itself a constraint worth inheriting when
-// those chunks land: every step of Splendid's is individually failure-tolerant
-// and time-bounded, because an unbounded await before runApp is the documented
+// ✅ HERE NOW (the auth rung, A1): the Firebase init, the debug-only emulator
+// attach, and initAuthState() — each ported with its guards intact.
+// ⛔ STILL NOT HERE: UMP consent, Crashlytics/Analytics, the ATT prompt and
+// AdMob init. All four are monetisation, all one later chunk, each with its own
+// decisions.
+// ⛔ AND THE AUDIO SESSION IS NOT A PENDING ITEM AT ALL — it is CUT. The audio
+// context rides on the play() call (game_screen.dart), so no pre-runApp session
+// step is owed; adding one would be the unbounded-await hazard below, which is
+// exactly the shape Splendid's own session config takes.
+//
+// ⚠️ The shape of that sequence is a constraint this rung had to MEET, not
+// merely inherit: every step of Splendid's is individually failure-tolerant AND
+// time-bounded, because an unbounded await before runApp is the documented
 // black-screen-before-first-frame hazard (a native call that HANGS rather than
 // throws is not caught by a try/catch). Do not port it as a straight-line
-// sequence of awaits.
+// sequence of awaits — the emulator attach below is bounded for precisely that
+// reason, and it is the failure that actually happens.
 Future<void> main() async {
   // ⛔ FIRST STATEMENT, AND IT IS FORCED RATHER THAN CONVENTIONAL.
   // restoreAppearance reaches SharedPreferences.getInstance(), which talks over
@@ -30,12 +54,126 @@ Future<void> main() async {
   // crash — not a slow path. Splendid opens its own main() the same way.
   WidgetsFlutterBinding.ensureInitialized();
 
+  // ── FIREBASE INIT ──────────────────────────────────────────────────────────
+  //
+  // Runs unconditionally in all modes (behind firebaseReady): AuthGate becomes
+  // the app's front door at A4 and needs Firebase everywhere, not just debug.
+  //
+  // On iOS and Android the native GoogleService-Info.plist / google-services.
+  // json AUTO-INITIALIZE the [DEFAULT] app before main() runs (iOS from the
+  // plist, Android via firebase-common's FirebaseInitProvider). So a default app
+  // may already exist here, and calling initializeApp(options:) again throws
+  // [core/duplicate-app] — which, swallowed as "non-fatal", would leave
+  // firebaseReady false, skip initAuthState(), and pin authStatusNotifier at
+  // unknown forever. Two layers handle it: (1) a Firebase.apps.isEmpty
+  // fast-path that skips re-init when the native app is already visible (e.g.
+  // hot restart), and (2) — because iOS's native auto-init is ASYNC and can land
+  // between that check and our initializeApp, losing the race — a catch that
+  // treats 'duplicate-app' as SUCCESS, since it means [DEFAULT] already exists.
+  //
+  // ⚠️ WHICH PATH RUNS DIFFERS BY MACHINE HERE, AND BOTH ARE HANDLED. The plist
+  // is registered in the Xcode project by project.pbxproj, which this repo never
+  // commits (CLAUDE.md's git rule) — so on a fresh clone there is no native
+  // auto-init and the EXPLICIT init below is the live path, while on a machine
+  // that has run `flutterfire configure` locally the native one wins and the
+  // duplicate-app catch is what carries it. Splendid is in the identical state:
+  // its committed pbxproj contains zero references to the plist.
+  //
+  // Options apply ONLY to that explicit-init fallback. Wrapped in try/catch: a
+  // genuine init failure must never crash launch — worst case Firebase does not
+  // init and authStatusNotifier stays at unknown (initAuthState is guarded).
+  var firebaseReady = false;
+  try {
+    if (Firebase.apps.isEmpty) {
+      final options = kDebugMode
+          ? devFirebaseOptions
+          : DefaultFirebaseOptions.currentPlatform;
+      await Firebase.initializeApp(options: options);
+    }
+    firebaseReady = true;
+  } on FirebaseException catch (error, stackTrace) {
+    // 'duplicate-app' means [DEFAULT] already exists — Firebase IS initialized.
+    // That is the SUCCESS state, not a failure. Any OTHER FirebaseException is a
+    // genuine init failure, left non-fatal.
+    if (error.code == 'duplicate-app') {
+      firebaseReady = true;
+    } else {
+      debugPrint('Firebase init failed (non-fatal): $error\n$stackTrace');
+    }
+  } catch (error, stackTrace) {
+    debugPrint('Firebase init failed (non-fatal): $error\n$stackTrace');
+  }
+
+  if (firebaseReady && kDebugMode) {
+    try {
+      // Firestore FIRST: useFirestoreEmulator is synchronous — it only writes
+      // settings, it cannot block — so doing it here keeps Firestore pointed at
+      // the emulator even when the Auth attach below times out.
+      FirebaseFirestore.instance.useFirestoreEmulator(emulatorHost, 8080);
+      // ⛔ THE await BELOW IS A GENUINE LAUNCH HAZARD, AND THE try/catch AROUND
+      // IT DOES NOT COVER THE FAILURE THAT ACTUALLY HAPPENS: when the emulator
+      // refuses the connection the native call HANGS rather than throwing, and a
+      // hang is not a throw. main() would then never return, runApp would never
+      // be called, and the result is a bare activity with no Flutter frame and
+      // nothing in the log. Same two-guards-for-two-failures reasoning as
+      // restoreAppearance below.
+      //
+      // Seen for real on Splendid's Android emulator: the Firebase emulators
+      // default to binding localhost, the Android emulator reaches the host Mac
+      // via 10.0.2.2, and a loopback-bound service refuses that as an external
+      // connection. (Fixed properly by "host": "0.0.0.0" in firebase.json — this
+      // timeout is the belt to that braces.) It also fires for the far more
+      // ordinary case of simply forgetting to start the emulators.
+      //
+      // The timeout degrades that to "Firebase unreachable, app still launches",
+      // which is a debuggable state. Timing out does not cancel the underlying
+      // native call — it abandons it — but a late completion lands on an
+      // already-completed future and is discarded, so there is no
+      // unhandled-error path here. Debug-only: release never attaches at all.
+      await FirebaseAuth.instance
+          .useAuthEmulator(emulatorHost, 9099)
+          .timeout(kEmulatorAttachTimeout);
+    } on TimeoutException catch (error, stackTrace) {
+      debugPrint(
+        'Firebase Auth emulator attach timed out after '
+        '${kEmulatorAttachTimeout.inSeconds}s — is the emulator running, and '
+        'is it bound to 0.0.0.0? Continuing without it (non-fatal): '
+        '$error\n$stackTrace',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Firebase emulator connect failed (non-fatal): '
+          '$error\n$stackTrace');
+    }
+  }
+
+  // Ordering contract (see auth_state.dart): initAuthState() must run AFTER
+  // Firebase.initializeApp() (and useAuthEmulator, in dev) completes. Guarded on
+  // firebaseReady since authStateChanges() throws if Firebase never initialized.
+  if (firebaseReady) initAuthState();
+
   // The one await before first frame. See restoreAppearance for why it is
   // BOUNDED here and is not in the port source.
+  //
+  // ⚠️ LAST, NOT FIRST, AND THAT MATCHES THE PORT SOURCE — Splendid's settings
+  // load is likewise the tail of its sequence. Nothing above reads appearance,
+  // and nothing below Firebase depends on it.
   await restoreAppearance();
 
   runApp(const SudokuApp());
 }
+
+/// How long the debug-only Auth emulator attach is allowed to take.
+///
+/// ⚠️ GENEROUS ON PURPOSE: a reachable emulator attaches in milliseconds, so
+/// this only ever elapses when the emulator is unreachable — and there it is a
+/// launch DELAY rather than a launch failure, which is the entire point. See
+/// the attach site for why a plain try/catch does not cover that case.
+///
+/// ⚠️ 5 s, NOT [kAppearanceRestoreTimeout]'s 2 s, and the difference is the kind
+/// of call being bounded — this one crosses a socket to another process, that
+/// one is a local `shared_preferences` read. Splendid bounds its own at the same
+/// 5 s for the same reason.
+const kEmulatorAttachTimeout = Duration(seconds: 5);
 
 /// How long [restoreAppearance] waits for the stored appearance before opening
 /// on defaults.

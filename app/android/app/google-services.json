@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "13878342611",
+    "project_id": "sudoku-b934f",
+    "storage_bucket": "sudoku-b934f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:13878342611:android:3873349db1f0eb028af526",
+        "android_client_info": {
+          "package_name": "com.sarus.killer_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDa6y6zLhT1NeGzIeJKiJnLqyQhRZgJYNA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:13878342611:android:444578d3ac13788f8af526",
+        "android_client_info": {
+          "package_name": "com.sarus.sudoku_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDa6y6zLhT1NeGzIeJKiJnLqyQhRZgJYNA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
