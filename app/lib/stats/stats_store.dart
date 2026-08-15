@@ -38,10 +38,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 //             repository, and that signature deliberately does not survive
 //             (`AVAILABLE_BUCKETS_DESIGN.md` §8's no-drift rule). A Map-taking
 //             convenience here would put that enumeration straight back.
-//   clearAll  its only caller is account deletion, which lands at A6. When it
-//             does it iterates `Difficulty.values` rather than a derived list —
-//             removing a key that was never written is a harmless no-op, and an
-//             enumeration that cannot drift is the point.
+//   (clearAll landed at A6 — see [StatsStore.clearAll].)
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// One tier's record on one geometry: how many games were started, how many
@@ -262,5 +259,34 @@ class StatsStore {
       ),
     );
     return isNewBest;
+  }
+
+  /// Wipes every statistics record for THIS instance's [uid] — all tiers, both
+  /// geometries, one account. Other accounts on the same device are untouched,
+  /// which is the entire reason the key carries a uid.
+  ///
+  /// ⛔ ITS ONLY CALLER IS ACCOUNT DELETION, AND LOG OUT MUST NEVER CALL IT.
+  /// A deleted account has no owner to return to, so its statistics go with it;
+  /// a logged-out player is the same person signing back in, and wiping their
+  /// history would be data loss dressed up as hygiene. *(Splendid draws the line
+  /// in exactly the same place.)*
+  ///
+  /// ⭐ IT ITERATES `Difficulty.values`, DELIBERATELY NOT `availableBuckets()`,
+  /// AND THIS IS THE ONE PLACE THAT ENUMERATION SHOULD BE HARDCODED. Removing a
+  /// key that was never written is a harmless no-op, so over-iterating costs
+  /// nothing; under-iterating would strand a record forever. The no-drift rule
+  /// in `AVAILABLE_BUCKETS_DESIGN.md` §8 governs what is DISPLAYED, where a
+  /// wrong list is visible; here a derived list could silently shrink and leave
+  /// data behind on an account that no longer exists.
+  ///
+  /// ⚠️ SO IT DELETES `beginner` AND `expert` KEYS TOO, WHICH THE SHIPPED POOL
+  /// NEVER WRITES. That is the point, not a bug.
+  Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final size in const [6, 9]) {
+      for (final difficulty in Difficulty.values) {
+        await prefs.remove(_key(size, difficulty));
+      }
+    }
   }
 }

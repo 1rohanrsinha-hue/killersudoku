@@ -263,9 +263,19 @@ ServedPuzzle nearlySolvedServed(
 /// the screen resolve through `currentUserScope()`, which throws under
 /// `flutter_test`. It is the same kind of seam as `loader`, and
 /// `test/auth/user_scope_seam_test.dart` asserts the throw directly.
+/// ⛔ AND `accountEmail` IS SUPPLIED FOR A REASON THIS SCREEN DOES NOT USE
+/// ITSELF: the gear PUSHES `SettingsScreen`, which resolves the signed-in
+/// identity in its own `initState`. A test that taps the gear therefore mounts a
+/// screen it never constructed, so the value has to thread through the push
+/// from here. Omitting it fails only the gear test, which is precisely how easy
+/// it is to miss.
 Widget host(PoolLoader loader) => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
-      home: SelectionScreen(loader: loader, userScope: kTestScope),
+      home: SelectionScreen(
+        loader: loader,
+        userScope: kTestScope,
+        accountEmail: kTestAccountEmail,
+      ),
     );
 
 /// The tiers actually rendered, IN RENDER ORDER.

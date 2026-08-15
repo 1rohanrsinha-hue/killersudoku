@@ -47,11 +47,28 @@ import 'package:flutter/material.dart';
 
 import '../app_background.dart';
 import '../app_theme.dart';
+import '../auth/auth_service.dart';
 import '../settings/game_settings_store.dart';
 
 /// The gameplay settings, editable between games.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.accountEmail});
+
+  /// The signed-in account's email, for the ACCOUNT section's read-only row.
+  /// **Tests only** — production passes nothing and it resolves through
+  /// [AuthService].
+  ///
+  /// ⛔ IT EXISTS FOR THE SAME REASON `userScope` DOES (A5), AND IT IS THE SAME
+  /// SHAPE: reading `FirebaseAuth.instance` under `flutter_test` throws, so a
+  /// screen that resolves an identity in `build` is unmountable in a suite that
+  /// has no Firebase app. Optional-nullable, supplied means test, null means
+  /// production.
+  ///
+  /// ⚠️ NULL IS NOT A TESTABLE VALUE HERE. A test cannot use this to simulate a
+  /// signed-in user who has NO email, because null means "resolve it for real".
+  /// That case is unreachable today anyway (email/password is the only
+  /// provider), and the row is hidden when the email is absent or empty.
+  final String? accountEmail;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -68,12 +85,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// drawn "not yet". Splendid draws the same line at this screen.
   GameSettings? _settings;
 
+  /// The account's email, resolved ONCE at mount.
+  ///
+  /// ⛔ RESOLVED IN `initState`, NOT IN `build`, AND THAT IS THE A5 LESSON
+  /// APPLIED RATHER THAN RE-LEARNED. The port source reads
+  /// `FirebaseAuth.instance.currentUser` inside `build` (its
+  /// settings_screen.dart:271). Here that would re-read an identity on every
+  /// rebuild — every switch toggle — and, worse, would throw from `build`
+  /// rather than from mount, where a test can see it plainly.
+  late final String? _accountEmail;
+
   @override
   void initState() {
     super.initState();
+    // ⛔ `??` SHORT-CIRCUITS, so a supplied email means [AuthService] is never
+    // touched. That is what keeps this screen mountable in a suite with no
+    // Firebase app, and it is why the parameter is nullable rather than
+    // defaulted.
+    _accountEmail = widget.accountEmail ?? AuthService().currentUser?.email;
     GameSettingsStore().load().then((s) {
       if (mounted) setState(() => _settings = s);
     });
+  }
+
+  /// Confirms, signs out, and returns to the gate.
+  ///
+  /// ⛔ IT TOUCHES NO STORAGE, AND THE OMISSION IS THE DECISION. Statistics, the
+  /// saved game and settings all stay on the device: a logged-out player is the
+  /// same person signing back in, and their data is waiting under their uid when
+  /// they do. **Only account DELETION clears anything.** *(Splendid draws the
+  /// identical line.)*
+  ///
+  /// ⛔ AND IT DOES NOT ROUTE TO THE LOGIN SCREEN. `signOut` flips
+  /// `authStatusNotifier`, so `AuthGate` has already swapped its child
+  /// underneath; `popUntil` only clears the routes pushed ABOVE the gate (this
+  /// screen, and the game screen when in play). Pushing `LoginScreen` here would
+  /// put a second one on top of the gate's.
+  Future<void> _logout() async {
+    final confirmed = await _confirmLogout();
+    if (confirmed != true) return;
+    if (!mounted) return;
+    // Captured BEFORE the await so no `BuildContext` is reached through an async
+    // gap. The `mounted` check above covers the dialog await, so every context
+    // access is immediately preceded by one with no await in between.
+    final navigator = Navigator.of(context);
+    await AuthService().signOut();
+    if (!mounted) return;
+    navigator.popUntil((r) => r.isFirst);
+  }
+
+  /// ⚠️ THE OPAQUE CARD IS REQUIRED, NOT COSMETIC. M3 takes `AlertDialog`'s
+  /// default background from `surfaceContainerHigh`, which is 15% alpha in the
+  /// wallpaper theme — an unfixed dialog renders as text over the dimmed screen
+  /// with no card at all. Same idiom as the two terminal dialogs and the
+  /// wallpaper dropdown.
+  Future<bool?> _confirmLogout() {
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
+    return showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Log out?',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        content: const Text("You'll need to sign in again."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFD32F2F),
+            ),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Persists [updated], THEN reflects it.
@@ -200,6 +292,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: 'Tint matching digits when a cell is selected',
             value: s.sameNumberHighlight,
             onChanged: (v) => _update(s.copyWith(sameNumberHighlight: v)),
+          ),
+          const SizedBox(height: 24),
+          // ── ACCOUNT (A6) ──────────────────────────────────────────────────
+          //
+          // ⛔ NARROWER THAN THE PORT SOURCE'S, AND EVERY OMISSION IS A LATER
+          // CHUNK RATHER THAN AN OVERSIGHT. Splendid's ACCOUNT section also
+          // carries `Remove Ads` and `Restore Purchases` (both stub dialogs),
+          // and a PRIVACY section holding `Manage consent`. All three are
+          // monetisation and land with that chunk.
+          //
+          // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
+          // INAPPLICABLE HERE, not merely skipped: that row is gated on
+          // `onResetGame != null`, i.e. settings opened DURING a game. Killer's
+          // settings is reachable only from `SelectionScreen`, because
+          // `GameScreen` deliberately has no gear (it reads every setting at
+          // construction, so a mid-game write could not reach the live board).
+          //
+          // ⏸ `Delete Account` IS DELIBERATELY ABSENT AND IS NOT FORGOTTEN. It
+          // is held pending a product decision: Killer shares one Sarus account
+          // with Splendid, so deleting it removes access to BOTH apps, and the
+          // confirmation copy has to say so.
+          const _SectionHeader('ACCOUNT'),
+          // Hidden rather than shown as a placeholder when there is no email.
+          // Unreachable today (email/password is the only provider), and a row
+          // reading "Email: -" is worse than no row.
+          if (_accountEmail != null && _accountEmail.isNotEmpty) ...[
+            _InfoTile(label: 'Email', value: _accountEmail),
+            _Divider(),
+          ],
+          _ActionTile(
+            label: 'Log out',
+            labelColor: const Color(0xFFD32F2F),
+            onTap: _logout,
           ),
         ],
       );
@@ -536,6 +661,94 @@ class _WallpaperThumbnail extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A read-only label/value row: the label on the left, the value right-aligned
+/// and ellipsised.
+///
+/// ⚠️ `Expanded` + `TextOverflow.ellipsis` ON THE VALUE, NOT THE LABEL. The
+/// value is the unbounded one — an email can be arbitrarily long — and without
+/// the ellipsis a long address overflows the row rather than truncating.
+class _InfoTile extends StatelessWidget {
+  const _InfoTile({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w500,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 18, color: cs.onSurface),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A tappable row. [labelColor] marks it destructive.
+///
+/// ⭐ THE CHEVRON IS SUPPRESSED EXACTLY WHEN [labelColor] IS SET, AND THE
+/// COUPLING IS DELIBERATE RATHER THAN INCIDENTAL. A chevron reads as
+/// "navigates onward"; a destructive action does not navigate, it acts. So the
+/// one flag that marks a row destructive is the same flag that removes the
+/// affordance suggesting it is safe to explore. Ported as-is.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.label,
+    this.labelColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color? labelColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w500,
+                  color: labelColor ?? cs.onSurface,
+                ),
+              ),
+            ),
+            if (labelColor == null)
+              Icon(Icons.chevron_right_rounded, color: cs.outline, size: 20),
+          ],
+        ),
       ),
     );
   }

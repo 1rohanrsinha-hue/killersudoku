@@ -56,6 +56,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../auth/auth_service.dart';
 import '../auth/user_scope.dart';
 import '../persistence/saved_game.dart';
 import '../persistence/saved_game_store.dart';
@@ -69,7 +70,12 @@ import 'statistics_screen.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
 class SelectionScreen extends StatefulWidget {
-  const SelectionScreen({super.key, this.loader, this.userScope});
+  const SelectionScreen({
+    super.key,
+    this.loader,
+    this.userScope,
+    this.accountEmail,
+  });
 
   /// The account whose saved game this screen offers to resume. **Tests only** —
   /// production passes nothing and the scope resolves through
@@ -80,6 +86,37 @@ class SelectionScreen extends StatefulWidget {
   /// required parameter would force edits at construction sites that never
   /// mount and so never resolve a scope.
   final String? userScope;
+
+  /// The signed-in account's email, threaded into the [SettingsScreen] push.
+  /// **Tests only** — production passes nothing and it resolves through
+  /// [AuthService].
+  ///
+  /// ⛔ IT EXISTS BECAUSE THE GEAR PUSHES A SCREEN THAT RESOLVES AN IDENTITY.
+  /// `SettingsScreen.initState` reads `AuthService().currentUser`, which throws
+  /// under `flutter_test`, so a test that taps the gear mounts a screen it never
+  /// constructed and cannot supply a seam to. Threading it from here is the same
+  /// fix [userScope] already applies to the `GameScreen` and `StatisticsScreen`
+  /// pushes.
+  ///
+  /// ⛔ BUT IT IS CONSUMED AT THE PUSH, NOT AT MOUNT, AND THAT ASYMMETRY WITH
+  /// [userScope] IS THE POINT RATHER THAN AN INCONSISTENCY. [userScope] is used
+  /// during `initState` (the saved-game read), so it resolves there. This is
+  /// used only when the gear is tapped, so it resolves there. **Resolving it at
+  /// mount was tried and was wrong**: this screen never displays, stores or
+  /// reads the email, so a mount-time read made every unrelated pump of this
+  /// screen depend on Firebase and broke a launch test that has nothing to do
+  /// with settings.
+  ///
+  /// ⭐ THE RULE THAT GENERALISES: resolve an identity WHERE IT IS USED, as
+  /// early as that path allows, and never inside something that swallows. Not
+  /// "resolve everything at mount".
+  ///
+  /// ⚠️ THIS IS THE SECOND IDENTITY VALUE THREADED THROUGH THESE PUSHES, both
+  /// sourced from `FirebaseAuth.currentUser`. A third would justify collapsing
+  /// them into one identity object; two does not, and inventing one inside a
+  /// port commit would be scope creep. **Recorded so the consolidation point is
+  /// recognised when it arrives rather than discovered.**
+  final String? accountEmail;
 
   /// An already-built [PoolLoader], for tests only.
   ///
@@ -214,6 +251,11 @@ class _SelectionScreenState extends State<SelectionScreen>
     // showed an error, which is the exact silent-degradation this must not have.
     // Resolved here it throws synchronously out of `initState`, `pumpWidget`
     // rethrows, and no `catch` in this file can swallow it. See [_scope].
+    // ⛔ AND `accountEmail` IS DELIBERATELY *NOT* RESOLVED HERE. It briefly was,
+    // and that was a read at the wrong layer: this screen never displays, stores
+    // or reads the email — it only hands it to a push that may never happen — so
+    // resolving it at mount made every unrelated pump of this screen depend on
+    // Firebase. It resolves in the gear's builder instead. See [accountEmail].
     _scope = widget.userScope ?? currentUserScope();
     _reloadSavedGame();
     // ⛔ UNAWAITED, AND `initState` IS NOT ASYNC — the framework calls it
@@ -560,7 +602,22 @@ class _SelectionScreenState extends State<SelectionScreen>
                 context,
                 MaterialPageRoute<void>(
                   settings: const RouteSettings(name: 'settings'),
-                  builder: (_) => const SettingsScreen(),
+                  // ⛔ RESOLVED HERE, AT THE PUSH, NOT AT MOUNT — and the
+                  // difference is not stylistic. This is the ONLY path that
+                  // needs the email, so resolving it in `initState` made every
+                  // pump of this screen reach `FirebaseAuth` for a value it
+                  // never uses, breaking tests that have nothing to do with
+                  // settings. `??` short-circuits, so a supplied email never
+                  // touches `AuthService`.
+                  //
+                  // ⚠️ AN UNSEAMED TAP STILL FAILS LOUDLY: there is no
+                  // `try`/`catch` on this path, so the throw reaches the
+                  // framework and the test sees it. The failure moves from
+                  // mount-time to tap-time; it does not go quiet.
+                  builder: (_) => SettingsScreen(
+                    accountEmail:
+                        widget.accountEmail ?? AuthService().currentUser?.email,
+                  ),
                 ),
               ),
             ),

@@ -20,11 +20,19 @@ import 'package:killer_app/screens/settings_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test_scope.dart';
+
 /// The screen under a themed MaterialApp — `selection_screen_test.dart`'s
 /// `host()` shape, minus the loader it has no use for.
+///
+/// ⛔ `accountEmail` IS PASSED EXPLICITLY, NEVER DEFAULTED, for the same reason
+/// every mount in this suite passes a scope: omitting it makes the screen
+/// resolve the identity through `AuthService`, which reads
+/// `FirebaseAuth.instance` and throws with no Firebase app. It is not a
+/// harmless fallback.
 Widget host() => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
-      home: const SettingsScreen(),
+      home: const SettingsScreen(accountEmail: kTestAccountEmail),
     );
 
 /// Pumps the screen on a surface TALL ENOUGH TO LAY OUT THE WHOLE LIST.
@@ -96,13 +104,26 @@ void main() {
       expect(find.text('Dark Mode'), findsOneWidget);
       expect(find.text('WALLPAPER'), findsOneWidget);
 
-      // ⛔ THE REMAINING ABSENCES ARE ASSERTED, NOT ASSUMED. Both are rows
-      // Splendid ships and this screen still drops: `soundEnabled` is the one
-      // field `GameSettings` deliberately lacks, and Killer has no auth to hang
-      // an ACCOUNT section off. A copy-adapt that brought either over would
-      // look finished and do nothing.
+      // ⛔ THE REMAINING ABSENCE IS ASSERTED, NOT ASSUMED. `soundEnabled` is the
+      // one field `GameSettings` deliberately lacks, so the row Splendid ships
+      // is still dropped here. A copy-adapt that brought it over would look
+      // finished and do nothing.
       expect(find.text('Sound & vibration'), findsNothing);
-      expect(find.text('ACCOUNT'), findsNothing);
+
+      // ⭐ THE ACCOUNT HALF, LIVE AS OF A6 — INVERTED RATHER THAN DELETED, the
+      // same treatment the three APPEARANCE assertions above got when their
+      // rung shipped. This line read `findsNothing` under the reason "Killer
+      // has no auth to hang an ACCOUNT section off"; auth landed at A1 to A5
+      // and A6 hung the section. **The absence WAS the claim, so the
+      // falsification is the thing worth keeping visible.**
+      //
+      // ⏸ `Delete Account` IS DELIBERATELY NOT ASSERTED PRESENT. It is held
+      // pending a product decision, so its absence is an open item rather than
+      // a property to pin: asserting `findsNothing` would freeze a state nobody
+      // has chosen to keep.
+      expect(find.text('ACCOUNT'), findsOneWidget);
+      expect(find.text('Log out'), findsOneWidget);
+      expect(find.text(kTestAccountEmail), findsOneWidget);
 
       // ⛔ AND THE `inGame` NOTICE, WHICH IS THE ONE OMISSION THAT COULD LOOK
       // LIKE AN OVERSIGHT: Splendid greys its two budget dropdowns mid-game and

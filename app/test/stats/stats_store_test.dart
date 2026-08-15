@@ -277,4 +277,54 @@ void main() {
       expect((await StatsStore(kTestScope).read(6, Difficulty.hard)).gamesStarted, 0);
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // A6 - clearAll. Pure storage, so it is testable in full even though its only
+  // caller (account deletion) is not.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('clearAll', () {
+    test('wipes every tier on BOTH geometries for this account', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await StatsStore(kTestScope).recordGameStarted(9, Difficulty.medium);
+      await StatsStore(kTestScope).recordGameStarted(6, Difficulty.hard);
+      await StatsStore(kTestScope).recordGameCompleted(
+          9, Difficulty.easy, const Duration(seconds: 120));
+
+      await StatsStore(kTestScope).clearAll();
+
+      // ⛔ BOTH GEOMETRIES ASSERTED. A loop that iterated one size would pass a
+      // 9x9-only check while stranding every 6x6 record on a deleted account.
+      expect((await StatsStore(kTestScope).read(9, Difficulty.medium)).gamesStarted, 0);
+      expect((await StatsStore(kTestScope).read(6, Difficulty.hard)).gamesStarted, 0);
+      final easy = await StatsStore(kTestScope).read(9, Difficulty.easy);
+      expect(easy.gamesCompleted, 0);
+      expect(easy.bestTimeSecs, isNull);
+    });
+
+    test('⭐ leaves ANOTHER account untouched', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await StatsStore(kTestScope).recordGameStarted(9, Difficulty.medium);
+      await StatsStore(kOtherTestScope).recordGameStarted(9, Difficulty.medium);
+
+      await StatsStore(kTestScope).clearAll();
+
+      // The whole reason the key carries a uid: deleting one account must not
+      // touch a second account's data on the same device.
+      expect((await StatsStore(kTestScope).read(9, Difficulty.medium)).gamesStarted, 0);
+      expect(
+        (await StatsStore(kOtherTestScope).read(9, Difficulty.medium)).gamesStarted,
+        1,
+        reason: 'a second account on the device keeps its statistics',
+      );
+    });
+
+    test('is a no-op on keys that were never written', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      // Iterating Difficulty.values means beginner and expert are removed too,
+      // and the shipped pool never writes either. Removing an absent key must
+      // be harmless rather than throwing.
+      await StatsStore(kTestScope).clearAll();
+      expect((await StatsStore(kTestScope).read(9, Difficulty.expert)).gamesStarted, 0);
+    });
+  });
 }
