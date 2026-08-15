@@ -176,3 +176,44 @@ the stats rung landed, and a best time per (grid size, tier) is recorded.
 ⚠️ **THIS READ *"the concept's only home in the design docs is `docs/GAME_SCREEN_DESIGN.md` §1.3 (among the deliberately-absent fields) and §8.1 (excluded from the chunk)"*, AND THAT ENUMERATION WAS BOTH STALE AND INCOMPLETE:** §1.3 listed `_paused` / `_stopwatch` / `_ticker` as absent until the timer rung shipped them and this commit deleted the entry; §8.1 was narrowed to the LIFECYCLE trigger at `df55d56`; and it never counted §0's own out-of-scope list, which names pause as well. ⛔ **IT IS STATED AS A PROPERTY NOW RATHER THAN AS A LIST OF SITES, because the list is the part that went stale.**
 
 ✅ **THE OBSERVER IS BUILT, AND ALL THREE THINGS IT WAS OWED TO ARE NOW DONE.** This read *"`WidgetsBindingObserver` is **still** deliberately not mixed in … so `didChangeAppLifecycleState` never fires"*, and listed the **LIFECYCLE AUTO-PAUSE**, **autosave-on-background** and **`PrefsSeenStateStore.flush()`** as the three things waiting on it.
+
+---
+
+## 7. The auth rung (A1 to A6)
+
+*(CLAUDE.md carries the live rules and the current state, including what is still HELD. This section is the narrative: the commits, and the three findings the rung produced about its own process.)*
+
+### 7.1 The commits
+
+| step | SHA | what landed |
+|---|---|---|
+| A1 | `af7a96e` | Firebase init, the debug emulator attach, `initAuthState`, `auth_state.dart`. Killer registered into Splendid's existing project `sudoku-b934f` as two additional apps. |
+| A2 | `cc83bda` | `auth_service.dart`, `user_scope.dart`, `profile_service.dart`, against the SHARED `users/{uid}` collection, plus the `signupApp` marker. |
+| A3 | `feb5a82` | `login_screen.dart`, `welcome_screen.dart`, `app_identity.dart`. Fraunces dropped; the wordmark routed through `kAppDisplayName`. |
+| A4 | `ab090be` | `auth_gate.dart` and its four inner screens; `home:` became `AuthGate`; `widget_test` 6 tests became 9. |
+| A5 | `836be45` / `656c83e` / `d137fa3` | the uid scope seam: prediction locked blind, implementation, result doc. |
+| A6 | `9af7afe` | settings ACCOUNT section (Email row, Log out), `_ActionTile`, `_InfoTile`, `StatsStore.clearAll`. Delete flow HELD. |
+
+### 7.2 Two forced adaptations worth remembering
+
+**`auth_state.dart` moved from A2 into A1**, because `main()` calls `initAuthState()` and A1's scope was the Firebase init plus that call. It imports only `firebase_auth` and `foundation`, so it was never gated on the shared-collection question that held A2.
+
+**`cloud_firestore` landed in A1 rather than A2**, because the ported emulator attach calls `useFirestoreEmulator`. Deferring it would have cost a second pubspec commit and a second iOS build.
+
+### 7.3 The A5 three-strike finding
+
+Every measurement of A5's test surface came back too small, three times, and each correction came from a scripted sweep rather than from re-reading. The prediction under-counted test-body edits (7 assumed passive, 34 real, which falsified P1). The implementation under-counted mount sites (5 inventoried, 8 live). And neither count could have caught the third class: 3 tests carrying 4 stale key literals that passed while exercising nothing, because absent and corrupt both read as the zero record. Scored in full in `docs/auth_scope_seam_result.md`.
+
+### 7.4 A6's three rounds on one seam, and why round 3 was a different kind of mistake
+
+A6's `accountEmail` seam took three gate runs to settle, and the rounds were not the same error repeated:
+
+- **Round 1** missed the navigation-reached mount: a test tapping the gear mounts `SettingsScreen` through a production push, which no construction-site grep lists.
+- **Round 2** was the same class, corrected by counting mount PATHS instead of construction SITES.
+- **Round 3 was not an enumeration failure at all.** The fix threaded the email from `SelectionScreen.initState`, which made a screen resolve an identity it never displays, stores or reads, purely to hand to a push that may never happen. That broke a launch test with nothing to do with settings. **A complete sweep would not have caught it**, because the defect was the layer the fix was applied at, not a site the sweep missed.
+
+The resolution moved into the gear's builder and `SelectionScreen` dropped the field entirely. `widget_test` needed no change: it passed because production stopped doing the wrong thing.
+
+### 7.5 The deletion-website recon
+
+Splendid's `web-deletion/` is a self-contained static page pinned to `sudoku-b934f`, deleting the Firestore doc then the Auth user, client-side, with no Cloud Functions anywhere in that repo. Because Killer shares the project and the collection, **it already handles Killer accounts with zero mechanism change**. Two facts that reshaped the decision: the URL AdMob actually references is `/privacy.html`, NOT the deletion page; and the deletion URL is registered nowhere yet, since nothing has been submitted to either store. So editing the page's content costs a `firebase deploy` and no re-registration.

@@ -16,13 +16,17 @@
 // thing the moment the app is renamed, with no way to tell them apart after the
 // fact. The two look similar and are opposites. See its own doc comment.
 //
-// ⚠️ NOT YET THE ONLY SITE, AND THAT IS DELIBERATE FOR NOW.
-// `screens/selection_screen.dart` still carries its own 'Killer Sudoku' literal
-// under the same TODO(amit). Repointing it here is a one-line follow-up,
-// DEFERRED TO A7 (this rung's docs pairing) rather than folded into the commit
-// that introduced this const, because that screen is shipped and
-// device-verified and a screen-porting commit has no business editing it.
-// Until that lands, a rename is two edits, not one.
+// ⭐ IT IS NOW THE ONLY SITE, AND A RENAME IS GENUINELY ONE EDIT. This read
+// *"NOT YET THE ONLY SITE ... `screens/selection_screen.dart` still carries its
+// own 'Killer Sudoku' literal ... Until that lands, a rename is two edits, not
+// one."* A7 landed it: the selection screen's wordmark reads this const, so the
+// two user-visible wordmarks (the login screen's and the selection screen's)
+// resolve from here.
+//
+// ⚠️ THE DEFERRAL WAS DELIBERATE AND IS WORTH KEEPING VISIBLE: the repoint was
+// held out of A3 because that screen is shipped and device-verified, and a
+// screen-PORTING commit had no business editing it. It landed in the docs
+// pairing instead, where it is the only production line in the commit.
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// The app's name as the player sees it.

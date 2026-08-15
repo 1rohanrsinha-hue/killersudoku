@@ -60,13 +60,32 @@ class PrefsSeenStateStore implements SeenStateStore {
 
   /// Where the blob lives.
   ///
-  /// ⚠️ DEVICE-GLOBAL, NOT uid-SCOPED — because Killer has no auth yet, so
-  /// there is no uid to scope by. Seen-state becomes ACCOUNT-owned when cloud
-  /// sync lands (Phase 4), and that migration is a one-time key rename
-  /// (`killer_seen_state` -> `killer_seen_state_{uid}`), NOT data loss.
-  /// Recorded here so Phase 4 meets the decision rather than rediscovering it.
-  /// *(Splendid draws the same line deliberately: stats and active-game are
-  /// per-uid; settings, pool and ad-frequency are device-global.)*
+  /// ⛔ DEVICE-GLOBAL BY DECISION, AND IT STAYS THAT WAY. This read
+  /// *"DEVICE-GLOBAL, NOT uid-SCOPED — because Killer has no auth yet, so there
+  /// is no uid to scope by. Seen-state becomes ACCOUNT-owned when cloud sync
+  /// lands (Phase 4), and that migration is a one-time key rename
+  /// (`killer_seen_state` -> `killer_seen_state_{uid}`)"*. **All three of those
+  /// premises are now false**, and each died to a different thing:
+  ///
+  ///   "no auth yet"     auth landed (the A1 to A6 rung): `requireAuth` is true,
+  ///                     `AuthGate` is the app root, and a uid exists.
+  ///   "Phase 4"         decision 6 removed cloud sync from scope PERMANENTLY.
+  ///                     There is no phase in which it lands.
+  ///   the key rename    was decided AGAINST. Seen-state is a serve-history
+  ///                     CACHE, not account data, so it is device-global on
+  ///                     purpose rather than for want of a uid.
+  ///
+  /// ⭐ THE CONSEQUENCE A FUTURE READER NEEDS: seen-state SURVIVES a sign-out,
+  /// a sign-in as somebody else, and an account deletion. A second account on
+  /// the same device continues the first one's serve order rather than starting
+  /// fresh, and that is intended — the pool is a device asset and the record is
+  /// "has this device shown this puzzle", not "has this person solved it".
+  ///
+  /// ⛔ SO DO NOT ADD A uid HERE, and do not add it to account deletion's
+  /// teardown either. The stores that ARE account-owned (`StatsStore`,
+  /// `SavedGameStore`) carry the uid; this one deliberately does not.
+  /// *(Splendid draws the same line: stats and active-game are per-uid;
+  /// settings, pool and ad-frequency are device-global.)*
   ///
   /// ⚠️ The `killer_` prefix is HYGIENE, NOT CORRECTNESS. Killer and Splendid
   /// ship under different bundle ids (`com.sarus.killer_app` vs
@@ -110,8 +129,13 @@ class PrefsSeenStateStore implements SeenStateStore {
   /// Writes any pending changes NOW, and is awaitable.
   ///
   /// ⚠️ DELIBERATELY NOT ON THE INTERFACE. `SeenStateStore` is synchronous and
-  /// gains no `Future`-returning method; this is concrete-class API, for a
-  /// Phase 4 lifecycle handler to call on `AppLifecycleState.paused`.
+  /// gains no `Future`-returning method; this is concrete-class API, called by
+  /// `SelectionScreen`'s lifecycle handler on `AppLifecycleState.paused`.
+  ///
+  /// ⚠️ IT SAID *"for a Phase 4 lifecycle handler to call"*, WHICH WAS WRONG
+  /// TWICE: that handler EXISTS (the persistence rung built it, on the screen
+  /// that owns this store), and there is no Phase 4 — decision 6 removed cloud
+  /// sync permanently, as [storageKey] above now records.
   ///
   /// ⚠️ THE RESIDUAL, STATED RATHER THAN DEFENDED AGAINST: a hard kill inside
   /// the debounce window with no pause event loses the last stamps. The cost is

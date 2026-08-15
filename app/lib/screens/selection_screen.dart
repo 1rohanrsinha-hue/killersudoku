@@ -56,6 +56,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../app_identity.dart';
 import '../auth/auth_service.dart';
 import '../auth/user_scope.dart';
 import '../persistence/saved_game.dart';
@@ -503,7 +504,12 @@ class _SelectionScreenState extends State<SelectionScreen>
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Killer Sudoku',
+                  // ⭐ THE CONST, NOT A LITERAL, AS OF A7. Both wordmarks the
+                  // player can see — this one and the login screen's — now
+                  // resolve from `app_identity.dart`, so the pending rename is
+                  // one edit. The `TODO(amit)` above still stands: the NAME is
+                  // undecided, only its single source is settled.
+                  kAppDisplayName,
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 28,

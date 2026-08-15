@@ -7,15 +7,28 @@
 // with it; the entity names and the excluded sections do not.
 //
 // ⛔ GAMEPLAY ONLY, AND EVERY OMISSION IS A DECISION RATHER THAN A STUB.
-// Splendid's screen also carries APPEARANCE (dark mode), WALLPAPER, a
-// "Sound & vibration" tile, CURRENT GAME, ACCOUNT and PRIVACY. Each is out for
-// its own reason, and none of them is merely unwritten: `GameSettings` carries
-// FIVE fields and no `darkMode`, `wallpaper` or `soundEnabled` — restoring
-// appearance means an await before `runApp`, which `main.dart` records as the
-// black-screen-before-first-frame hazard, and the wallpaper JPGs are not
-// shipped at all — and Killer has no auth, no IAP and no UMP consent to hang
-// the remaining sections off. ⚠️ A tile whose setting has no consumer is
-// exactly the stub `GameSettings`' own header forbids.
+// ⚠️ THIS BLOCK LISTED SIX SECTIONS AS OUT, AND THREE OF THEM HAVE SINCE
+// LANDED. It read that Splendid "also carries APPEARANCE (dark mode),
+// WALLPAPER, a 'Sound & vibration' tile, CURRENT GAME, ACCOUNT and PRIVACY",
+// each out for its own reason, "and Killer has no auth, no IAP and no UMP
+// consent to hang the remaining sections off". APPEARANCE and WALLPAPER shipped
+// with the appearance rung; ACCOUNT shipped at A6, because auth landed.
+//
+// ⛔ WHAT IS STILL OUT, AND WHY EACH IS OUT FOR A DIFFERENT REASON:
+//
+//   Sound & vibration  `GameSettings` has no `soundEnabled` field. The applause
+//                      rung shipped win audio with NO toggle deliberately: the
+//                      phone's mute switch is the control.
+//   CURRENT GAME       structurally inapplicable, not skipped. Its "Reset
+//                      current game" row is gated on settings opened MID-GAME,
+//                      and Killer has no mid-game entry point (see below).
+//   PRIVACY            UMP consent, which is monetisation-chunk work.
+//   Remove Ads /       likewise monetisation. Splendid hangs both off its
+//   Restore Purchases  ACCOUNT section; Killer's carries only the identity rows.
+//
+// ⏸ AND `Delete Account` IS HELD, NOT OMITTED — see the ACCOUNT section below.
+// ⚠️ A tile whose setting has no consumer is exactly the stub `GameSettings`'
+// own header forbids, which is why none of the above is stubbed in early.
 //
 // ⛔ NO `inGame` FLAG, AND THAT IS WHY THE DROPDOWNS ARE ALWAYS LIVE.
 // Splendid's screen is reachable MID-GAME, so it takes an `inGame` flag,
