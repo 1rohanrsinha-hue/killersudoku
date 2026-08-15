@@ -44,3 +44,65 @@ header was replaced, and this is where it is recorded.**
 ⚠️ **"See the pool-exhaustion block above" in PG1 and "not here" in PG4 both point back at `CLAUDE.md`,
 where these rows used to live.** They are left as written rather than rewritten, per the
 quote-old-state convention — the pool-exhaustion block is in `CLAUDE.md`'s pre-generation section.
+
+---
+
+## 2. The Hard-yield run — the run record
+
+*Moved from `CLAUDE.md`'s "The Hard-yield run — what it settled" in commit 2. The four FINDINGS
+stayed in `CLAUDE.md` — the profile inversion, the rung-6 falsification, the Easy/Beginner
+givens-free wall, and the standing unattributable-stall constraint. What moved is the run's
+parameters, its superseded projection, and its bar-by-bar tally.*
+
+Stage 1 (100 Hard-profile candidates) and Stage 2 (4,000 per profile Easy/Medium/Hard, paired seed 20260801) both ran, scored against the LOCKED blind prediction (`docs/hard_yield_prediction.md`, `17f3246`). The four findings that change what a future session does:
+
+⚠️ **THE PROJECTION, SUPERSEDED BY PG3 ACTUALLY RUNNING.** The buildability bullet carried this
+forward estimate, which is kept as the record of what was projected and is no longer the number to
+use: *"PROJECTED (not measured): ~158,000 candidates for the 4,000-Hard target (band ~142k–174k),
+over-delivering Medium, ~70 min single-threaded. No run at that scale has been taken; PG3
+confirms."* **PG3 has since run to target on all six buckets**, so the actual fill replaces the
+estimate; `docs/POOL_PROVENANCE.md` holds the real parameters.
+
+⚠️ **SCORING DISCIPLINE — THE BAR-BY-BAR TALLY.** *"four bars stand FALSIFIED and the good news
+does not rescue them.** B1c, B2b, B2c falsified; the headline is N/A (zero Hard-profile keepers, no
+rate exists). B1a, B2a, B2d held; B1b half-scored (median held, p99 never measured)."* ⛔ **The
+RULE that tally illustrates stayed in `CLAUDE.md`** — "would have cleared it" is not "passed", and
+conflating them is retroactive re-scoring.
+
+---
+
+## 3. The givens sweep — the run record and the scored bars
+
+*Moved from `CLAUDE.md`'s "THE GIVENS SWEEP — RAN AND SCORED" in commit 2. The DECISION it produced
+(9×9 Easy ships at N=12), the no-givens-on-Medium-or-Hard rule, the 9×9-only caveat and the
+Beginner-unreachable finding all stayed in `CLAUDE.md`.*
+
+**N ∈ {0, 4, 8, 12, 16}, Easy profile throughout, seed 20260729, T=500 per column** (N=0 wall-bounded — see below). Phase A `engine/tool/givens_sweep_draw.dart` → Phase B CP-SAT (`spike/cpsat/run_hard_yield.py` + `model.py`, both UNCHANGED — sweep rows are a verified superset of HY's) → Phase C `engine/tool/hard_yield_grade.dart` (UNCHANGED). ⚠️ **N=20 was SKIPPED on the aesthetic-ceiling call** (20 givens stops reading as Killer), so **B1c is reported "not reached in range" and NOT scored.** Run output is gitignored; every row regenerates from the recorded seed.
+
+✅ **THE N=0 ANCHOR CLEARED, STARK — so the N>0 columns are ANCHORED, not merely collected.** 30 uniques: **9 solved, 21 stalled. Nothing below rung 3** (1×r3, 3×r4, 5×r5), **zero Beginner and zero Easy keepers**, stalls barely-started at **median 79 of 81 cells empty** — reproducing HY's rung-3 floor and stall signature. Uniqueness half: **19.2% reached zero givens vs HY's 20.5%.** The dig harness did NOT alter the population. ⚠️ **STATE THE n HONESTLY: it cleared on NINE solved rows.** A floor is a CATEGORICAL claim ("nothing below rung 3"), which a thin sample can establish where a distribution could not — that is why it clears. It was **deliberately not widened**, and a future reader wanting a *distribution* at N=0 must run more, not cite this.
+
+**THE BARS, held-or-falsified, NEVER MOVED:**
+
+- ⚠️ **B1a — SPLIT, and the falsified half STANDS.** Non-increasing clause **HELD**: median hardest-rung-required **5 → 4 → 2 → 2 → 2** across N=0/4/8/12/16. Strict-decrease sub-clause **FALSIFIED**: median(8) = median(16) = 2, and 2 is not greater than 2. **Scored as written; the favourable endpoints-only reading of "across the 0→8→16 span" (5 > 2, which would pass) was available and DECLINED.** ⛔ **DO NOT UPGRADE THIS TO "B1a HELD" ANYWHERE.** The mechanism is an EXPLANATION, not an excuse: the median **saturated at the rung-2 floor by N=8** because Beginner (rungs 0–1) is empty, so it cannot drop below 2. The dial works; the bar as written still fails.
+- ✅ **B1b — HELD overwhelmingly.** Easy is **99.8% at N=16** (499/500) against a committed ≥15%.
+- ⬜ **B1c — NOT SCORED** (N=20 skipped). **Standing measurement: Beginner is 0% across all 2,030 uniques**, every column. This is the evidence that settles **Easy-only for v1**.
+- ✅ **B1d — HELD.** Three clean modal bands: **Hard at N=0, Medium at N=4, Easy at N≥8.** Beginner has no band — anticipated by the prediction's own `{Beginner?, …}` question mark, so its absence does not falsify. ⚠️ **The usable targeting range is N=0–8**; above 8 the population saturates Easy (N=12 and N=16 are redundant with each other).
+
+✅ **BAR 2 AFFORDABILITY — HELD; no PG0-shaped surprise this time.** The dig terminates, cost inverts toward low N (median dig 10.9 ms at N=16 → 265.7 ms at N=4 → 1,367 ms at N=0), and there is **no budget-resistant tail**: DigExhausted was 0% at N=8/12/16 and **~1.2% at N=4**, itself a **single-pass upper bound** (`--dig-max-passes 1`, chosen so the four streams stay nested). N=4's one censored dig-removal **decided clean under CP-SAT** — `SearchAbandoned` keeps the given, so the worst case is one extra given, never an ambiguous puzzle. **Cross-solver evidence: 2,030 adjudications 100% unique, 0 cap hits, 1,940 solved rows cell-identical, 0 rung-agreement disagreements.**
+
+---
+
+## 4. The 6×6-Easy givens-free confirm — the run record
+
+*Moved from `CLAUDE.md`'s "THE 6×6-EASY GIVENS-FREE CONFIRM" in commit 2. Its four BINDING rules
+stayed in `CLAUDE.md` (all three 6×6 tiers from one no-givens draw; the dig is 9×9-Easy-only; no
+6×6 givens sweep; 9×9 Easy unchanged at N=12), as did the non-transfer of the profile inversion and
+the wider-stall caution.*
+
+⭐ **6×6 EASY SHIPS GIVENS-FREE — a HARNESS RULE SETTLED BY MEASUREMENT, and the fork was bound in the prediction BEFORE any number existed** (`docs/six_by_six_easy_prediction.md`, locked blind at `85e20d6`). 500 Easy-profile candidates, seed 20260802, **givens-free**; CP-SAT adjudicated; our `Grader` tiered. **23 of 85 uniques (27.1%) graded Easy at 21.7 candidates per keeper.** E1, E2 (all six rows) and E3 held; gates green — 0 cap hits, 85/85 solutions cell-identical, 76/76 boards identical, 0 contradictions, 0 rung disagreements.
+
+**The solved ladder behind the rung-3-floor finding:** r1 **0**, r2 **23**, r3 **30**, r4 **17**, r5 **6** — the 23 at rung 2 printed as its own histogram row so *"no floor"* is a MEASUREMENT, not an inference from a healthy Easy count.
+
+⚠️ **A HELD BAR DID NOT LAUNDER A FALSIFIED PRIOR.** The 6×6 unique rate was predicted HIGHER than 9×9's 20.5% and measured **LOWER at 17.0%** (~2.1 SE). E3's 21.7 is ~3× its own ~4–8 central estimate and clears only because the bar was set loose. **Density helps the ladder fire; it does not raise the unique rate** — the same predicted sentence produced the run's best call and its worst.
+
+**Tooling:** phase A `hard_yield_draw.dart` gained `--grid-size` (`7b69131`, default 9); phases B and C **UNCHANGED**. **The default 9×9 stream was proven un-perturbed** — the existing on-disk column regenerated and diffed empty under an eleven-field wall-clock mask that was itself audited. Output gitignored; every row regenerates from seed 20260802.
