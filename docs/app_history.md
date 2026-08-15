@@ -109,3 +109,70 @@ moved is the commit story, the quoted old state, and the scored bars.*
 ⛔ **THE TWO RULES THOSE DEFECTS ESTABLISHED — the synchronous deep copy, and `_restartClock`
 zeroing the offset — STAYED IN `CLAUDE.md` as live invariants.** This section is the record of how
 they were found, not the statement of the rules.
+
+---
+
+## 4. The applause rung
+
+*Moved from `CLAUDE.md` in commit 4. ⛔ **The rung's LIVE decisions stayed there** — the
+`ctx:`-on-`play()` Android correctness fix, `respectSilence` as the mute-switch mechanism, audio
+being unable to throw into the win, the lazily-built player, the absence of an in-app toggle, and
+the standing "never been heard on a device" open item.*
+
+### 4.1 The two commits and the asset
+
+`b56acbe` landed the dependency and the asset INERT (`audioplayers: ^6.7.1`, Splendid's exact `applause.mp3` copied byte-identical at md5 `d38d19364e9222a777bf1a58468b1a82`, ~3 s, declared with ONE directory-form entry because `assets/sounds/` is flat); `f2a1019` wired it.
+
+### 4.2 The probe that set the shape
+
+⚠️ **THE PROBE IS THE REASON THIS SHAPE IS WHAT IT IS, AND IT COST THREE ROUNDS: v1 measured its own `await` rather than production's `unawaited` and deadlocked; v2 revealed the Android ordering hazard; only v3 ran the shipping shape green.** It was deleted after, per confetti-probe discipline — nothing of it entered the repo.
+
+---
+
+## 5. The stats rung
+
+*Moved from `CLAUDE.md` in commit 4. ⛔ **Every live stats rule stayed there** — the static
+device-global key, the corrupt-read-as-zero behaviour, `recordGameCompleted` deciding the stored
+best and `isNewBest` in one expression, the rows derived from `availableBuckets()`, the envelope's
+two new fields and its relaxed version gate, and the win-path coupling flagged to
+`SELECTION_SCREEN_DESIGN.md` §12 item 10.*
+
+### 5.1 The commits, and the ST3 that does not exist
+
+⭐ **THE STATS RUNG — THE STORE, THE WRITE, THE SCREEN AND THE ENTRY POINT, IN FIVE CODE COMMITS, WITH THE DESIGN AND BOTH PREDICTION DOCS COMMITTED FIRST.** `docs/STATS_SCREEN_DESIGN.md` (`71234ba`) is the design; `docs/stats_best_time_prediction.md` (`d5d285f`, bars E1–E14) and `docs/stats_checkwin_async_prediction.md` (`136f924`, bars C1–C10) were locked BLIND before any stats code existed, and `docs/stats_checkwin_async_result.md` scores the second. Then: **ENV** (`d202b52`) the envelope, **ST1** (`6959f9f`) the store, **ST2** (`98bd3ea`) the write, **ST4** (`2c6ed47`) the screen, **ST5** (`a02d7c2`) the entry point. ⛔ **ST3 DOES NOT EXIST — IT WAS ABSORBED INTO ST2**, because a `_isNewBestTime` that ST2 assigns and only a later commit reads is a field nothing reads, which `unused_field` reports as a warning; **measured with a throwaway probe, and `// ignore:` was declined.** `docs/STATS_SCREEN_DESIGN.md` §8's ST3 row is superseded.
+
+### 5.2 The locked bar the async conversion cost
+
+⚠️ **AND IT COST A LOCKED BAR: C8 IS FALSIFIED AS WRITTEN, WITH THE PROPERTY PRESERVED.** `_playApplause()` is still `unawaited` at its one call site — but C8's named audio-dead test asserted the win COMPLETING as its proof, and that went red for a reason with nothing to do with audio. **Mocking prefs to green it was available and was DECLINED**; the test was re-isolated onto the audio property alone and **can no longer catch an `await` on `_playApplause()`**, because that stall and the stats stall park the same method identically. **The coverage was lost to the conversion, not to the rewrite.**
+
+---
+
+## 6. The screen-gaps list, and how it was falsified
+
+*Moved from `CLAUDE.md` in commit 4. This is the "what the screen still does not do" list and the
+pause paragraph, both of which had become mostly a chain of records of their own falsification.*
+⛔ **What stayed in `CLAUDE.md` is every item still OWED or still TRUE** — the game-over dialog's
+missing new-game exit, the absence of ads and the deliberate cut of haptics, the
+`SingleTickerProviderStateMixin` still scoped to `_shakeController` alone, no game-state type
+holding an elapsed value, pause being anchored in no design doc, what the lifecycle observer does
+on each leg, the unscored `paused` bar, and the Android fires-mid-ad trap.
+
+### 6.1 The gaps list, as it stood before the persistence and stats rungs
+
+⚠️ **THIS CLAUSE HAS BEEN FALSIFIED TWICE AND IS NOW SCOPED TO ONE DIALOG RATHER THAN BOTH:** it read "no new-game OR BACK navigation", `913f15b` narrowed it to "no new-game navigation" once the UNGATED close button proved back-nav already worked through `Navigator.maybePop`, and `c850ae5` took the win dialog's half.
+
+⭐ **THIS READ *"`_persist()` is CALL-WIRED AND BODY-EMPTY, so nothing auto-saves and resume does not work"* — THE PERSISTENCE RUNG RETIRED IT: `_persist()` has a body, every mutating path autosaves, and RESUME WORKS.**
+
+⚠️ **SUPERSEDED — THIS LIST OPENED "there is no timer" AND CARRIED A WHOLE SENTENCE OFF IT:** *"**"NO TIMER" MEANS NO TRACKING, NOT MERELY NO CLOCK ON SCREEN** — verified against source: `game_screen.dart` carries no stopwatch, ticker or elapsed field."* **All three of those nouns now exist** (`_stopwatch`, `_ticker`, `_elapsed`).
+
+⭐ **AND THE STATS HALF CLOSED TOO.** The list read *"`_persist()` is still body-empty and nothing
+writes a stat, so what is owed is now PERSISTENCE plus a stats store"*. Persistence landed, then
+the stats rung landed, and a best time per (grid size, tier) is recorded.
+
+### 6.2 The pause paragraph, as it stood before the timer and persistence rungs
+
+⛔ **PAUSE IS BUILT — AND THIS PARAGRAPH SAID THE OPPOSITE UNTIL THE TIMER RUNG.** It read *"**PAUSE IS AN ABSENCE, NOT AN ORPHAN** … There is no `_paused`, no overlay and no handler anywhere in `app/lib`"*, and **all three of those now exist** (`_paused`, `_pauseOverlay`, `_onPause`/`_onResume`). The absence-vs-orphan distinction it drew is kept as the record of a question that is now moot, not as current state.
+
+⚠️ **THIS READ *"the concept's only home in the design docs is `docs/GAME_SCREEN_DESIGN.md` §1.3 (among the deliberately-absent fields) and §8.1 (excluded from the chunk)"*, AND THAT ENUMERATION WAS BOTH STALE AND INCOMPLETE:** §1.3 listed `_paused` / `_stopwatch` / `_ticker` as absent until the timer rung shipped them and this commit deleted the entry; §8.1 was narrowed to the LIFECYCLE trigger at `df55d56`; and it never counted §0's own out-of-scope list, which names pause as well. ⛔ **IT IS STATED AS A PROPERTY NOW RATHER THAN AS A LIST OF SITES, because the list is the part that went stale.**
+
+✅ **THE OBSERVER IS BUILT, AND ALL THREE THINGS IT WAS OWED TO ARE NOW DONE.** This read *"`WidgetsBindingObserver` is **still** deliberately not mixed in … so `didChangeAppLifecycleState` never fires"*, and listed the **LIFECYCLE AUTO-PAUSE**, **autosave-on-background** and **`PrefsSeenStateStore.flush()`** as the three things waiting on it.
