@@ -17,17 +17,24 @@
 // into the private State — the painter is the screen's observable output, and
 // the same `painterOf` trick sudoku_grid_test established.
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/board/grid_colors.dart';
 import 'package:killer_app/board/grid_painter.dart';
 import 'package:killer_app/board/sudoku_grid.dart';
+import 'package:killer_app/persistence/saved_game.dart';
+import 'package:killer_app/persistence/saved_game_store.dart';
 import 'package:killer_app/screens/game_controls.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/number_pad.dart';
 import 'package:killer_app/screens/win_confetti.dart';
 import 'package:killer_engine/engine.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 /// ⭐ THE BOARD'S SIDE ON A 375x667 SURFACE — PINNED IN G3b, REPRODUCED IN G3d.
 ///
@@ -1799,6 +1806,251 @@ void main() {
           reason: 'no photo to darken — the tint would just dim the board');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PERSISTENCE COMMIT 2 — _persist() WIRED THROUGH TO THE STORE
+  //
+  // ⛔ THESE LIVE HERE, NOT IN app/test/persistence/, BECAUSE THE FIXTURE DOES.
+  // `solvedPuzzleFor` / `hostSolved` are this file's private helpers and are the
+  // ONE verified full-cover win fixture (its own group above asserts the grid is
+  // a valid Latin square with boxes and that every cage sums). Hand-rolling a
+  // second full-cover fixture next to the persistence tests would be a parallel
+  // copy of a thing that has a single source of truth — a drift surface this
+  // project refuses. If persistence tests ever need these helpers elsewhere,
+  // EXTRACTING them is its own commit; duplicating them is never the answer.
+  //
+  // ⚠️ WHAT IS ASSERTED HERE IS WIRING, NOT FIDELITY. The envelope's element-wise
+  // round trip is saved_game_test.dart's job and the store's null/clear contract
+  // is saved_game_store_test.dart's. What neither can see is whether a move
+  // reaches the store at all, whether a terminal move is withheld, and whether a
+  // replay clears — three claims that only exist once the screen is driven.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('persistence — _persist wired', () {
+    final config = GridConfig.six();
+
+    testWidgets('a move produces a loadable save carrying the digit',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      // ⭐ TWO BLANKS, SO THE MOVE CANNOT WIN. Filling the only blank would trip
+      // the terminal guard and assert the OPPOSITE of this test.
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+      expect(await SavedGameStore.load(), isNull,
+          reason: 'precondition: nothing is saved before the first move');
+
+      final digit = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, digit);
+
+      final saved = await SavedGameStore.load();
+      expect(saved, isNotNull, reason: 'the move reached the store');
+      expect(saved!.board.valueAt(4, 4), digit,
+          reason: 'the saved board carries the digit that was entered');
+      expect(saved.difficulty, Difficulty.medium);
+      // ⭐ THE CAGES RIDE WITH THE BOARD — invariant #5, at the wiring level.
+      // Asserted against the FIXTURE's own count rather than a literal, because
+      // `_rowChunkCover` emits contiguous runs and not one cage per row.
+      expect(saved.puzzle.cages.length, f.puzzle.cages.length);
+      expect(saved.undo, isNotEmpty,
+          reason: 'the move pushed an undo entry, which rides along too');
+    });
+
+    testWidgets('⛔ a WINNING move does not persist', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      await tester.pumpWidget(hostSolved(f, blank: const (0, 0)));
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(0, 0));
+
+      // ⛔ THE ASSERTION IS THE ABSENCE OF THE SAVE, NEVER `_completed`. The flag
+      // is the guard's INPUT; the null is the guard actually working. Asserting
+      // the flag would pass even if the save were written anyway — which is the
+      // precise failure being excluded: a won board offered back as resumable.
+      expect(await SavedGameStore.load(), isNull,
+          reason: 'a won board must never be written as a resumable position');
+    });
+
+    testWidgets('replay clears the save', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      // Three blanks: one to make a real move, two more so the losing digits
+      // have somewhere to go without completing the grid.
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3)], mistakeLimit: 2),
+      );
+
+      // A correct move first, so a save exists to be cleared.
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(1, 1));
+      expect(await SavedGameStore.load(), isNotNull,
+          reason: 'precondition: a save exists before the replay');
+
+      // Lose, to raise the game-over dialog that carries the replay action.
+      for (final (r, c) in const [(2, 2), (3, 3)]) {
+        final right = f.solution.valueAt(r, c);
+        await tester.tapAt(cellCentre(tester, config, r, c));
+        await tester.pump();
+        await tapDigit(tester, right == 1 ? 2 : 1);
+      }
+      expect(find.text('Play this again'), findsOneWidget,
+          reason: 'precondition: the game-over dialog is up');
+
+      // ⚠️ THE REAL UI PATH, not a reach into the State. `playAgain` in the
+      // replay group is scoped to that group, so the same two lines are inlined
+      // rather than a second named helper being introduced.
+      await tester.tap(find.text('Play this again'));
+      await tester.pumpAndSettle();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(SavedGameStore.storageKey), isNull,
+          reason: 'the replay path clears rather than saving a fresh position');
+    });
+
+    // ══════════════════════════════════════════════════════════════════════
+    // THE ALIASING CERTIFICATION
+    //
+    // ⛔ THE THREE TESTS ABOVE PASS THROUGH THE RACE WINDOW WITHOUT EXERCISING
+    // IT, AND WOULD PASS IDENTICALLY IF `_persist` WENT BACK TO HANDING OVER
+    // LIVE REFERENCES. `SavedGameStore.save` awaits `getInstance()` BEFORE it
+    // calls `jsonEncode`, so a save that captured live state would serialise
+    // whatever the board holds at ENCODE time, not at CALL time. Under normal
+    // driving every `pumpAndSettle` drains that window before the next input,
+    // so nothing observes it.
+    //
+    // ⭐ THIS TEST HOLDS THE WINDOW OPEN. A parking store makes `getAll()` —
+    // the method `getInstance()` actually awaits, confirmed against
+    // shared_preferences 2.5.5's `_getSharedPreferencesMap` — block on a
+    // Completer the test owns. A move is made (save #1 constructs and parks), a
+    // SECOND move mutates the live board, and only then is the gate released.
+    //
+    // ⚠️ IT ASSERTS THE FIRST RECORDED WRITE, NOT THE FINAL STORED VALUE. Both
+    // saves resume on release and both write, so the LAST write legitimately
+    // carries the second move. Only write #1 distinguishes a copy from an
+    // alias: copied, it holds the board as it was when `_persist` ran; aliased,
+    // it holds both digits.
+    // ══════════════════════════════════════════════════════════════════════
+    testWidgets('⛔ a save captures CALL-time state, not encode-time',
+        (tester) async {
+      final store = _ParkingStore();
+      final previous = SharedPreferencesStorePlatform.instance;
+      SharedPreferencesStorePlatform.instance = store;
+      // `getInstance` memoises its completer, so the parking store is only
+      // reached if that memo is cleared first.
+      SharedPreferences.resetStatic();
+
+      // ⛔ THE DEADLOCK GUARD. If an expectation below throws before the gate is
+      // released, the completer stays pending and every later `getInstance()` in
+      // this file would hang on it. Releasing and restoring here runs on the
+      // failure path too.
+      addTearDown(() {
+        if (!store.gate.isCompleted) store.gate.complete();
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.resetStatic();
+      });
+
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3)]),
+      );
+
+      final firstDigit = f.solution.valueAt(1, 1);
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tapDigit(tester, firstDigit);
+
+      // Save #1 is parked inside `getAll()`; nothing has been written.
+      expect(store.writes, isEmpty,
+          reason: 'the save is held open, so no bytes have reached the store');
+
+      // The SECOND move mutates the very board and notes save #1 was handed.
+      final secondDigit = f.solution.valueAt(2, 2);
+      await tester.tapAt(cellCentre(tester, config, 2, 2));
+      await tester.pump();
+      await tapDigit(tester, secondDigit);
+
+      store.gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(store.writes.length, 2, reason: 'both parked saves resumed');
+
+      final saves = [
+        for (final blob in store.writes)
+          SavedGame.fromJson(jsonDecode(blob) as Map<String, dynamic>)!,
+      ];
+
+      // ⛔ ORDER IS NOT ASSERTED, AND ASSUMING IT IS WHAT MADE THE FIRST DRAFT OF
+      // THIS TEST FAIL. `getInstance()` is itself `async`: save #2 awaits the
+      // memoised `_completer.future` DIRECTLY, while save #1 awaits the future of
+      // `getInstance`'s own body, which resolves a microtask later. So the second
+      // save can reach `setValue` first, and `writes.first` is not save #1.
+      //
+      // ⭐ THE ORDER-FREE FORM IS ALSO THE STRONGER ONE. Copied, exactly one save
+      // holds the board as it was when `_persist` ran — (1,1) filled, (2,2) still
+      // empty. Aliased, BOTH encodes read the same live Board after the second
+      // move, so no write anywhere carries that state and this fails regardless
+      // of which order they landed in.
+      expect(
+        saves.any((s) =>
+            s.board.valueAt(1, 1) == firstDigit &&
+            s.board.valueAt(2, 2) == 0 &&
+            s.notes[2][2].isEmpty),
+        isTrue,
+        reason: 'one save must carry CALL-time state — (1,1) placed, (2,2) not '
+            'yet — which is impossible if the envelope held a live reference',
+      );
+      // And the other one legitimately carries both, which is what makes the
+      // assertion above a discrimination rather than a tautology.
+      expect(
+        saves.any((s) =>
+            s.board.valueAt(1, 1) == firstDigit &&
+            s.board.valueAt(2, 2) == secondDigit),
+        isTrue,
+        reason: 'the later save does contain both moves',
+      );
+    });
+  });
+}
+
+/// A `SharedPreferences` store that holds `getInstance()` open on a gate, and
+/// records every write in order.
+///
+/// ⛔ IT EXTENDS `InMemorySharedPreferencesStore` RATHER THAN REIMPLEMENTING THE
+/// INTERFACE. `SharedPreferencesStorePlatform` is deliberately extend-only (its
+/// own class doc says implementations that `implements` it break on every added
+/// method), and inheriting the in-memory behaviour means only the two methods
+/// this test actually cares about are overridden.
+class _ParkingStore extends InMemorySharedPreferencesStore {
+  _ParkingStore() : super.empty();
+
+  /// Released by the test once the mutation it wants to race has happened.
+  final Completer<void> gate = Completer<void>();
+
+  /// Payloads written under the saved-game key, oldest first.
+  final List<String> writes = <String>[];
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    await gate.future;
+    return super.getAll();
+  }
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    // ⚠️ `endsWith`, NOT `==`: the legacy API prefixes every key with
+    // 'flutter.', so the store never sees the bare key the app wrote.
+    if (key.endsWith(SavedGameStore.storageKey) && value is String) {
+      writes.add(value);
+    }
+    return super.setValue(valueType, key, value);
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════

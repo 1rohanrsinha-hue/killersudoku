@@ -80,6 +80,14 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+  # ⛔ DECLARED EXPLICITLY, NOT LEANED ON TRANSITIVELY. `shared_preferences`
+  # pulls this in already, but the persistence aliasing test IMPORTS it directly
+  # (it installs a parking `SharedPreferencesStorePlatform` to hold a save open
+  # across a mutation), and a direct import of a transitive dependency breaks
+  # silently on any version bump that reshuffles the tree. Test-only: nothing in
+  # `lib/` imports it.
+  shared_preferences_platform_interface: ^2.4.2
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 

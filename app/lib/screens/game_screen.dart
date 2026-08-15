@@ -40,6 +40,8 @@ import 'package:killer_engine/engine.dart';
 import '../app_background.dart';
 import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
+import '../persistence/saved_game.dart';
+import '../persistence/saved_game_store.dart';
 import 'game_controls.dart';
 import 'number_pad.dart';
 import 'win_confetti.dart';
@@ -1168,12 +1170,17 @@ class _GameScreenState extends State<GameScreen>
       _gameStarted = false;
       _boardVersion++;
     });
-    // ⏸ THE TAIL EVERY MUTATING PATH HAS (§2.1), body-empty like the rest.
-    // ⚠️ OPEN QUESTION FOR WHOEVER WRITES THAT BODY, RECORDED HERE RATHER THAN
-    // DECIDED: should a replay SAVE the fresh position or CLEAR the save?
-    // Splendid clears (its app/lib/main.dart:1405). Both are unobservable while
-    // `_persist()` is empty, so this call commits to neither.
-    _persist();
+    // ⛔ THE ONE SITE THAT CLEARS INSTEAD OF SAVING — six mutating paths call
+    // [_persist], and this one does not. The open question recorded here ("should
+    // a replay SAVE the fresh position or CLEAR the save?") is RESOLVED TO CLEAR,
+    // matching Splendid (its app/lib/main.dart:1405).
+    //
+    // ⭐ THE REASON IS RE-DERIVABILITY, NOT CONVENTION. Every field the `setState`
+    // above writes is a constant, a zero, or read straight off `widget.puzzle` /
+    // `widget.hintBudget` — immutable widget data. So a saved replay carries no
+    // information the fresh screen could not rebuild, and its only distinct
+    // effect would be to offer Resume on a board the player has not begun.
+    unawaited(SavedGameStore.clear());
   }
 
   /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body
@@ -1192,15 +1199,88 @@ class _GameScreenState extends State<GameScreen>
   /// lands**; that remaining partial wiring is by schedule, not oversight, and
   /// naming it here is what keeps it visible.
   ///
-  /// ⚠️ THERE IS NOTHING TO CALL YET, WHICH IS WHY IT IS EMPTY RATHER THAN
-  /// UNWRITTEN. `SeenStateStore` is the LRS seen-map — which puzzle was served
-  /// when — and knows nothing about a board, notes or an undo stack. No
-  /// `GameStateRepository` analogue exists anywhere in Killer. The persistence
-  /// step (§7.3) composes `KillerPuzzle`'s JSON with the play board, notes,
-  /// stacks and counters.
+  /// ⭐ THE STORE IT WAS WAITING FOR NOW EXISTS. This comment read "THERE IS
+  /// NOTHING TO CALL YET … No `GameStateRepository` analogue exists anywhere in
+  /// Killer", which persistence commit 1 falsified: `SavedGameStore` is that
+  /// analogue, and `SavedGame` is the envelope composing `KillerPuzzle`'s JSON
+  /// with the play board, notes, stacks and counters. `SeenStateStore` remains
+  /// what it always was — the LRS seen-map, which knows nothing about a board.
+  ///
+  /// ⛔ THE TERMINAL GUARD LIVES HERE, AT THE SINK, NOT AT THE CALL SITES, AND
+  /// THAT PLACEMENT IS LOAD-BEARING. `_onDigit`, `_onErase` and `_onHint` each
+  /// guard their own head, so they cannot reach this on a finished board — but
+  /// [_undo] and [_redo] have NO terminal guard of their own; they return early
+  /// only on an empty stack. A guard replicated at call sites would therefore
+  /// miss exactly the two paths that need it. One guard, at the sink, covers
+  /// every caller including any added later.
+  ///
+  /// ⭐ AND IT IS REACHED WITH THE FLAGS ALREADY SET. `_onDigit`'s tail runs
+  /// `_checkLoss()` then `_checkWin()` BEFORE this call, and both flip their flag
+  /// inside a `setState` whose closure runs SYNCHRONOUSLY — only the rebuild is
+  /// deferred. So a winning or losing move arrives here with `_completed` or
+  /// `_failed` already true and is never written as a resumable position. That
+  /// is the ordering §7.3 and Splendid's own `_saveGame` comment both describe,
+  /// and it stopped being unobservable the moment this body was written.
+  ///
+  /// ⚠️ `unawaited`, NEVER `await`. This method is `void` and every caller is a
+  /// synchronous handler; making it `async` would force each of them to yield,
+  /// and `_onDigit`'s once-only `_completed` flip depends on that tail staying
+  /// synchronous. Same posture as `_playApplause`, for the same reason.
+  ///
+  /// ⏸ `elapsedMs` IS PLAIN STOPWATCH TIME AT THIS COMMIT. The offset field a
+  /// resumed game needs (`_elapsedAtRestore`, Splendid's shape) does not exist
+  /// yet and is owed to the restore commit; it changes what FEEDS this line, not
+  /// the envelope field it feeds.
   void _persist() {
-    // Intentionally empty. See the doc comment above.
+    if (_completed || _failed) return;
+    unawaited(
+      SavedGameStore.save(
+        SavedGame(
+          // ⛔ NOT COPIED, AND THAT IS CORRECT. `_puzzle` is `widget.puzzle`,
+          // immutable for the life of the screen, and [_board] is already a copy
+          // of its board — so nothing here can write through to it.
+          puzzle: _puzzle,
+          difficulty: widget.difficulty,
+          board: _board.copy(),
+          notes: _copyNotes(_notes),
+          // ⛔ THE CONVERSION IS INLINE AND PRIVATE ON PURPOSE. `SavedSnapshot`
+          // must not import this screen's `_GameSnapshot`, and `_GameSnapshot`
+          // must not know persistence exists — so neither type gains a
+          // dependency on the other and the mapping lives at the one seam that
+          // legitimately sees both.
+          //
+          // ⛔ AND THE SNAPSHOT BOARD IS COPIED FOR A SPECIFIC, SUBTLE REASON:
+          // [_undo] rebinds `_board = s.board` after popping, so a snapshot's
+          // board can BECOME the live board and be written through afterwards.
+          // Its notes are already safe — undo rebuilds those with `Set.of` — but
+          // they are copied here too, because a half-applied copy looks safe and
+          // is not.
+          undo: [
+            for (final s in _undoStack)
+              SavedSnapshot(board: s.board.copy(), notes: _copyNotes(s.notes)),
+          ],
+          redo: [
+            for (final s in _redoStack)
+              SavedSnapshot(board: s.board.copy(), notes: _copyNotes(s.notes)),
+          ],
+          paused: _paused,
+          mistakeCount: _mistakeCount,
+          hintsRemaining: _hintsRemaining,
+          elapsedMs: _stopwatch.elapsed.inMilliseconds,
+        ),
+      ),
+    );
   }
+
+  /// A deep copy of a notes grid — new rows, new columns, new `Set`s.
+  ///
+  /// ⛔ EVERY LAYER, AND THE INNERMOST ONE IS THE POINT. `List.of(notes)` copies
+  /// the row list and leaves every `Set` shared, which is exactly the aliasing
+  /// this exists to prevent: `_onDigit` mutates `_notes[r][c]` IN PLACE, so a
+  /// shared `Set` is written through no matter how many outer lists were copied.
+  List<List<Set<int>>> _copyNotes(List<List<Set<int>>> notes) => [
+        for (final row in notes) [for (final cell in row) Set<int>.of(cell)],
+      ];
 
   /// Digits the player has placed `size`-many times — greyed in the pad.
   ///
