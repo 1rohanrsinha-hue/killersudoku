@@ -1137,6 +1137,10 @@ void main() {
         paused: true,
         mistakeCount: 1,
         hintsRemaining: 2,
+        // A save the shipped path would actually write: a game the player has
+        // begun, on a board they had not already replayed.
+        isReplay: false,
+        gameStarted: true,
         elapsedMs: 754321,
       );
       await SavedGameStore.save(saved);

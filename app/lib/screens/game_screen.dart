@@ -274,6 +274,28 @@ class _GameScreenState extends State<GameScreen>
   /// method's branch structure to find the one correct line.
   bool _gameStarted = false;
 
+  /// True when this game is a REPLAY — [_onPlayAgain] has restarted the board
+  /// the player has already seen.
+  ///
+  /// ⛔ TWO WRITE SITES, AND BOTH ARE LEGITIMATE: [_onPlayAgain] sets it, and
+  /// [_restoreFromSnapshot] restores it, so a replay that is backgrounded and
+  /// resumed comes back AS a replay. *(Splendid's field carries the same pair
+  /// and names its restore as the second one.)* ⚠️ A DESIGN THAT ALLOWS ONLY THE
+  /// FIRST IS DESCRIBING SPLENDID BEFORE ITS OWN v4, and ships the hole that
+  /// second site exists to close.
+  ///
+  /// ⛔ NOTHING CLEARS IT, AND THAT IS CORRECT RATHER THAN AN OVERSIGHT. Once
+  /// this board has been replayed, every later completion on this [State] is a
+  /// completion of a board the player has already seen. A genuinely fresh game
+  /// is a fresh screen. *(Splendid needs a clearing write only because its reset
+  /// serves a SECOND caller — Settings > "Reset current game" — which Killer
+  /// does not have.)*
+  ///
+  /// ⏸ NO READER YET. Its only consumer is the best-time eligibility gate,
+  /// which arrives with the stats write; until then it is written, persisted and
+  /// read back, which is what lets that behaviour be pinned in advance.
+  bool _isReplay = false;
+
   /// The game is over, one way or the other.
   ///
   /// ⛔ DECLARED WITH THEIR WRITERS, WHICH IS WHY THEY DID NOT EXIST BEFORE.
@@ -498,10 +520,27 @@ class _GameScreenState extends State<GameScreen>
     // ⛔ FROM THE SNAPSHOT, NEVER `widget.hintBudget` — a resumed game keeps the
     // budget it started with even if the settings screen has changed since.
     _hintsRemaining = snap.hintsRemaining;
-    // ⚠️ A RESTORED GAME IS ALREADY IN PROGRESS. Without this the lifecycle
-    // handler's `_gameStarted` gate would refuse to save it until the player
-    // entered another digit — a resumed game that silently stops autosaving.
-    _gameStarted = true;
+    // ⛔ FROM THE SNAPSHOT, NOT FORCED — AND THIS LINE READ `_gameStarted = true`
+    // UNTIL THE STATS RUNG. The forced value had a real reason, kept here
+    // because it is what the honest restore now has to answer for: a restored
+    // game is already in progress, and the lifecycle handler's `_gameStarted`
+    // gate would otherwise refuse to save it until the player entered another
+    // digit.
+    //
+    // ⛔ BUT IT WAS WRONG ABOUT ONE CASE, AND THAT CASE IS REACHABLE: `_persist`
+    // is NOT gated on `_gameStarted`, so a board carrying only pencil marks is
+    // legitimately saved. Forcing `true` brought it back already "started", the
+    // first real digit never armed the once-per-game gate, and the game could
+    // complete having never been counted as started.
+    //
+    // ⚠️ WHAT THE HONEST FORM GIVES UP, STATED RATHER THAN GLOSSED: a game
+    // backgrounded BEFORE its first digit now resumes with this `false`.
+    // Autosave is unaffected — again because `_persist` is not gated on it — and
+    // a test pins exactly that rather than leaving it reasoned.
+    _gameStarted = snap.gameStarted;
+    // ⭐ THE SECOND WRITE SITE (see the field): a resumed replay stays a replay,
+    // and stays ineligible for a best time once that gate exists.
+    _isReplay = snap.isReplay;
     _paused = snap.paused;
     _boardVersion = 1;
 
@@ -1357,6 +1396,12 @@ class _GameScreenState extends State<GameScreen>
       // semantics. Leaving it `true` would hand whoever wires stats a wrong
       // default that looks deliberate.
       _gameStarted = false;
+      // ⛔ THE FIRST OF THE FIELD'S TWO WRITE SITES, AND IT IS UNCONDITIONALLY
+      // `true` BECAUSE THIS METHOD HAS ONE CALLER — the game-over dialog's
+      // "Play this again". Splendid parameterises the same assignment only
+      // because its reset ALSO serves Settings; a parameter here would take one
+      // value at one site.
+      _isReplay = true;
       _boardVersion++;
     });
     // ⛔ THE ONE SITE THAT CLEARS INSTEAD OF SAVING — six mutating paths call
@@ -1455,6 +1500,12 @@ class _GameScreenState extends State<GameScreen>
           paused: _paused,
           mistakeCount: _mistakeCount,
           hintsRemaining: _hintsRemaining,
+          // ⭐ BOTH RIDE THE SAVE SO A RESUME IS HONEST ABOUT WHAT IT RESUMES:
+          // whether this board was already a replay, and whether the player had
+          // actually begun it. Neither is re-derivable from anything else in the
+          // envelope.
+          isReplay: _isReplay,
+          gameStarted: _gameStarted,
           // ⛔ THE OFFSET IS PART OF THE SAVED TOTAL. Writing bare
           // `_stopwatch.elapsed` would silently truncate a resumed game's history
           // to whatever accrued since the resume, losing it on every save.

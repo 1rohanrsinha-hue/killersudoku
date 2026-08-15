@@ -180,6 +180,103 @@ void main() {
     });
   });
 
+  // ═════════════════════════════════════════════════════════════════════════
+  // ENV - THE VERSION GATE AND THE v1 MIGRATION
+  //
+  // ⛔ THE FIRST TWO CASES ARE A PAIR, AND EITHER ALONE PROVES THE WRONG HALF.
+  // A v1 envelope missing both keys must DECODE with defaults (the tolerant
+  // path); a v2 envelope missing either key must be DISCARDED (a damaged new
+  // save staying loud). A key-absence fallback would pass the first and fail
+  // the second — which is the whole reason the decode gates on the VERSION
+  // rather than on whether the key happens to be there.
+  //
+  // ⚠️ DISCARDED, NOT THROWN, IS WHAT IS ASSERTED HERE. `fromJson` is the app
+  // boundary and answers a malformed envelope with null; the unwrapped
+  // `FormatException` is R3's subject one layer in.
+  // ═════════════════════════════════════════════════════════════════════════
+  group('ENV - the version gate and the v1 migration', () {
+    /// The current envelope, renumbered to v1 with the two fields the stats
+    /// rung added stripped back out — i.e. exactly what a pre-rung save is.
+    Map<String, dynamic> v1Json() {
+      final json = jsonDecode(jsonEncode(fixtureSavedGame(config).toJson()))
+          as Map<String, dynamic>;
+      json['v'] = 1;
+      json.remove('isReplay');
+      json.remove('gameStarted');
+      return json;
+    }
+
+    test('a v1 envelope with both keys ABSENT decodes to (false, true)', () {
+      final restored = SavedGame.fromJson(v1Json());
+
+      expect(restored, isNotNull,
+          reason: 'a pre-rung save must survive the bump, not be discarded and '
+              'then removed by SavedGameStore.load');
+      expect(restored!.isReplay, isFalse,
+          reason: 'a v1 save could not have flagged a replay, so false is a '
+              'reconstruction rather than a guess');
+      expect(restored.gameStarted, isTrue,
+          reason: 'true is exactly what the v1-era restore forced, so the save '
+              'resumes precisely as it did before the bump');
+    });
+
+    test('a v1 envelope keeps every OTHER field', () {
+      // Guards a migration that reaches the defaults by abandoning the rest of
+      // the decode — which would pass the case above and lose the game.
+      final restored = SavedGame.fromJson(v1Json())!;
+
+      expect(restored.mistakeCount, 2);
+      expect(restored.hintsRemaining, 1);
+      expect(restored.elapsedMs, 754321);
+      expect(restored.paused, isTrue);
+      expect(restored.difficulty, Difficulty.medium);
+      expect(restored.puzzle.cages.length, 4, reason: 'the cages came too');
+    });
+
+    test('a v2 envelope MISSING isReplay is discarded', () {
+      final json = fixtureSavedGame(config).toJson()..remove('isReplay');
+      expect(json['v'], SavedGame.schemaVersion,
+          reason: 'precondition: the fixture writes the CURRENT version, so '
+              'this is a damaged new save and not an old one');
+      expect(SavedGame.fromJson(json), isNull,
+          reason: 'a v2 save that lost the key must not quietly read as a '
+              'non-replay');
+    });
+
+    test('a v2 envelope MISSING gameStarted is discarded', () {
+      final json = fixtureSavedGame(config).toJson()..remove('gameStarted');
+      expect(SavedGame.fromJson(json), isNull,
+          reason: 'and must not quietly read as an already-started game');
+    });
+
+    test('the relaxed gate still rejects both ends of the range', () {
+      // ⛔ ADJACENT VALUES, NOT A FAR-AWAY 99. The store suite already pins 99;
+      // what the RANGE introduces is a boundary, and only schemaVersion + 1 and
+      // 0 can tell an inclusive bound from an exclusive one.
+      final tooNew = fixtureSavedGame(config).toJson()
+        ..['v'] = SavedGame.schemaVersion + 1;
+      expect(SavedGame.fromJson(tooNew), isNull,
+          reason: 'a save from a LATER build is unreadable, not migratable');
+
+      final tooOld = fixtureSavedGame(config).toJson()..['v'] = 0;
+      expect(SavedGame.fromJson(tooOld), isNull,
+          reason: 'there is no version below 1 to migrate from');
+    });
+
+    test('both flags round-trip at v2, each differing from the v1 fallback',
+        () {
+      // The fixture inverts both against the fallback (false, true) on purpose,
+      // so a decode that wrongly took the v1 path would be visible here.
+      final original = fixtureSavedGame(config);
+      expect(original.isReplay, isTrue, reason: 'fixture guard');
+      expect(original.gameStarted, isFalse, reason: 'fixture guard');
+
+      final restored = roundTrip(original);
+      expect(restored.isReplay, isTrue);
+      expect(restored.gameStarted, isFalse);
+    });
+  });
+
   group('R2 - the cages round-trip element-wise', () {
     test('the cage count survives', () {
       final original = fixtureSavedGame(config);

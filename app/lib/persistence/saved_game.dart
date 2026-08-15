@@ -60,11 +60,20 @@ class SavedGame {
     required this.paused,
     required this.mistakeCount,
     required this.hintsRemaining,
+    required this.isReplay,
+    required this.gameStarted,
     required this.elapsedMs,
   });
 
   /// Version of THIS envelope's shape. Independent of the nested puzzle's.
-  static const int schemaVersion = 1;
+  ///
+  /// ⭐ 2 SINCE THE STATS RUNG — [isReplay] and [gameStarted] joined the
+  /// envelope. ⛔ AND THE GATE IN [_decode] WAS RELAXED IN THE SAME CHANGE,
+  /// WHICH IS NOT SEPARABLE FROM THE BUMP: at 1 the check was strict equality,
+  /// so raising this number ALONE would have rejected every existing save
+  /// before a single field was read, and `SavedGameStore.load` would then have
+  /// removed the key. See [_decode].
+  static const int schemaVersion = 2;
 
   /// The pristine served puzzle: geometry, cages, the givens board, the
   /// solution. Never mutated by play — [board] carries what the player did.
@@ -92,6 +101,33 @@ class SavedGame {
   final int mistakeCount;
   final int hintsRemaining;
 
+  /// True when this game is a REPLAY of a board the player has already seen —
+  /// the game-over dialog's "Play this again".
+  ///
+  /// ⛔ IT RIDES THE ENVELOPE SO A RESUMED REPLAY STAYS A REPLAY. Without it the
+  /// flag dies at the background boundary: the player replays a lost board,
+  /// enters a digit, backgrounds, resumes, wins — and that run is scored as a
+  /// fresh game, free to take a best time on a board it had already seen.
+  /// *(Splendid persists the same field for the same reason, from its own v4,
+  /// and its restore is what it calls the gap-closing line.)*
+  ///
+  /// ⏸ WRITTEN AND READ BACK, WITH NO CONSUMER YET. The best-time eligibility
+  /// gate is its only reader and arrives with the stats write; persisting it
+  /// first is what makes that behaviour testable before the gate exists.
+  final bool isReplay;
+
+  /// True once the player has entered their first DIGIT in this session.
+  ///
+  /// ⛔ PERSISTED SO THE RESTORE CAN BE HONEST, AND THAT IS THE WHOLE REASON THE
+  /// FIELD EXISTS. `_restoreFromSnapshot` used to force `_gameStarted = true` on
+  /// every resume, so a save carrying only pencil marks — which `_persist`
+  /// legitimately writes, since it is not gated on that flag — came back already
+  /// "started". The first real digit then never armed the once-per-game gate,
+  /// and the game could complete having never been counted as started.
+  /// *(Splendid restores its own `gameStarted` from the snapshot rather than
+  /// forcing it, which is why it does not have this failure.)*
+  final bool gameStarted;
+
   /// Wall time spent on this board, in milliseconds.
   ///
   /// ⏸ DEFINED HERE, WRITTEN BY NOBODY YET. `_GameScreenState` holds a single
@@ -112,6 +148,8 @@ class SavedGame {
         'paused': paused,
         'mistakeCount': mistakeCount,
         'hintsRemaining': hintsRemaining,
+        'isReplay': isReplay,
+        'gameStarted': gameStarted,
         'elapsedMs': elapsedMs,
       };
 
@@ -139,10 +177,26 @@ class SavedGame {
   /// nested map already carries. *(The same forced ordering `PoolLoader._decode`
   /// records for `p` before `s`.)*
   static SavedGame _decode(Map<String, dynamic> json) {
+    // ── THE VERSION GATE — A RANGE, AND IT WAS STRICT EQUALITY UNTIL THE STATS
+    // RUNG ────────────────────────────────────────────────────────────────────
+    //
+    // ⛔ THE RELAXATION IS LOAD-BEARING, NOT TIDYING, AND IT IS NOT SEPARABLE
+    // FROM THE VERSION BUMP. Under `!=` a bump to 2 rejects every v1 save
+    // BEFORE a single field is read; [fromJson] then returns null, and
+    // `SavedGameStore.load` treats a null as corrupt and REMOVES the key. A
+    // player's in-progress board would be silently deleted on the first launch
+    // after the bump — to avoid writing two values that are already known.
+    //
+    // ⚠️ IT STILL FAILS LOUDLY ON EVERYTHING IT CANNOT READ: an unknown version,
+    // and a NEWER one (a save written by a later build and read by an older
+    // one, where the fields this decode requires may mean something else).
+    // **What it stops doing is failing on a version it knows how to migrate.**
+    // The file header's "two gates, each failing loudly" still holds; this gate
+    // now distinguishes "cannot read" from "older shape".
     final version = _requireInt(json, 'v');
-    if (version != schemaVersion) {
+    if (version < 1 || version > schemaVersion) {
       throw FormatException(
-        'Unsupported save version $version (expected $schemaVersion)',
+        'Unsupported save version $version (expected 1..$schemaVersion)',
       );
     }
 
@@ -181,6 +235,21 @@ class SavedGame {
       paused: _requireBool(json, 'paused'),
       mistakeCount: _requireInt(json, 'mistakeCount'),
       hintsRemaining: _requireInt(json, 'hintsRemaining'),
+      // ── THE TWO FIELDS THE STATS RUNG ADDED, DECODED BY VERSION ────────────
+      //
+      // ⛔ v1 PREDATES THEM AND GETS DEFAULTS THAT ARE THE HONEST
+      // RECONSTRUCTION OF WHAT SUCH A SAVE ALREADY MEANT, NOT A GUESS: it
+      // cannot have been a replay, because nothing could flag one; and `true`
+      // is exactly the value its own restore forced. A v1 save therefore
+      // resumes precisely as it did before the bump.
+      //
+      // ⛔ AT v2 BOTH ARE REQUIRED and go through the THROWING `_requireBool`,
+      // so a corrupt NEW save that lost a key still fails loudly instead of
+      // quietly reading as a fresh, never-started game. **That asymmetry is the
+      // point of gating on the version rather than on key-absence** — absence
+      // alone cannot tell an old save from a damaged new one.
+      isReplay: version >= 2 ? _requireBool(json, 'isReplay') : false,
+      gameStarted: version >= 2 ? _requireBool(json, 'gameStarted') : true,
       elapsedMs: _requireInt(json, 'elapsedMs'),
     );
   }

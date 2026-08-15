@@ -157,5 +157,13 @@ SavedGame fixtureSavedGame(GridConfig config) => SavedGame(
       paused: true,
       mistakeCount: 2,
       hintsRemaining: 1,
+      // ⛔ EACH DIFFERS FROM THE v1 DECODE FALLBACK, WHICH IS A STRICTER RULE
+      // THAN THE "non-default" ONE ABOVE AND SUPERSEDES IT FOR THESE TWO. The
+      // fallback is (isReplay: false, gameStarted: true), so a fixture matching
+      // it would round-trip identically whether the v2 decode read the stored
+      // key or wrongly took the older path. Inverting both makes that mistake
+      // visible.
+      isReplay: true,
+      gameStarted: false,
       elapsedMs: 754321,
     );

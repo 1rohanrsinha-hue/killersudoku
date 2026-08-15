@@ -2312,6 +2312,8 @@ void main() {
         paused: paused,
         mistakeCount: produced.mistakeCount,
         hintsRemaining: produced.hintsRemaining,
+        isReplay: produced.isReplay,
+        gameStarted: produced.gameStarted,
         elapsedMs: elapsedMs,
       );
     }
@@ -2437,6 +2439,8 @@ void main() {
           paused: true,
           mistakeCount: hop1.mistakeCount,
           hintsRemaining: hop1.hintsRemaining,
+          isReplay: hop1.isReplay,
+          gameStarted: hop1.gameStarted,
           elapsedMs: hop1.elapsedMs,
         ),
       );
@@ -2518,6 +2522,106 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(find.text(_mmss(restored)), findsOneWidget,
           reason: 'the ticker is NULL — two seconds passed and it did not move');
+    });
+
+    // ════════════════════════════════════════════════════════════════════════
+    // ENV — THE HONEST `gameStarted` RESTORE
+    //
+    // ⛔ A MEASUREMENT, NOT A REGRESSION GUARD, AND IT EXISTS BECAUSE THE
+    // CHANGE GIVES SOMETHING UP. `_restoreFromSnapshot` used to force
+    // `_gameStarted = true`; it now restores `snap.gameStarted`, so a game
+    // backgrounded BEFORE its first digit comes back unstarted. The reasoning
+    // says autosave survives that — `_persist` carries only a TERMINAL guard
+    // and has never been gated on `_gameStarted` — but that reasoning is about
+    // the very field being changed, so it is measured rather than asserted.
+    // ════════════════════════════════════════════════════════════════════════
+    testWidgets(
+        'ENV — a notes-only save resumes UNSTARTED, and a mutation taken while '
+        'still unstarted STILL autosaves', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      // A genuine notes-only save through the shipped path: a note and no
+      // digit, so `_gameStarted` never arms and `_persist` writes anyway.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3), (4, 4)]),
+      );
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, f.solution.valueAt(1, 1));
+      await tester.pumpAndSettle();
+
+      final notesOnly = (await SavedGameStore.load())!;
+      expect(notesOnly.gameStarted, isFalse,
+          reason: 'precondition: a note does not start a game, and the envelope '
+              'now records that honestly instead of the restore forcing true');
+
+      // Resume it, then clear the store so the next write is unambiguously new.
+      await mountResuming(tester, f, notesOnly);
+      await SavedGameStore.clear();
+
+      // ⭐ THE MEASUREMENT ITSELF — A NOTE, NOT A DIGIT. A digit would ARM
+      // `_gameStarted`, and the resulting save would prove nothing about the
+      // unstarted path. This mutation is taken while the resumed game is STILL
+      // unstarted, which is the exact state the forced `true` used to hide.
+      await tester.tapAt(cellCentre(tester, config, 2, 2));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, f.solution.valueAt(2, 2));
+      await tester.pumpAndSettle();
+
+      final afterResume = await SavedGameStore.load();
+      expect(afterResume, isNotNull,
+          reason: 'a mutation on a RESUMED, still-unstarted game autosaves — '
+              'dropping the forced _gameStarted = true costs no save');
+      expect(afterResume!.gameStarted, isFalse,
+          reason: 'and the resumed game is still honestly unstarted');
+    });
+
+    testWidgets('ENV — a resumed REPLAY comes back as a replay', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+      final base = await savedWith(tester, elapsedMs: 754321, paused: false);
+
+      // ⛔ THE FLAG IS SET ON THE ENVELOPE RATHER THAN BY DRIVING A REAL
+      // GAME-OVER, because reaching `_onPlayAgain` needs a LOSS — a mistake
+      // limit's worth of wrong digits — which is the terminal path's subject and
+      // not this one's. What ENV owes is the ROUND TRIP: written, stored,
+      // restored.
+      final replay = SavedGame(
+        puzzle: base.puzzle,
+        difficulty: base.difficulty,
+        board: base.board,
+        notes: base.notes,
+        undo: base.undo,
+        redo: base.redo,
+        paused: base.paused,
+        mistakeCount: base.mistakeCount,
+        hintsRemaining: base.hintsRemaining,
+        isReplay: true,
+        gameStarted: base.gameStarted,
+        elapsedMs: base.elapsedMs,
+      );
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(tester, f, replay);
+      await SavedGameStore.clear();
+
+      await tester.tapAt(cellCentre(tester, config, 2, 2));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(2, 2));
+      await tester.pumpAndSettle();
+
+      final resaved = (await SavedGameStore.load())!;
+      expect(resaved.isReplay, isTrue,
+          reason: 'the replay flag survived restore and was written again — '
+              'without this a resumed replay could take a best time on a board '
+              'the player had already seen');
     });
   });
 }
