@@ -88,6 +88,23 @@ Beginner-unreachable finding all stayed in `CLAUDE.md`.*
 - ⬜ **B1c — NOT SCORED** (N=20 skipped). **Standing measurement: Beginner is 0% across all 2,030 uniques**, every column. This is the evidence that settles **Easy-only for v1**.
 - ✅ **B1d — HELD.** Three clean modal bands: **Hard at N=0, Medium at N=4, Easy at N≥8.** Beginner has no band — anticipated by the prediction's own `{Beginner?, …}` question mark, so its absence does not falsify. ⚠️ **The usable targeting range is N=0–8**; above 8 the population saturates Easy (N=12 and N=16 are redundant with each other).
 
+### 3.1 The original charge, as written before the sweep ran
+
+*Moved from `CLAUDE.md`'s Open-items entry in commit 6. ⛔ **The rules it produced stayed there** —
+givens for the easier tiers only, no givens on Medium or Hard, no Expert in v1, and the
+gradeable-is-not-generatable-at-rate lesson.*
+
+✅ **SHAPE DELEGATED TO ROHAN BY AMIT, AND THE DIRECTION IS CHOSEN: GIVENS, FOR THE EASIER TIERS ONLY.** Not a whole-pool rescue — **Medium and Hard need no givens and must not get any.** Per-tier givens counts to be set by a **MEASURED SWEEP**, not picked. ⚠️ **AND THE SWEEP MUST MEASURE GENERATION YIELD, NOT ONLY TIER MAPPING — including the cost of the uniqueness-preserving DIG.** Adding givens means digging, and every candidate dig is its own uniqueness question: a given must be placed so the puzzle **stays uniquely solvable**. **GRADEABLE ≠ GENERATABLE-AT-RATE.** Knowing that *k* givens maps to Easy says nothing about how many attempts it costs to produce one, and the dig may carry its own PG0-style budget-resistant tail — **the same shape of surprise that has now bitten this project twice.** A sweep reporting only the tier mapping would license a plan on half the evidence. **No Expert in v1.**
+
+⚠️ **THE HY-STAGE-2 FINDING THAT MADE THE SWEEP NECESSARY:** *"EASY AND BEGINNER WERE UNREACHABLE
+GIVENS-FREE AT 9×9, and the agreed Easy = 1,500 pool line"* — the volume as it stood then, now
+4,000 and final — *"was therefore IN QUESTION."* Zero Easy and zero Beginner keepers from **12,000
+candidates and 1,364 uniques** across all three cage-size profiles; **nothing solves below rung 3**,
+so both tiers were structurally empty rather than merely rare (`spike/results/hard_yield.md`,
+`b5c83b5`).
+
+### 3.2 Bar 2 — affordability
+
 ✅ **BAR 2 AFFORDABILITY — HELD; no PG0-shaped surprise this time.** The dig terminates, cost inverts toward low N (median dig 10.9 ms at N=16 → 265.7 ms at N=4 → 1,367 ms at N=0), and there is **no budget-resistant tail**: DigExhausted was 0% at N=8/12/16 and **~1.2% at N=4**, itself a **single-pass upper bound** (`--dig-max-passes 1`, chosen so the four streams stay nested). N=4's one censored dig-removal **decided clean under CP-SAT** — `SearchAbandoned` keeps the given, so the worst case is one extra given, never an ambiguous puzzle. **Cross-solver evidence: 2,030 adjudications 100% unique, 0 cap hits, 1,940 solved rows cell-identical, 0 rung-agreement disagreements.**
 
 ---
