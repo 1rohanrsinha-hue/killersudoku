@@ -1,0 +1,254 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:killer_engine/engine.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE STATS STORE — ST1 of the stats rung, designed in
+// docs/STATS_SCREEN_DESIGN.md §2.
+//
+// ⛔ NOTHING READS THIS YET, AND THAT IS THE COMMIT BOUNDARY RATHER THAN AN
+// OVERSIGHT. The writes are wired at ST2 (`_onDigit`'s first-digit gate and
+// `_checkWin`), the reader is the statistics screen at ST4. Shipping the store
+// alone keeps the arithmetic reviewable in a diff with no screen wiring in it.
+//
+// ⛔ `Store`, NOT SPLENDID'S `StatsRepository`. Killer's vocabulary is uniformly
+// `Store` — `SavedGameStore`, `GameSettingsStore`, `PrefsSeenStateStore` — and
+// every one of those already renamed off Splendid's. The faithful port governs
+// BEHAVIOUR, not identifiers.
+//
+// ⛔ STATIC, MATCHING `SavedGameStore`. Splendid's is `const StatsRepository(uid)`
+// — an instance whose whole constructor argument is the uid. Killer has no auth,
+// so there is nothing to construct WITH, and an instance would be ceremony around
+// nothing. ⏸ At auth it becomes a uid-carrying instance, as Splendid's is.
+//
+// ⛔ NO `readAll`, NO `clearAll`, NO uid — each absent for its own reason:
+//
+//   readAll   the rows are DERIVED from `PoolLoader.availableBuckets()`, so the
+//             enumeration lives in the caller. Splendid's `getStatsForAll`
+//             hardcodes five tiers for 9x9 and four for 6x6 INSIDE the
+//             repository, and that signature deliberately does not survive
+//             (`AVAILABLE_BUCKETS_DESIGN.md` §8's no-drift rule). A Map-taking
+//             convenience here would put that enumeration straight back.
+//   clearAll  its only caller is account deletion, which does not exist. It
+//             lands with auth, and when it does it iterates `Difficulty.values`
+//             rather than a derived list — removing a key that was never written
+//             is a harmless no-op, and an enumeration that cannot drift is the
+//             point.
+//   uid       no auth. See [StatsStore._key].
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// One tier's record on one geometry: how many games were started, how many
+/// were completed, and the best time among them.
+class StatsRecord {
+  const StatsRecord({
+    required this.gamesStarted,
+    required this.gamesCompleted,
+    this.bestTimeSecs,
+  });
+
+  /// The zero record — what an absent or unreadable key reads as.
+  static const StatsRecord empty =
+      StatsRecord(gamesStarted: 0, gamesCompleted: 0);
+
+  final int gamesStarted;
+  final int gamesCompleted;
+
+  /// The best completion time in whole seconds, or null when nothing has been
+  /// completed yet.
+  ///
+  /// ⚠️ TRUNCATED SECONDS, NEVER ROUNDED — `elapsed.inSeconds`, so a 59,900 ms
+  /// solve stores 59. Ported as-is. **Rounding would be defensible in isolation
+  /// and would make every future stored time incomparable with every
+  /// already-stored one, with nothing to signal the change.**
+  final int? bestTimeSecs;
+
+  /// ⛔ NULL, NOT ZERO, WHEN NOTHING HAS BEEN STARTED, and the two mean
+  /// different things: "never played" against "played and never finished".
+  /// Collapsing them would show a discouraging 0% on a tier the player has not
+  /// touched.
+  double? get successPercent =>
+      gamesStarted > 0 ? (gamesCompleted / gamesStarted) * 100 : null;
+
+  /// ⚠️ [clearBestTime] EXISTS BECAUSE `bestTimeSecs` IS NULLABLE. Without it a
+  /// null argument is indistinguishable from "leave it alone", so the field
+  /// could be set but never cleared. Nothing clears it today; the parameter is
+  /// Splendid's and comes over rather than being invented here.
+  ///
+  /// Precedence: [clearBestTime] wins, else the new value, else keep existing.
+  StatsRecord copyWith({
+    int? gamesStarted,
+    int? gamesCompleted,
+    int? bestTimeSecs,
+    bool clearBestTime = false,
+  }) =>
+      StatsRecord(
+        gamesStarted: gamesStarted ?? this.gamesStarted,
+        gamesCompleted: gamesCompleted ?? this.gamesCompleted,
+        bestTimeSecs:
+            clearBestTime ? null : (bestTimeSecs ?? this.bestTimeSecs),
+      );
+
+  /// Compact keys: `s` started, `c` completed, `b` best time.
+  ///
+  /// ⚠️ `b` IS OMITTED WHEN NULL rather than written as `null`, so an
+  /// un-completed tier costs three bytes less and the absent case is the same
+  /// shape a pre-existing record has.
+  Map<String, dynamic> toJson() => {
+        's': gamesStarted,
+        'c': gamesCompleted,
+        if (bestTimeSecs != null) 'b': bestTimeSecs,
+      };
+
+  /// ⚠️ TOLERANT PER FIELD, LIKE `GameSettings.fromJson` AND UNLIKE
+  /// `SavedGame.fromJson`. A missing or mistyped counter costs that counter, not
+  /// the record — there is nothing here whose absence makes the rest
+  /// meaningless, which is exactly what a saved game's nested puzzle IS.
+  factory StatsRecord.fromJson(Map<String, dynamic> json) => StatsRecord(
+        gamesStarted: (json['s'] as num?)?.toInt() ?? 0,
+        gamesCompleted: (json['c'] as num?)?.toInt() ?? 0,
+        bestTimeSecs: (json['b'] as num?)?.toInt(),
+      );
+}
+
+/// Local, on-device statistics, one record per (grid size, tier).
+class StatsStore {
+  const StatsStore._();
+
+  /// The single site that builds a key. Every read and every write routes
+  /// through it.
+  ///
+  /// ⛔ DEVICE-GLOBAL — NO uid SEGMENT AND NO GUEST SENTINEL. Splendid's key is
+  /// `sudoku_stats_{uid}_{size}_{tier}` because stats there are account-owned;
+  /// Killer has no auth, and `SavedGameStore` already set this precedent for the
+  /// same reason.
+  ///
+  /// ⭐ ONE FUNCTION EVEN THOUGH THERE IS NO NAMESPACE TO MISS TODAY, AND THAT
+  /// IS FORWARD-LOOKING RATHER THAN CEREMONIAL: it is what makes the later
+  /// `clearAll` and the later uid migration one-site edits instead of a sweep
+  /// through every call site. Splendid's own comment makes the same point from
+  /// the other side — every path routing through one key is why none of its
+  /// paths can drift out of the namespace.
+  ///
+  /// ⏸ AT AUTH this gains the uid, and the existing keys migrate or are
+  /// discarded. *(Splendid records that it deliberately did NOT migrate its own
+  /// pre-namespacing keys, on the ground that pre-launch data is throwaway.)*
+  static String _key(int gridSize, Difficulty difficulty) =>
+      'killer_stats_${gridSize}_${difficulty.name}';
+
+  /// This tier's record, or the zero record when there is none.
+  ///
+  /// ⛔ CORRUPT READS AS ZERO AND REMOVES NOTHING — DELIBERATELY UNLIKE
+  /// `SavedGameStore.load`, WHICH CLEARS. The two failures differ in kind: a
+  /// corrupt saved game is unusable and re-fails on every launch forever, so
+  /// clearing it is the only way out; a corrupt stats record is a COUNTER, and
+  /// the next completion overwrites the key anyway. Reading it as zero costs
+  /// some history; removing it costs the same history plus a write.
+  static Future<StatsRecord> read(int gridSize, Difficulty difficulty) async {
+    final prefs = await SharedPreferences.getInstance();
+    return _read(prefs, gridSize, difficulty);
+  }
+
+  /// The shared read, taking an already-resolved [prefs] so a read-modify-write
+  /// does not resolve the platform channel twice.
+  static StatsRecord _read(
+    SharedPreferences prefs,
+    int gridSize,
+    Difficulty difficulty,
+  ) {
+    final raw = prefs.getString(_key(gridSize, difficulty));
+    if (raw == null) return StatsRecord.empty;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return StatsRecord.fromJson(decoded);
+      }
+    } catch (error) {
+      debugPrint('StatsStore: unreadable record ($error)');
+    }
+    return StatsRecord.empty;
+  }
+
+  static Future<void> _save(
+    SharedPreferences prefs,
+    int gridSize,
+    Difficulty difficulty,
+    StatsRecord record,
+  ) =>
+      prefs.setString(_key(gridSize, difficulty), jsonEncode(record.toJson()));
+
+  /// Counts one started game.
+  ///
+  /// ⚠️ ITS CALLER IS THE FIRST-DIGIT GATE, NOT A BUTTON PRESS — a game counts
+  /// as started on the first digit the player enters, which is `CLAUDE.md`'s
+  /// stats model and Splendid's own call site. That gate is wired at ST2.
+  static Future<void> recordGameStarted(
+    int gridSize,
+    Difficulty difficulty,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final record = _read(prefs, gridSize, difficulty);
+    await _save(
+      prefs,
+      gridSize,
+      difficulty,
+      record.copyWith(gamesStarted: record.gamesStarted + 1),
+    );
+  }
+
+  /// Counts one completed game, and returns whether THIS completion set a new
+  /// best time.
+  ///
+  /// ⭐ THE RETURN IS DECIDED BY THE SAME EXPRESSION THAT DECIDES THE STORED
+  /// VALUE, AND THAT IS THE WHOLE SHAPE OF THIS METHOD. A caller's
+  /// "New best time!" label therefore CANNOT disagree with what was actually
+  /// stored — not because the two are kept in sync, but because there is only
+  /// one decision. ⛔ **Do not split this into a comparison followed by a
+  /// separate write**, and do not let any caller re-derive the answer by reading
+  /// the record back: a second best-time comparison anywhere in `app/lib` is the
+  /// defect this shape exists to make impossible.
+  ///
+  /// ⛔ THE COMPARISON IS STRICT `<`, SO A TIED TIME IS NOT A NEW BEST. Relaxing
+  /// it to `<=` would report a new best on every repeat of a tied time and store
+  /// a value identical to the one already there.
+  ///
+  /// ⚠️ EVERY COMPLETION COMPETES, HINTED OR NOT. There is deliberately ONE best
+  /// time: no hint-free record, no asterisk, and no hint count reaches this
+  /// method. *(`CLAUDE.md`'s stats model still says explicit hints disqualify a
+  /// record; that clause predates Amit's request, which Splendid's own code
+  /// already reflects, and it is corrected in this rung's paired docs commit.)*
+  ///
+  /// ⛔ [eligibleForBestTime] IS THE ONE EXCEPTION, AND IT IS NOT ABOUT HINTS: a
+  /// REPLAY is a second run at a board the player has already seen, so it
+  /// records the completion but must never set the record. `gamesCompleted`
+  /// increments either way; only the best time is suppressed, and the return is
+  /// then false — one condition, not two to keep in sync.
+  static Future<bool> recordGameCompleted(
+    int gridSize,
+    Difficulty difficulty,
+    Duration elapsed, {
+    bool eligibleForBestTime = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final record = _read(prefs, gridSize, difficulty);
+    final secs = elapsed.inSeconds;
+    final previousBest = record.bestTimeSecs;
+
+    // ⭐ ONE DECISION, READ TWICE — the stored value below and the returned bool
+    // are the same fact. See the doc comment.
+    final isNewBest = eligibleForBestTime &&
+        (previousBest == null || secs < previousBest);
+
+    await _save(
+      prefs,
+      gridSize,
+      difficulty,
+      record.copyWith(
+        gamesCompleted: record.gamesCompleted + 1,
+        bestTimeSecs: isNewBest ? secs : previousBest,
+      ),
+    );
+    return isNewBest;
+  }
+}
