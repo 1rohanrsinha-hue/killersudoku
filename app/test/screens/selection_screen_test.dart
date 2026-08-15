@@ -52,6 +52,7 @@ import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/selection_controls.dart';
 import 'package:killer_app/screens/selection_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
+import 'package:killer_app/screens/statistics_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -980,6 +981,100 @@ void main() {
       expect(find.byType(SettingsScreen), findsNothing);
       expect(find.byType(SelectionScreen), findsOneWidget);
       expect(find.text('Play'), findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T15 — the statistics action (ST5)
+  //
+  // ⭐ THE HEADER IS A TWO-ACTION `Row` AS OF ST5, and T13's second clause is
+  // what already stands guard over the layout: Play surviving is this screen's
+  // stand-in for a size gate. These tests add the action's own behaviour.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T15 — the statistics action', () {
+    testWidgets('renders before the gear, and displaces neither it nor Play',
+        (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Statistics'), findsOneWidget);
+      expect(find.byTooltip('Settings'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget, reason: "T13's guard, still");
+
+      // ⭐ SPLENDID'S ORDER, ASSERTED RATHER THAN ASSUMED — its header runs
+      // Rules, Statistics, Settings, and dropping the one Killer lacks leaves
+      // this pair in that sequence.
+      final stats = tester.getTopLeft(find.byTooltip('Statistics')).dx;
+      final gear = tester.getTopLeft(find.byTooltip('Settings')).dx;
+      expect(stats, lessThan(gear), reason: 'Statistics sits BEFORE Settings');
+    });
+
+    testWidgets('⭐ pushes a route named statistics, leaving selection BENEATH',
+        (tester) async {
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Statistics'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StatisticsScreen), findsOneWidget);
+      // ⚠️ `skipOffstage: false` — a completed transition leaves the route
+      // beneath offstage, and the default finder skips it. T9 and T13's reason.
+      expect(find.byType(SelectionScreen, skipOffstage: false), findsOneWidget);
+
+      final route = ModalRoute.of(tester.element(find.byType(StatisticsScreen)));
+      expect(route?.settings.name, 'statistics',
+          reason: 'named like `game` and `settings` — a navigation trace is '
+              'only legible if every route carries one');
+
+      // ⛔ THE POP IS THE DISCRIMINATING HALF, exactly as it is for T13: a
+      // `pushReplacement` would also put a StatisticsScreen on screen and
+      // satisfy everything above, and only popping back to a live selection
+      // screen rejects it.
+      Navigator.of(tester.element(find.byType(StatisticsScreen))).pop();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StatisticsScreen), findsNothing);
+      expect(find.byType(SelectionScreen), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
+    });
+
+    testWidgets('⭐ is ENABLED before the pool answers, unlike Play',
+        (tester) async {
+      // ⛔ THE CONTRAST IS THE TEST. Play is gated on a resolved selection and
+      // is disabled in this frame; the statistics action is ungated and is not,
+      // which is the gear's enablement rather than Play's.
+      //
+      // ⚠️ ENABLED IS NOT THE SAME AS ACTIONABLE, AND THE DISTINCTION IS
+      // DELIBERATE: `_loader` and `_buckets` land in ONE `setState`, so a tap in
+      // this window finds no loader to hand over and the handler early-returns.
+      // A no-op beats a control that flickers from disabled to enabled inside a
+      // frame nobody sees.
+      // ⭐ `pumpWidget` ALONE, NO FURTHER PUMP — T1's mechanism exactly. `_init`
+      // has been kicked off and not resolved, so this IS the pre-resolve frame;
+      // a second pump would settle past the state under test.
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+
+      // ⚠️ FOUND BY ICON, NOT BY TOOLTIP. `find.byTooltip` matches the `Tooltip`
+      // the `IconButton` builds internally, so reading it as an `IconButton`
+      // throws rather than failing an assertion.
+      final stats = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.bar_chart_rounded),
+      );
+      expect(stats.onPressed, isNotNull,
+          reason: 'ungated by _buckets, matching the gear');
+
+      // ⛔ THE HANDLER'S NULL-LOADER EARLY RETURN IS NOT ASSERTED HERE, AND THAT
+      // IS A MEASURED LIMIT RATHER THAN AN OVERSIGHT. Dispatching a tap needs a
+      // further `await`, and `pumpWidget`'s own await has already flushed the
+      // microtasks `_init` resolves on — so the RENDERED frame is pre-resolve
+      // (which is what the assertion above reads) while a tap dispatched after
+      // it already finds a loader and pushes. An earlier draft asserted the
+      // no-op and failed against a real StatisticsScreen.
+      //
+      // ⚠️ SO THE GUARD'S WINDOW IS NARROWER THAN A FRAME AND IS UNTESTED. It
+      // stays because `StatisticsScreen` takes a NON-NULL loader and the field
+      // is nullable, which is a type obligation rather than a defensive habit.
     });
   });
 

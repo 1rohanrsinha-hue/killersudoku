@@ -64,6 +64,7 @@ import '../settings/game_settings_store.dart';
 import 'game_screen.dart';
 import 'selection_controls.dart';
 import 'settings_screen.dart';
+import 'statistics_screen.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
 class SelectionScreen extends StatefulWidget {
@@ -378,15 +379,29 @@ class _SelectionScreenState extends State<SelectionScreen>
         // real copy is a product call (SELECTION_SCREEN_DESIGN.md §7) and must
         // not gate the build; the SHAPE below is what ports.
         //
-        // ⛔ SPLENDID'S HEADER ICON ROW STILL DOES NOT PORT AS A ROW OF ICONS —
-        // Rules and Statistics do not exist here. What ports is SETTINGS ALONE,
-        // as a single trailing gear, so the wordmark shares a ONE-ACTION `Row`
-        // rather than Splendid's three-icon one: the wordmark takes the
-        // `Expanded` so it keeps every pixel left of the gear, and
-        // `CrossAxisAlignment.center` sits it against the gear's 40pt box. The
+        // ⛔ SPLENDID'S HEADER ICON ROW STILL DOES NOT PORT WHOLE — RULES DOES
+        // NOT EXIST HERE. ⚠️ THIS READ "Rules and Statistics do not exist here"
+        // AND IS NARROWED RATHER THAN DELETED: ST5 added Statistics, so half the
+        // claim went stale and the other half did not. Deleting the whole
+        // comment to fix the stale half would discard a live constraint, which
+        // is the failure mode this project names as its widest surface.
+        //
+        // What ports is STATISTICS AND SETTINGS, in Splendid's own order
+        // (its row runs Rules, Statistics, Settings), so the wordmark shares a
+        // TWO-ACTION `Row` rather than Splendid's three-icon one: the wordmark
+        // takes the `Expanded` so it keeps every pixel left of the actions, and
+        // `CrossAxisAlignment.center` sits it against their 40pt boxes. The
         // `FittedBox` stays, now inside that `Expanded`: its job is scaling a
         // long wordmark down on a narrow phone, which is independent of the
         // icons and survives whatever copy Amit lands on.
+        //
+        // ⏸ AND THAT JOB IS NOW LOAD-BEARING RATHER THAN SPARE, WHICH IS OWED A
+        // DEVICE CHECK. A second action takes another 40pt off the wordmark's
+        // available width. The `FittedBox` absorbs it BY DESIGN — but that is
+        // reasoning, not a measurement, and the narrow-phone pass has not been
+        // run. ⛔ Recorded as OWED, not asserted green; it is not a gate on this
+        // commit, and it belongs with the on-device items this project already
+        // carries.
         //
         // ⚠️ THE GEAR IS THE ONLY SETTINGS ENTRY POINT, AND `GameScreen`
         // DELIBERATELY HAS NONE. That screen reads all five settings at
@@ -413,11 +428,56 @@ class _SelectionScreenState extends State<SelectionScreen>
                 ),
               ),
             ),
-            // ⚠️ THE VOCABULARY IS `game_screen.dart`'s PAUSE BUTTON, MATCHED
-            // FIELD FOR FIELD — `cs.onSurfaceVariant`, iconSize 24, zero
-            // padding, a 40x40 constraint box and a tooltip. This screen had no
-            // `IconButton` before, so the two in that header are the only
-            // precedent and there is no reason to invent a second style.
+            // ⭐ STATISTICS SITS BEFORE SETTINGS, WHICH IS SPLENDID'S OWN ORDER
+            // — its header runs Rules, Statistics, Settings, and dropping the
+            // one Killer does not have leaves this pair in the same sequence.
+            //
+            // ⚠️ THE VOCABULARY IS THE GEAR'S, MATCHED FIELD FOR FIELD, and the
+            // gear's is `game_screen.dart`'s pause button. A third member of one
+            // vocabulary rather than a second style.
+            //
+            // ⛔ UNGATED BY `_buckets` AND BY `_starting`, LIKE THE GEAR — the
+            // button is always enabled. ⚠️ BUT THE HANDLER GUARDS ON THE LOADER,
+            // AND THAT IS NOT THE SAME THING AS GATING THE BUTTON. `_loader` and
+            // `_buckets` are assigned in ONE `setState` in `_init`, so "before
+            // the pool answers" is exactly "before there is a loader to hand
+            // over" — and `StatisticsScreen` takes a NON-NULL one. A tap inside
+            // that window is a no-op rather than a disabled control, which keeps
+            // the enablement identical to the gear's while staying type-safe.
+            //
+            // ⚠️ THE GUARD IS UNTESTED, AND THE REASON IS MEASURED. The window
+            // is one `availableBuckets()` call — sub-frame at M2's 0.9 ms — and
+            // narrower than a `flutter_test` frame: `pumpWidget`'s own await
+            // flushes the microtasks `_init` resolves on, so a tap dispatched
+            // afterwards already finds a loader. `selection_screen_test.dart`
+            // asserts the ENABLEMENT on the pre-resolve frame and records why it
+            // cannot assert the no-op. The guard stays because the field is
+            // nullable and `StatisticsScreen` takes a non-null loader — a type
+            // obligation, not a defensive habit.
+            //
+            // ⭐ IT HANDS OVER THE LOADER THIS SCREEN ALREADY HOLDS. That is
+            // §3's one-loader decision reaching a second consumer rather than
+            // being re-opened: no second loader is built, and the statistics
+            // screen answers from a manifest this one has already parsed.
+            IconButton(
+              icon: const Icon(Icons.bar_chart_rounded),
+              color: cs.onSurfaceVariant,
+              iconSize: 24,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              tooltip: 'Statistics',
+              onPressed: () {
+                final loader = _loader;
+                if (loader == null) return;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: 'statistics'),
+                    builder: (_) => StatisticsScreen(loader: loader),
+                  ),
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.settings_rounded),
               color: cs.onSurfaceVariant,
