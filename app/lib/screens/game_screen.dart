@@ -144,20 +144,18 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-/// ⚠️ `SingleTickerProviderStateMixin` ONLY — for [_shakeController], which G3d
-/// now actually fires.
+/// TWO MIXINS: `SingleTickerProviderStateMixin` for [_shakeController] (which
+/// G3d now actually fires), and `WidgetsBindingObserver` for the lifecycle
+/// split (see the block below).
 ///
-/// ⛔ `WidgetsBindingObserver` IS STILL DELIBERATELY NOT MIXED IN. Splendid uses
-/// it for `didChangeAppLifecycleState`, which drives the anti-cheat auto-pause
-/// and the autosave-on-background. ⚠️ SUPERSEDED — this read *"the anti-cheat
-/// pause and the autosave-on-background — both excluded from this chunk"*:
-/// PAUSE NOW EXISTS ([_onPause]), and what is absent is its LIFECYCLE TRIGGER,
-/// so backgrounding the app does not pause the game and the clock keeps
-/// running. Autosave is still excluded outright (§8.1; `_persist()` is
-/// body-empty). Mixing the observer in "for later" would still mean an observer
-/// registered against no handler.
+/// `WidgetsBindingObserver` IS MIXED IN (commit 3). `didChangeAppLifecycleState`
+/// drives the lifecycle split: autosave-on-`inactive` via [_persist], anti-cheat
+/// pause-on-`paused` via [_onPause], both gated on [_gameStarted]. Returning from
+/// background does NOT auto-resume — the game stays paused with the overlay up
+/// (deliberate anti-cheat, per docs/lifecycle_observer_prediction.md). The offset
+/// (commit 4) and the flush (commit 5) are not wired here.
 class _GameScreenState extends State<GameScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // ── Immutable inputs: GETTERS, never copied fields ────────────────────────
   //
   // ⭐ ONE SOURCE FOR EACH, WHICH IS ALSO WHAT KEEPS THE PORT CHEAP. Splendid
@@ -252,10 +250,13 @@ class _GameScreenState extends State<GameScreen>
   /// the puzzle, and ⚠️ NOT on a note (the gate sits below the notes branch,
   /// deliberately).
   ///
-  /// ⏸ ITS CONSUMERS ARE G4 — the stats "started" event and the abandon-confirm
-  /// dialog. It is armed here because the arming is a mutation-path rule, and
-  /// retrofitting it later would mean re-reading `_onDigit`'s branch structure to
-  /// find the one correct line.
+  /// ITS CONSUMERS ARE G4's stats "started" event, the abandon-confirm dialog,
+  /// AND — as of commit 3 — [didChangeAppLifecycleState], which will neither save
+  /// nor pause an unstarted game. ⚠️ By the rule above that INCLUDES a notes-only
+  /// game: notes alone do not arm this, so backgrounding a board carrying only
+  /// pencil marks writes nothing. It is armed in `_onDigit` because the arming is
+  /// a mutation-path rule, and retrofitting it later would mean re-reading that
+  /// method's branch structure to find the one correct line.
   bool _gameStarted = false;
 
   /// The game is over, one way or the other.
@@ -385,10 +386,17 @@ class _GameScreenState extends State<GameScreen>
 
     _stopwatch.start();
     _startTicker();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    // ⛔ FIRST, AND PAIRED WITH `initState`'s `addObserver`. An observer that
+    // outlives its `State` keeps receiving lifecycle events and would drive
+    // `setState` on a disposed element. It leads the teardown for the same
+    // reason the ticker cancel does: stop the inbound signal before dismantling
+    // what it touches.
+    WidgetsBinding.instance.removeObserver(this);
     // ⛔ THE TICKER MUST BE CANCELLED HERE. A `Timer.periodic` outlives its
     // State — it holds the callback, and the callback holds `this` — so leaving
     // it running writes a disposed notifier once a second, forever.
@@ -452,6 +460,34 @@ class _GameScreenState extends State<GameScreen>
     _ticker?.cancel();
     _ticker = null;
     _elapsed.value = _stopwatch.elapsed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Splendid's inactive/paused split (main.dart:711-735), copied verbatim and
+    // ad-naive. On iOS, inactive precedes paused on every background transition,
+    // so the save fires at the earliest moment and the anti-cheat pause waits for
+    // true backgrounding. Both gated on _gameStarted: an unstarted game — which
+    // by _gameStarted's rule (first DIGIT, not first note) INCLUDES a notes-only
+    // game — neither saves nor pauses. That is deliberate: _gameStarted is the one
+    // definition of "in progress" shared with G4's stats event and abandon-confirm,
+    // and a notes-only scaffold carries no committed progress the save exists to
+    // protect.
+    //
+    // AD-SEAM, DEFERRED: Splendid guards this handler with _rewardedAdShowing so a
+    // mid-ad pause neither saves nor pauses. Killer has no ads (no google_mobile_ads
+    // dep as of commit 3). The guard is intentionally omitted; if ads land, an
+    // _adShowing-style check drops in as the first line here, before the split.
+    //
+    // FLUSH, DEFERRED to commit 5: PrefsSeenStateStore.flush() is owed on paused,
+    // but its store lives in SelectionScreen, not GameScreen. It is wired where the
+    // store lives, in commit 5 — not reached from here.
+    if (!_gameStarted) return;
+    if (state == AppLifecycleState.inactive) {
+      _persist();
+    } else if (state == AppLifecycleState.paused) {
+      _onPause();
+    }
   }
 
   /// Pauses the game: the clock stops and the board is covered.
@@ -1160,9 +1196,12 @@ class _GameScreenState extends State<GameScreen>
       _paused = false;
       _selected = null;
       _shakingCell = null;
-      // ⚠️ UNOBSERVABLE TODAY, AND SET ANYWAY. `_gameStarted` has no consumer yet
-      // — the stats "started" event and the abandon-confirm dialog are both
-      // unbuilt — so nothing can see this line and no test can reach it. It is
+      // ⭐ OBSERVABLE AS OF COMMIT 3, AND THIS READ "UNOBSERVABLE TODAY, AND SET
+      // ANYWAY". [didChangeAppLifecycleState] is `_gameStarted`'s first RUNTIME
+      // consumer — the stats "started" event and the abandon-confirm dialog are
+      // still unbuilt — so this line now has a visible consequence: a replayed
+      // board that has not been played into is unstarted again, and backgrounding
+      // it neither saves nor pauses until its first digit re-arms the gate. It is
       // set because `false` is the CORRECT value for a new attempt: a replay's
       // first digit should re-arm the once-per-game gate, which is Splendid's
       // semantics. Leaving it `true` would hand whoever wires stats a wrong
