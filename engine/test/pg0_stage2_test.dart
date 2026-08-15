@@ -185,7 +185,9 @@ void _report(_Run r) {
       'stalled=${s.stalled}  contradiction=${s.contradiction}');
   // THE EASY/HARD YIELD SIGNAL — the full map, not its first key. These
   // discarded puzzles are exactly the inventory PG3 would KEEP rather than
-  // throw away (see CLAUDE.md's accept-wrong-tier note).
+  // throw away (the generator's half is engine_history.md's "never downgrades"
+  // note; PG3's half is CLAUDE.md's `bucket → arm` block, where one shard
+  // writes one pack per tier byproduct).
   print('[pg0-s2]    wrongTier (INVENTORY PG3 WOULD KEEP): ${s.wrongTier}  '
       'total=${r.wrongTierTotal}');
   print('[pg0-s2]    solvedGridsUsed=${s.solvedGridsUsed}/$kMaxSolvedGrids  '

@@ -705,7 +705,7 @@ void main() {
     test('9x9 arithmetic: cage sums total 9 x 45 = 405, RE-DERIVED', () {
       // Derived from config, never transcribed — the 6×6 group above totals
       // 126 (6 x 21), and carrying that shape over by analogy is exactly the
-      // mistake CLAUDE.md's 6×6/9×9 gotcha warns about. 405 appears here
+      // mistake CLAUDE.md invariant #4 warns about. 405 appears here
       // only as the arithmetic check on the derivation.
       expect(_nine.regionSum, 45);
       expect(nine.puzzle.totalCageSum, _nine.size * _nine.regionSum);

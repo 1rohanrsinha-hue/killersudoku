@@ -215,9 +215,9 @@ class StatsStore {
   ///
   /// ⚠️ EVERY COMPLETION COMPETES, HINTED OR NOT. There is deliberately ONE best
   /// time: no hint-free record, no asterisk, and no hint count reaches this
-  /// method. *(`CLAUDE.md`'s stats model still says explicit hints disqualify a
-  /// record; that clause predates Amit's request, which Splendid's own code
-  /// already reflects, and it is corrected in this rung's paired docs commit.)*
+  /// method. *(`CLAUDE.md`'s stats model AGREES: its "only explicit HINTS
+  /// disqualify a record" clause predated Amit's request, which Splendid's own
+  /// code already reflected, and the stats rung's docs commit corrected it.)*
   ///
   /// ⛔ [eligibleForBestTime] IS THE ONE EXCEPTION, AND IT IS NOT ABOUT HINTS: a
   /// REPLAY is a second run at a board the player has already seen, so it

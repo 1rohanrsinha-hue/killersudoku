@@ -15,10 +15,10 @@ import 'package:test/test.dart';
 //                                                             9713 ms
 //
 // Nominally the same shape. Not the same case. What separates them was
-// UNKNOWN, and CLAUDE.md's Finding #5 says to characterize before optimising,
-// because optimising the case you can measure cheaply — when it may not be
-// the case that is slow — is exactly Commit H's falsified conclusion arriving
-// a second time.
+// UNKNOWN, and engine_history.md's Finding #5 says to characterize before
+// optimising, because optimising the case you can measure cheaply — when it
+// may not be the case that is slow — is exactly Commit H's falsified
+// conclusion arriving a second time.
 //
 // ── Two hypotheses were killed BEFORE this file existed ─────────────────
 //
