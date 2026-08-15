@@ -13,10 +13,10 @@ import 'package:flutter/material.dart';
 
 import 'app_background.dart';
 import 'app_theme.dart';
+import 'auth/auth_gate.dart';
 import 'auth/auth_state.dart';
 import 'auth/firebase_options_dev.dart';
 import 'firebase_options.dart';
-import 'screens/selection_screen.dart';
 import 'settings/game_settings_store.dart';
 
 // The app skeleton. Deliberately thin: everything above the screens and
@@ -254,8 +254,16 @@ Future<void> restoreAppearance({
 /// `ValueListenableBuilder<ThemeMode>` over
 /// `ValueListenableBuilder<AppWallpaper>` over [MaterialApp] — because the
 /// theme selection below has to react to BOTH, and neither is an
-/// [InheritedWidget]. There is no DI container, no Provider, and no root
-/// state object; these two notifiers are the whole of the shell's root state.
+/// [InheritedWidget]. There is no DI container, no Provider, and no root state
+/// object.
+///
+/// ⚠️ THIS ONCE READ "these two notifiers are the whole of the shell's root
+/// state", AND A4 MADE THAT FALSE. `authStatusNotifier` (auth/auth_state.dart)
+/// is a third module-level notifier and it decides what the app actually shows,
+/// but it is read ONE LEVEL DOWN by [AuthGate] rather than here — so this
+/// widget still listens to exactly two, and the app's global state is three.
+/// The distinction matters to anyone reasoning about rebuild scope: an auth
+/// transition rebuilds the gate's subtree, not the [MaterialApp].
 class SudokuApp extends StatelessWidget {
   const SudokuApp({super.key});
 
@@ -280,12 +288,18 @@ class SudokuApp extends StatelessWidget {
             theme: active ? AppTheme.wallpaper : AppTheme.light,
             darkTheme: active ? AppTheme.wallpaper : AppTheme.dark,
             themeMode: active ? ThemeMode.dark : themeMode,
-            // ⚠️ NOT THE FINAL ROOT. Splendid's home is AuthGate, which swaps
-            // its child in rather than pushing it — a structural detail with
-            // consequences (a swapped-in screen is not a pushed route, so a
-            // NavigatorObserver never sees it). Killer's auth root lands with
-            // the auth chunk and is recon'd fresh then.
-            home: const SelectionScreen(),
+            // ⭐ THE AUTH ROOT, AS OF A4. This read "NOT THE FINAL ROOT ...
+            // Killer's auth root lands with the auth chunk" until that chunk
+            // landed; AuthGate is now it, and SelectionScreen is reached
+            // THROUGH the gate rather than mounted here.
+            //
+            // ⛔ THE STRUCTURAL DETAIL SURVIVES THE REWRITE BECAUSE IT IS STILL
+            // TRUE AND STILL LOAD-BEARING: the gate SWAPS its child in rather
+            // than pushing it, so a swapped-in screen is not a pushed route and
+            // a NavigatorObserver never sees it. A6's log-out and
+            // account-deletion flows pop back TO the gate and let it do the
+            // swap, rather than routing to LoginScreen themselves.
+            home: const AuthGate(),
           );
         },
       ),
