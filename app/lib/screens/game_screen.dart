@@ -40,6 +40,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../auth/user_scope.dart';
 import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
 import '../persistence/saved_game.dart';
@@ -92,7 +93,19 @@ class GameScreen extends StatefulWidget {
     this.mistakeLimit = 3,
     this.hintBudget = 3,
     this.resumeFrom,
+    this.userScope,
   });
+
+  /// The account whose saved game and statistics this screen writes. **Tests
+  /// only** — production reaches this screen through `SelectionScreen`, which
+  /// threads its own already-resolved scope in.
+  ///
+  /// ⛔ OPTIONAL, NOT REQUIRED, AND THAT IS LOAD-BEARING RATHER THAN
+  /// CONVENIENT: `game_settings_store_test.dart` CONSTRUCTS a `GameScreen` and
+  /// never pumps it, purely to read its defaulted fields. A required parameter
+  /// would force an edit there for a screen that never mounts, never runs
+  /// `initState`, and so never resolves a scope at all.
+  final String? userScope;
 
   /// The served puzzle: geometry, cages, and the pristine givens board.
   final KillerPuzzle puzzle;
@@ -385,6 +398,23 @@ class _GameScreenState extends State<GameScreen>
   /// must not be wired to each other.
   final Stopwatch _stopwatch = Stopwatch();
 
+  /// The account every store call on this screen is scoped to.
+  ///
+  /// ⛔ RESOLVED ONCE IN `initState` AND HELD — deliberately NOT a getter
+  /// re-evaluated at each of the five call sites, which is the port source's
+  /// shape. Two reasons, both specific to this screen:
+  ///
+  ///   OBSERVABILITY  four of the five call sites are async and three are
+  ///                  `unawaited`. A scope resolved there would throw into a
+  ///                  discarded future, and the suite would stay green. Resolved
+  ///                  in `initState` it throws where `pumpWidget` rethrows it.
+  ///   CORRECTNESS    a game outlives a sign-out: this screen is pushed ABOVE
+  ///                  `AuthGate`, so signing out elsewhere leaves it mounted
+  ///                  while `currentUser` goes null. A re-evaluated getter would
+  ///                  start writing this player's board and stats into
+  ///                  `kGuestScope` mid-game.
+  late final String _scope;
+
   /// Elapsed time carried in from a RESUMED session.
   ///
   /// ⛔ THIS FIELD EXISTS BECAUSE [_stopwatch] IS `final`, AND THAT IS THE WHOLE
@@ -422,13 +452,20 @@ class _GameScreenState extends State<GameScreen>
   @override
   void initState() {
     super.initState();
+    // ⛔ FIRST, BEFORE ANY PATH THAT COULD TOUCH A STORE. Resolved here it
+    // throws synchronously out of `initState` if it cannot be resolved, so
+    // `pumpWidget` rethrows and the failure is impossible to miss. Resolved
+    // lazily at the first store call it would surface inside an async, often
+    // `unawaited`, path where a swallowed error leaves the suite green. See
+    // [_scope].
+    _scope = widget.userScope ?? currentUserScope();
     // ⛔ THE FORK IS SPLENDID'S SHAPE VERBATIM (its main.dart:503-509): a failed
     // restore CLEARS the save and falls back to a fresh game, rather than leaving
     // a corrupt blob to re-fail on every launch. [_restoreFromSnapshot] returns
     // false rather than throwing precisely so this branch can exist.
     if (widget.resumeFrom != null) {
       if (!_restoreFromSnapshot(widget.resumeFrom!)) {
-        unawaited(SavedGameStore.clear());
+        unawaited(SavedGameStore(_scope).clear());
         _initFresh();
       }
     } else {
@@ -860,7 +897,7 @@ class _GameScreenState extends State<GameScreen>
     if (!_gameStarted) {
       _gameStarted = true;
       unawaited(
-        StatsStore.recordGameStarted(_config.size, widget.difficulty),
+        StatsStore(_scope).recordGameStarted(_config.size, widget.difficulty),
       );
     }
 
@@ -1071,7 +1108,7 @@ class _GameScreenState extends State<GameScreen>
     //
     // ⚠️ NO HINT COUNT REACHES THIS CALL, DELIBERATELY. Every completion
     // competes for the best time, hinted or not (P1 E6).
-    final isNewBest = await StatsStore.recordGameCompleted(
+    final isNewBest = await StatsStore(_scope).recordGameCompleted(
       gridSize,
       difficulty,
       elapsed,
@@ -1567,7 +1604,7 @@ class _GameScreenState extends State<GameScreen>
     // `widget.hintBudget` — immutable widget data. So a saved replay carries no
     // information the fresh screen could not rebuild, and its only distinct
     // effect would be to offer Resume on a board the player has not begun.
-    unawaited(SavedGameStore.clear());
+    unawaited(SavedGameStore(_scope).clear());
   }
 
   /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body
@@ -1621,7 +1658,7 @@ class _GameScreenState extends State<GameScreen>
   void _persist() {
     if (_completed || _failed) return;
     unawaited(
-      SavedGameStore.save(
+      SavedGameStore(_scope).save(
         SavedGame(
           // ⛔ NOT COPIED, AND THAT IS CORRECT. `_puzzle` is `widget.puzzle`,
           // immutable for the life of the screen, and [_board] is already a copy

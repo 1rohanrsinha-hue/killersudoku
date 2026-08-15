@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../auth/user_scope.dart';
 import '../stats/stats_store.dart';
 
 /// One tier's line in a section.
@@ -35,7 +36,17 @@ typedef _Row = ({Difficulty tier, StatsRecord record});
 typedef _Section = ({GridConfig config, List<_Row> rows});
 
 class StatisticsScreen extends StatefulWidget {
-  const StatisticsScreen({super.key, required this.loader});
+  const StatisticsScreen({super.key, required this.loader, this.userScope});
+
+  /// The account whose statistics to show. **Tests only** — production passes
+  /// nothing and the scope resolves through `currentUserScope()`.
+  ///
+  /// ⭐ IT EXTENDS THE [loader] SEAM RATHER THAN INVENTING AN IDIOM: same
+  /// optional-nullable shape, same "supplied means test, null means production"
+  /// rule. ⛔ OPTIONAL, NOT REQUIRED, and that is load-bearing — a required
+  /// parameter would force edits at construction sites that never mount and so
+  /// never resolve a scope at all.
+  final String? userScope;
 
   /// The app's single [PoolLoader], handed in by the surface that holds it.
   ///
@@ -56,9 +67,29 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   /// table would flash back to its loading branch.
   late final Future<List<_Section>> _future;
 
+  /// The account this screen's reads are scoped to.
+  ///
+  /// ⛔ RESOLVED IN `initState`, BEFORE THE LOAD IS KICKED OFF, AND HELD. It is
+  /// deliberately NOT a getter re-evaluated per call, which is the shape the
+  /// port source uses. Two reasons, both specific:
+  ///
+  ///   OBSERVABILITY  a scope that cannot be resolved must fail LOUDLY. Resolved
+  ///                  here it throws synchronously out of `initState` and
+  ///                  `pumpWidget` rethrows it; resolved inside the async load
+  ///                  it would be swallowed by whatever catches there, and the
+  ///                  suite would stay green while the screen rendered an error.
+  ///   CORRECTNESS    signing out does not unmount screens pushed above the
+  ///                  gate for the 400ms of its crossfade, and `currentUser` is
+  ///                  already null in that window. A re-evaluated getter would
+  ///                  return `kGuestScope` mid-session and silently read the
+  ///                  wrong account's data.
+  late final String _scope;
+
   @override
   void initState() {
     super.initState();
+    // ⛔ FIRST, AND BEFORE `_load()`. See [_scope].
+    _scope = widget.userScope ?? currentUserScope();
     _future = _load();
   }
 
@@ -91,7 +122,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
 
       final rows = <_Row>[];
       for (final tier in tiers) {
-        rows.add((tier: tier, record: await StatsStore.read(config.size, tier)));
+        rows.add(
+          (tier: tier, record: await StatsStore(_scope).read(config.size, tier)),
+        );
       }
       sections.add((config: config, rows: rows));
     }

@@ -38,6 +38,8 @@ import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
+import '../test_scope.dart';
+
 /// ⭐ THE BOARD'S SIDE ON A 375x667 SURFACE — PINNED IN G3b, REPRODUCED IN G3d.
 ///
 /// ⛔ MEASURED OFF THE RUN, NOT REASONED. Three reasoned-or-wrapped numbers came
@@ -75,11 +77,17 @@ KillerPuzzle puzzleFor(GridConfig config) => KillerPuzzle(
 /// ⏸ The solution is A STAND-IN. G3b never reads it — it is the mistake
 /// channel's input and arrives with G4 — but the constructor requires it
 /// non-null (§4.1(iii)), so the screen carries no nullable path.
+/// ⛔ `userScope` IS PASSED EXPLICITLY, NOT LEFT TO DEFAULT. Omitting it does
+/// not yield a harmless fallback: the screen resolves the scope through
+/// `currentUserScope()`, which throws under `flutter_test`. Every mount helper
+/// in the suite passes it for that reason, and
+/// `test/auth/user_scope_seam_test.dart` asserts the throw directly.
 Widget host(GridConfig config) => MaterialApp(
   home: GameScreen(
     puzzle: puzzleFor(config),
     solution: Board.empty(config),
     difficulty: Difficulty.medium,
+    userScope: kTestScope,
   ),
 );
 
@@ -1719,6 +1727,8 @@ void main() {
             difficulty: Difficulty.medium,
             timerVisible: timerVisible,
             sameNumberHighlight: sameNumberHighlight,
+            // Explicit, never defaulted — see `host`.
+            userScope: kTestScope,
           ),
         );
 
@@ -1996,7 +2006,7 @@ void main() {
       await tester.pumpWidget(
         hostSolved(f, blanks: const [(4, 4), (5, 5)]),
       );
-      expect(await SavedGameStore.load(), isNull,
+      expect(await SavedGameStore(kTestScope).load(), isNull,
           reason: 'precondition: nothing is saved before the first move');
 
       final digit = f.solution.valueAt(4, 4);
@@ -2004,7 +2014,7 @@ void main() {
       await tester.pump();
       await tapDigit(tester, digit);
 
-      final saved = await SavedGameStore.load();
+      final saved = await SavedGameStore(kTestScope).load();
       expect(saved, isNotNull, reason: 'the move reached the store');
       expect(saved!.board.valueAt(4, 4), digit,
           reason: 'the saved board carries the digit that was entered');
@@ -2030,7 +2040,7 @@ void main() {
       // is the guard's INPUT; the null is the guard actually working. Asserting
       // the flag would pass even if the save were written anyway — which is the
       // precise failure being excluded: a won board offered back as resumable.
-      expect(await SavedGameStore.load(), isNull,
+      expect(await SavedGameStore(kTestScope).load(), isNull,
           reason: 'a won board must never be written as a resumable position');
     });
 
@@ -2048,7 +2058,7 @@ void main() {
       await tester.tapAt(cellCentre(tester, config, 1, 1));
       await tester.pump();
       await tapDigit(tester, f.solution.valueAt(1, 1));
-      expect(await SavedGameStore.load(), isNotNull,
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
           reason: 'precondition: a save exists before the replay');
 
       // Lose, to raise the game-over dialog that carries the replay action.
@@ -2068,7 +2078,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(SavedGameStore.storageKey), isNull,
+      expect(prefs.getString(SavedGameStore(kTestScope).key), isNull,
           reason: 'the replay path clears rather than saving a fresh position');
     });
 
@@ -2259,13 +2269,13 @@ void main() {
       // ⛔ CLEARING IS WHAT MAKES THIS DISCRIMINATING. Every move already saves,
       // so without this the assertion below would pass on a stale save written by
       // the move rather than by the lifecycle event.
-      await SavedGameStore.clear();
-      expect(await SavedGameStore.load(), isNull,
+      await SavedGameStore(kTestScope).clear();
+      expect(await SavedGameStore(kTestScope).load(), isNull,
           reason: 'precondition: the move-written save is gone');
 
       await dispatchLifecycle(tester, AppLifecycleState.inactive);
 
-      final saved = await SavedGameStore.load();
+      final saved = await SavedGameStore(kTestScope).load();
       expect(saved, isNotNull, reason: 'inactive wrote a save');
       // The CURRENT board, both cells filled — not the one-move state.
       final live = painterOf(tester).board;
@@ -2322,14 +2332,14 @@ void main() {
       // itself adds no save.
       await dispatchLifecycle(tester, AppLifecycleState.inactive);
       final prefs = await SharedPreferences.getInstance();
-      final afterInactive = prefs.getString(SavedGameStore.storageKey);
+      final afterInactive = prefs.getString(SavedGameStore(kTestScope).key);
       expect(afterInactive, isNotNull, reason: 'precondition: inactive wrote');
 
       await dispatchLifecycle(tester, AppLifecycleState.paused);
 
       expect(resumeCover(), findsOneWidget,
           reason: 'paused raises the anti-cheat overlay');
-      expect(prefs.getString(SavedGameStore.storageKey), afterInactive,
+      expect(prefs.getString(SavedGameStore(kTestScope).key), afterInactive,
           reason: 'the paused leg wrote nothing — the bytes are still the ones '
               'the inactive leg wrote');
     }, skip: true);
@@ -2373,19 +2383,19 @@ void main() {
           reason: 'precondition: no VALUE was placed, so the game is unstarted');
 
       final prefs = await SharedPreferences.getInstance();
-      final afterNote = prefs.getString(SavedGameStore.storageKey);
+      final afterNote = prefs.getString(SavedGameStore(kTestScope).key);
       expect(afterNote, isNotNull,
           reason: 'a note writes a save via _persist — _gameStarted does not '
               'gate persistence');
 
       await dispatchLifecycle(tester, AppLifecycleState.inactive);
-      expect(prefs.getString(SavedGameStore.storageKey), afterNote,
+      expect(prefs.getString(SavedGameStore(kTestScope).key), afterNote,
           reason: 'the handler is _gameStarted-gated: no ADDITIONAL save on an '
               'unstarted game');
       expect(resumeCover(), findsNothing);
 
       await dispatchLifecycle(tester, AppLifecycleState.paused);
-      expect(prefs.getString(SavedGameStore.storageKey), afterNote,
+      expect(prefs.getString(SavedGameStore(kTestScope).key), afterNote,
           reason: 'still no additional save after the paused leg');
       expect(resumeCover(), findsNothing,
           reason: 'and it does not pause an unstarted game');
@@ -2458,7 +2468,7 @@ void main() {
       await tester.pump();
       await tapDigit(tester, f.solution.valueAt(1, 1));
 
-      final produced = (await SavedGameStore.load())!;
+      final produced = (await SavedGameStore(kTestScope).load())!;
       return SavedGame(
         puzzle: produced.puzzle,
         difficulty: produced.difficulty,
@@ -2481,6 +2491,8 @@ void main() {
             solution: f.solution,
             difficulty: Difficulty.medium,
             resumeFrom: snap,
+            // Explicit, never defaulted — see `host`.
+            userScope: kTestScope,
           ),
         );
 
@@ -2562,7 +2574,7 @@ void main() {
       // null check rather than the comparison.
       await saveViaInactive(tester);
 
-      final hop1 = (await SavedGameStore.load())!;
+      final hop1 = (await SavedGameStore(kTestScope).load())!;
       expect(hop1.elapsedMs, restored,
           reason: 'hop 1: the restored offset is written back EXACTLY — the '
               'stopwatch never ran');
@@ -2603,7 +2615,7 @@ void main() {
       );
       await saveViaInactive(tester);
 
-      final hop2 = (await SavedGameStore.load())!;
+      final hop2 = (await SavedGameStore(kTestScope).load())!;
       expect(hop2.elapsedMs, restored,
           reason: 'hop 2: the total is PRESERVED across two restores — not '
               'reset, and not doubled');
@@ -2712,14 +2724,14 @@ void main() {
       await tapDigit(tester, f.solution.valueAt(1, 1));
       await tester.pumpAndSettle();
 
-      final notesOnly = (await SavedGameStore.load())!;
+      final notesOnly = (await SavedGameStore(kTestScope).load())!;
       expect(notesOnly.gameStarted, isFalse,
           reason: 'precondition: a note does not start a game, and the envelope '
               'now records that honestly instead of the restore forcing true');
 
       // Resume it, then clear the store so the next write is unambiguously new.
       await mountResuming(tester, f, notesOnly);
-      await SavedGameStore.clear();
+      await SavedGameStore(kTestScope).clear();
 
       // ⭐ THE MEASUREMENT ITSELF — A NOTE, NOT A DIGIT. A digit would ARM
       // `_gameStarted`, and the resulting save would prove nothing about the
@@ -2732,7 +2744,7 @@ void main() {
       await tapDigit(tester, f.solution.valueAt(2, 2));
       await tester.pumpAndSettle();
 
-      final afterResume = await SavedGameStore.load();
+      final afterResume = await SavedGameStore(kTestScope).load();
       expect(afterResume, isNotNull,
           reason: 'a mutation on a RESUMED, still-unstarted game autosaves — '
               'dropping the forced _gameStarted = true costs no save');
@@ -2767,14 +2779,14 @@ void main() {
 
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await mountResuming(tester, f, replay);
-      await SavedGameStore.clear();
+      await SavedGameStore(kTestScope).clear();
 
       await tester.tapAt(cellCentre(tester, config, 2, 2));
       await tester.pump();
       await tapDigit(tester, f.solution.valueAt(2, 2));
       await tester.pumpAndSettle();
 
-      final resaved = (await SavedGameStore.load())!;
+      final resaved = (await SavedGameStore(kTestScope).load())!;
       expect(resaved.isReplay, isTrue,
           reason: 'the replay flag survived restore and was written again — '
               'without this a resumed replay could take a best time on a board '
@@ -2824,7 +2836,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<StatsRecord> record() => StatsStore.read(config.size, tier);
+    Future<StatsRecord> record() =>
+        StatsStore(kTestScope).read(config.size, tier);
 
     // ────────────────────────────────────────────────────────────────────────
     // E7 — started rides the FIRST DIGIT, never a button
@@ -2958,6 +2971,10 @@ void main() {
             solution: f.solution,
             difficulty: tier,
             resumeFrom: snap,
+            // ⛔ EXPLICIT, AND IT MUST MATCH THE SCOPE THE STATS ASSERTIONS IN
+            // THIS GROUP READ FROM, or E10/E11 would count against one account
+            // and assert against another.
+            userScope: kTestScope,
           ),
         );
 
@@ -2975,7 +2992,7 @@ void main() {
       await tapDigit(tester, f.solution.valueAt(4, 4));
       await tester.pumpAndSettle();
 
-      final notesOnly = (await SavedGameStore.load())!;
+      final notesOnly = (await SavedGameStore(kTestScope).load())!;
       expect(notesOnly.gameStarted, isFalse, reason: 'precondition');
       expect((await record()).gamesStarted, 0, reason: 'precondition');
 
@@ -2998,13 +3015,13 @@ void main() {
 
     testWidgets('E11 — a resumed REPLAY records the completion but not the best',
         (tester) async {
-      await StatsStore.recordGameCompleted(
+      await StatsStore(kTestScope).recordGameCompleted(
           config.size, tier, const Duration(seconds: 500));
 
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
       await place(tester, f, 5, 5);
-      final base = (await SavedGameStore.load())!;
+      final base = (await SavedGameStore(kTestScope).load())!;
 
       // Flagged as a replay on the envelope; that the flag ROUND-TRIPS is ENV's
       // bar, already scored. What this scores is what the flag then DOES.
@@ -3220,7 +3237,14 @@ class _ParkingStore extends InMemorySharedPreferencesStore {
   Future<bool> setValue(String valueType, String key, Object value) async {
     // ⚠️ `endsWith`, NOT `==`: the legacy API prefixes every key with
     // 'flutter.', so the store never sees the bare key the app wrote.
-    if (key.endsWith(SavedGameStore.storageKey) && value is String) {
+    //
+    // ⛔ THE ARGUMENT IS THE FULL SCOPED KEY AS OF A5, NOT THE BARE PREFIX. The
+    // app now writes `killer_active_game_{uid}`, which does NOT end with
+    // `SavedGameStore.storageKey` — that comparison would silently stop matching
+    // and this fake would record ZERO writes while every assertion on `writes`
+    // quietly went vacuous. The relation is unchanged (`endsWith`, same reason);
+    // only the string being matched is now the complete key.
+    if (key.endsWith(SavedGameStore(kTestScope).key) && value is String) {
       writes.add(value);
     }
     return super.setValue(valueType, key, value);
@@ -3272,6 +3296,8 @@ Widget hostSolved(
       mistakeLimit: mistakeLimit,
       hintBudget: hintBudget,
       showErrors: showErrors,
+      // Explicit, never defaulted — see `host`.
+      userScope: kTestScope,
     ),
   );
 }

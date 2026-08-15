@@ -18,12 +18,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 // every one of those already renamed off Splendid's. The faithful port governs
 // BEHAVIOUR, not identifiers.
 //
-// ⛔ STATIC, MATCHING `SavedGameStore`. Splendid's is `const StatsRepository(uid)`
-// — an instance whose whole constructor argument is the uid. Killer has no auth,
-// so there is nothing to construct WITH, and an instance would be ceremony around
-// nothing. ⏸ At auth it becomes a uid-carrying instance, as Splendid's is.
+// ⭐ A uid-CARRYING INSTANCE AS OF A5, WHICH IS SPLENDID'S SHAPE
+// (`const StatsRepository(uid)`). This read "⛔ STATIC, MATCHING
+// `SavedGameStore` ... Killer has no auth, so there is nothing to construct
+// WITH ... ⏸ At auth it becomes a uid-carrying instance, as Splendid's is."
+// Auth landed at A1 to A4, and this is that conversion.
 //
-// ⛔ NO `readAll`, NO `clearAll`, NO uid — each absent for its own reason:
+// ⛔ THE uid ARRIVES AS A CONSTRUCTOR ARGUMENT AND THIS CLASS NEVER IMPORTS
+// firebase_auth. That is what keeps it auth-agnostic and testable: construct it
+// with any string. Call sites resolve the real one through `currentUserScope()`
+// (auth/user_scope.dart), which is the ONLY place that knows about both
+// FirebaseAuth and the guest sentinel.
+//
+// ⛔ NO `readAll`, NO `clearAll` — each absent for its own reason:
 //
 //   readAll   the rows are DERIVED from `PoolLoader.availableBuckets()`, so the
 //             enumeration lives in the caller. Splendid's `getStatsForAll`
@@ -31,12 +38,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 //             repository, and that signature deliberately does not survive
 //             (`AVAILABLE_BUCKETS_DESIGN.md` §8's no-drift rule). A Map-taking
 //             convenience here would put that enumeration straight back.
-//   clearAll  its only caller is account deletion, which does not exist. It
-//             lands with auth, and when it does it iterates `Difficulty.values`
-//             rather than a derived list — removing a key that was never written
-//             is a harmless no-op, and an enumeration that cannot drift is the
-//             point.
-//   uid       no auth. See [StatsStore._key].
+//   clearAll  its only caller is account deletion, which lands at A6. When it
+//             does it iterates `Difficulty.values` rather than a derived list —
+//             removing a key that was never written is a harmless no-op, and an
+//             enumeration that cannot drift is the point.
 // ═══════════════════════════════════════════════════════════════════════════
 
 /// One tier's record on one geometry: how many games were started, how many
@@ -112,30 +117,37 @@ class StatsRecord {
       );
 }
 
-/// Local, on-device statistics, one record per (grid size, tier).
+/// Local, on-device statistics, one record per (grid size, tier), scoped to one
+/// account.
 class StatsStore {
-  const StatsStore._();
+  /// [uid] is the account's Firebase uid, or `kGuestScope` when there is no
+  /// signed-in user. Callers resolve it through `currentUserScope()`; this class
+  /// takes it as data and never asks who is signed in.
+  const StatsStore(this.uid);
+
+  final String uid;
 
   /// The single site that builds a key. Every read and every write routes
   /// through it.
   ///
-  /// ⛔ DEVICE-GLOBAL — NO uid SEGMENT AND NO GUEST SENTINEL. Splendid's key is
-  /// `sudoku_stats_{uid}_{size}_{tier}` because stats there are account-owned;
-  /// Killer has no auth, and `SavedGameStore` already set this precedent for the
-  /// same reason.
+  /// ⭐ uid-SCOPED AS OF A5, MATCHING SPLENDID'S
+  /// `sudoku_stats_{uid}_{size}_{tier}`. Stats are account-owned: two accounts
+  /// on one device each keep their own, and signing into either shows that
+  /// account's numbers. **Still 100% on-device — this is key construction, not
+  /// sync** (decision 6 removed cloud sync permanently).
   ///
-  /// ⭐ ONE FUNCTION EVEN THOUGH THERE IS NO NAMESPACE TO MISS TODAY, AND THAT
-  /// IS FORWARD-LOOKING RATHER THAN CEREMONIAL: it is what makes the later
-  /// `clearAll` and the later uid migration one-site edits instead of a sweep
-  /// through every call site. Splendid's own comment makes the same point from
-  /// the other side — every path routing through one key is why none of its
-  /// paths can drift out of the namespace.
+  /// ⭐ THE ONE-FUNCTION SHAPE PAID OFF EXACTLY AS PREDICTED. It was written
+  /// device-global with the note that it "is what makes the later `clearAll` and
+  /// the later uid migration one-site edits instead of a sweep through every
+  /// call site" — and the uid landed here as a one-site edit.
   ///
-  /// ⏸ AT AUTH this gains the uid, and the existing keys migrate or are
-  /// discarded. *(Splendid records that it deliberately did NOT migrate its own
-  /// pre-namespacing keys, on the ground that pre-launch data is throwaway.)*
-  static String _key(int gridSize, Difficulty difficulty) =>
-      'killer_stats_${gridSize}_${difficulty.name}';
+  /// ⛔ PRE-A5 KEYS (`killer_stats_{size}_{tier}`) ARE NOT MIGRATED AND NOT
+  /// DELETED. They are orphaned in place, unread. Killer's pre-launch data is
+  /// device-testing-only, so there is nothing worth carrying and nothing worth
+  /// the risk of a migration path that runs once and can never be tested again.
+  /// *(Splendid records the identical decision at both of its own stores.)*
+  String _key(int gridSize, Difficulty difficulty) =>
+      'killer_stats_${uid}_${gridSize}_${difficulty.name}';
 
   /// This tier's record, or the zero record when there is none.
   ///
@@ -145,14 +157,14 @@ class StatsStore {
   /// clearing it is the only way out; a corrupt stats record is a COUNTER, and
   /// the next completion overwrites the key anyway. Reading it as zero costs
   /// some history; removing it costs the same history plus a write.
-  static Future<StatsRecord> read(int gridSize, Difficulty difficulty) async {
+  Future<StatsRecord> read(int gridSize, Difficulty difficulty) async {
     final prefs = await SharedPreferences.getInstance();
     return _read(prefs, gridSize, difficulty);
   }
 
   /// The shared read, taking an already-resolved [prefs] so a read-modify-write
   /// does not resolve the platform channel twice.
-  static StatsRecord _read(
+  StatsRecord _read(
     SharedPreferences prefs,
     int gridSize,
     Difficulty difficulty,
@@ -170,7 +182,7 @@ class StatsStore {
     return StatsRecord.empty;
   }
 
-  static Future<void> _save(
+  Future<void> _save(
     SharedPreferences prefs,
     int gridSize,
     Difficulty difficulty,
@@ -183,7 +195,7 @@ class StatsStore {
   /// ⚠️ ITS CALLER IS THE FIRST-DIGIT GATE, NOT A BUTTON PRESS — a game counts
   /// as started on the first digit the player enters, which is `CLAUDE.md`'s
   /// stats model and Splendid's own call site. That gate is wired at ST2.
-  static Future<void> recordGameStarted(
+  Future<void> recordGameStarted(
     int gridSize,
     Difficulty difficulty,
   ) async {
@@ -224,7 +236,7 @@ class StatsStore {
   /// records the completion but must never set the record. `gamesCompleted`
   /// increments either way; only the best time is suppressed, and the return is
   /// then false — one condition, not two to keep in sync.
-  static Future<bool> recordGameCompleted(
+  Future<bool> recordGameCompleted(
     int gridSize,
     Difficulty difficulty,
     Duration elapsed, {

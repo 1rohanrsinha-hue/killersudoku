@@ -11,6 +11,8 @@ import 'package:killer_app/main.dart';
 import 'package:killer_app/screens/selection_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'test_scope.dart';
+
 // The shell-skeleton gate. Two subjects: that SudokuApp builds at all, and that
 // the two root notifiers select the theme the way the three-mode design says
 // they do.
@@ -146,7 +148,14 @@ void main() {
     // user and a Firestore profile read; pumping it directly asserts the same
     // fact about the same widget without faking either. What is lost is the
     // claim that the GATE routes here, which no test can make without a fake.
-    await tester.pumpWidget(const MaterialApp(home: SelectionScreen()));
+    // ⛔ `userScope` IS REQUIRED HERE AS OF A5, AND THIS LINE WAS CORRECT WHEN
+    // A4 WROTE IT. `SelectionScreen` gained a uid-scoped saved-game read whose
+    // scope resolves in `initState` through `currentUserScope()`, which throws
+    // with no Firebase app. A5 introduced that requirement; A4 did not leave a
+    // hole. Explicit, never defaulted — see `test/test_scope.dart`.
+    await tester.pumpWidget(
+      const MaterialApp(home: SelectionScreen(userScope: kTestScope)),
+    );
     // Settle so `_init` resolves — without it this asserts against the
     // pre-resolve frame, where the chooser's body has not rendered yet.
     await tester.pumpAndSettle();

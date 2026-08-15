@@ -10,6 +10,8 @@ import 'package:killer_app/stats/stats_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test_scope.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════
 // THE STATISTICS SCREEN — ST4, designed in docs/STATS_SCREEN_DESIGN.md §3.
 //
@@ -113,8 +115,12 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  Widget host(PoolLoader loader) =>
-      MaterialApp(home: StatisticsScreen(loader: loader));
+  // ⛔ `userScope` EXPLICIT, NEVER DEFAULTED — and here it must also MATCH the
+  // scope the seeding calls below write under, or the screen would read an
+  // empty account and every populated-row assertion would go vacuous.
+  Widget host(PoolLoader loader) => MaterialApp(
+        home: StatisticsScreen(loader: loader, userScope: kTestScope),
+      );
 
   /// Every difficulty label the table is currently rendering, top to bottom.
   ///
@@ -219,8 +225,8 @@ void main() {
   testWidgets(
       '6 ⭐ started-but-never-completed renders its count and 0%, NOT a dash',
       (tester) async {
-    await StatsStore.recordGameStarted(9, Difficulty.medium);
-    await StatsStore.recordGameStarted(9, Difficulty.medium);
+    await StatsStore(kTestScope).recordGameStarted(9, Difficulty.medium);
+    await StatsStore(kTestScope).recordGameStarted(9, Difficulty.medium);
 
     await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
     await tester.pumpAndSettle();
@@ -236,8 +242,8 @@ void main() {
   });
 
   testWidgets('7 - a stored best time renders as mm:ss', (tester) async {
-    await StatsStore.recordGameStarted(9, Difficulty.medium);
-    await StatsStore.recordGameCompleted(
+    await StatsStore(kTestScope).recordGameStarted(9, Difficulty.medium);
+    await StatsStore(kTestScope).recordGameCompleted(
         9, Difficulty.medium, const Duration(seconds: 754));
 
     await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));

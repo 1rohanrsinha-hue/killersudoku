@@ -17,37 +17,67 @@ import 'saved_game.dart';
 //                       gives a test full control of the stored bytes without
 //                       an injection seam. There is nothing a `prefs` parameter
 //                       would buy.
-//   NO uid SCOPE      — Splendid's key is `sudoku_active_game_{uid}` because a
-//                       saved game there is account-owned. Killer has no auth
-//                       yet, so there is no uid to scope by and the key is
-//                       DEVICE-GLOBAL. *(Splendid draws the same line: stats and
-//                       active-game are per-uid; settings, pool and ad-frequency
-//                       are device-global.)*
+//   uid-SCOPED (A5)   — matching Splendid's `sudoku_active_game_{uid}`, because
+//                       a saved game is account-owned. This bullet read "NO uid
+//                       SCOPE ... Killer has no auth yet"; auth landed at A1 to
+//                       A4. *(Splendid draws the line in the same place: stats
+//                       and active-game are per-uid; settings, pool and
+//                       ad-frequency stay device-global, and so do Killer's
+//                       `GameSettingsStore` and `PrefsSeenStateStore`.)*
 //   NO DEBOUNCE       — `PrefsSeenStateStore` coalesces a burst of stamps behind
 //                       a 2 s timer, which is right for a convenience record
 //                       whose loss costs a re-serve. A saved game is not that:
 //                       losing the last move to a window is worse than the
 //                       write. One save, one write.
 //
-// ⚠️ STATIC, NOT AN INSTANCE, and that is the one place it diverges from
-// `PrefsSeenStateStore`'s shape rather than its conventions. That store holds a
-// resident map because `SeenStateStore` is a SYNCHRONOUS interface it must
-// answer thousands of reads from. This one has no such interface and no state to
-// hold — every call is a single async prefs operation, so an instance would be
-// ceremony around nothing.
+// ⚠️ AN INSTANCE AS OF A5, AND THE OLD REASONING IS WORTH KEEPING BECAUSE IT
+// EXPLAINS WHAT CHANGED. This read "STATIC, NOT AN INSTANCE ... this one has no
+// such interface and no state to hold — every call is a single async prefs
+// operation, so an instance would be ceremony around nothing." That was true
+// while there was nothing to construct WITH. There is now: the uid.
+//
+// ⛔ IT STILL HOLDS NO RESIDENT STATE, and the distinction matters.
+// `PrefsSeenStateStore` is an instance because it must answer thousands of
+// SYNCHRONOUS reads from a resident map. This one is an instance solely to carry
+// a key segment — every call is still a single async prefs operation, and
+// constructing one per call site is deliberate and free.
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Local, on-device persistence for the single in-progress game.
+/// Local, on-device persistence for one account's single in-progress game.
 class SavedGameStore {
-  const SavedGameStore._();
+  /// [uid] is the account's Firebase uid, or `kGuestScope` when there is no
+  /// signed-in user. Callers resolve it through `currentUserScope()`; this class
+  /// takes it as data and never asks who is signed in.
+  const SavedGameStore(this.uid);
 
-  /// Where the blob lives.
+  final String uid;
+
+  /// The un-scoped PREFIX. ⛔ NOT A COMPLETE KEY ON ITS OWN AS OF A5 — nothing
+  /// is stored under this string. [key] is what the store reads and writes.
+  ///
+  /// ⚠️ IT REMAINS PUBLIC AND UNCHANGED IN VALUE ON PURPOSE: it is what a
+  /// namespace scan matches on, and `game_screen_test.dart`'s fake
+  /// `SharedPreferencesStorePlatform` uses it to recognise this store's writes
+  /// across any uid. Renaming it would break that recognition silently.
   ///
   /// ⚠️ The `killer_` prefix is HYGIENE, NOT CORRECTNESS — Killer and Splendid
   /// ship under different bundle ids and prefs are per-app private storage, so
   /// the two key spaces are structurally incapable of colliding. It is here so
   /// a reader scanning the prefs namespace can tell whose key this is.
   static const String storageKey = 'killer_active_game';
+
+  /// Where THIS account's blob lives: `killer_active_game_{uid}`.
+  ///
+  /// ⭐ PUBLIC, UNLIKE `StatsStore._key`, AND THE ASYMMETRY IS DELIBERATE. Tests
+  /// assert on the raw stored blob for this store — round-tripping it, holding
+  /// it open across a mutation, checking a corrupt entry is cleared — so they
+  /// need the exact key. Stats tests never touch raw prefs, so that key stays
+  /// private.
+  ///
+  /// ⛔ PRE-A5 SAVES UNDER THE BARE `killer_active_game` ARE NOT MIGRATED AND
+  /// NOT DELETED — orphaned in place, unread, per the same reasoning recorded at
+  /// `StatsStore._key`.
+  String get key => '${storageKey}_$uid';
 
   /// The saved game, or null when there is none and when the stored blob is
   /// unusable.
@@ -68,9 +98,9 @@ class SavedGameStore {
   /// sources are covered: `jsonDecode` on malformed TEXT, and the decode of a
   /// well-formed but wrong-shaped map, which `SavedGame.fromJson` answers with
   /// null rather than a throw.
-  static Future<SavedGame?> load() async {
+  Future<SavedGame?> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(storageKey);
+    final raw = prefs.getString(key);
     if (raw == null) return null;
 
     SavedGame? game;
@@ -84,7 +114,7 @@ class SavedGameStore {
     }
 
     if (game == null) {
-      await prefs.remove(storageKey);
+      await prefs.remove(key);
       return null;
     }
     return game;
@@ -93,9 +123,9 @@ class SavedGameStore {
   /// Writes [game], replacing any existing save.
   ///
   /// ⚠️ ONE WRITE PER CALL, UNCONDITIONALLY — see the no-debounce note above.
-  static Future<void> save(SavedGame game) async {
+  Future<void> save(SavedGame game) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(storageKey, jsonEncode(game.toJson()));
+    await prefs.setString(key, jsonEncode(game.toJson()));
   }
 
   /// Removes the save.
@@ -104,8 +134,8 @@ class SavedGameStore {
   /// CLEAR: a replay is re-derivable from the served puzzle and the widget's own
   /// budget, so a saved replay-at-zero is a redundant record whose only distinct
   /// effect is to offer Resume on a board the player has not begun.
-  static Future<void> clear() async {
+  Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(storageKey);
+    await prefs.remove(key);
   }
 }

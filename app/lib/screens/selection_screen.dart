@@ -56,6 +56,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../auth/user_scope.dart';
 import '../persistence/saved_game.dart';
 import '../persistence/saved_game_store.dart';
 import '../pool/asset_pack_source.dart';
@@ -68,7 +69,17 @@ import 'statistics_screen.dart';
 
 /// The home screen: pick a grid size and a difficulty, then play.
 class SelectionScreen extends StatefulWidget {
-  const SelectionScreen({super.key, this.loader});
+  const SelectionScreen({super.key, this.loader, this.userScope});
+
+  /// The account whose saved game this screen offers to resume. **Tests only** —
+  /// production passes nothing and the scope resolves through
+  /// `currentUserScope()`.
+  ///
+  /// ⭐ THE SAME OPTIONAL-NULLABLE SHAPE AS [loader], and for the same reason:
+  /// supplied means test, null means production. ⛔ OPTIONAL, NOT REQUIRED — a
+  /// required parameter would force edits at construction sites that never
+  /// mount and so never resolve a scope.
+  final String? userScope;
 
   /// An already-built [PoolLoader], for tests only.
   ///
@@ -150,7 +161,31 @@ class _SelectionScreenState extends State<SelectionScreen>
   bool _starting = false;
 
   /// A mount failure, held and rendered rather than swallowed (§2.2).
+  ///
+  /// ⛔ IT DOES NOT, AND MUST NOT, COVER A MISSING SCOPE. [_scope] is resolved
+  /// before `_init()` runs precisely so a scope failure escapes this surface
+  /// instead of being rendered as one. A scope that cannot be resolved is a
+  /// programming error at the call site, not a runtime condition the player can
+  /// be shown.
   Object? _initError;
+
+  /// The account this screen's saved-game reads and clears are scoped to.
+  ///
+  /// ⛔ RESOLVED IN `initState` BEFORE `_init()`, AND HELD — deliberately NOT a
+  /// getter re-evaluated per call, which is the port source's shape. Two
+  /// reasons, both specific:
+  ///
+  ///   OBSERVABILITY  see the ordering note in `initState` and [_initError]: a
+  ///                  scope resolved inside `_init`'s try would be absorbed into
+  ///                  a rendered error surface with the suite still green.
+  ///   CORRECTNESS    signing out does not unmount this screen for the 400ms of
+  ///                  `AuthGate`'s crossfade, and `currentUser` is already null
+  ///                  in that window. A re-evaluated getter would return
+  ///                  `kGuestScope` mid-session and clear the WRONG account's
+  ///                  saved game. *(`user_scope.dart` records the same hazard
+  ///                  from the other end: do not resolve a scope for a teardown
+  ///                  that runs after the Auth user is gone.)*
+  late final String _scope;
 
   /// The seen-state store, kept so the lifecycle handler can flush it.
   ///
@@ -172,6 +207,14 @@ class _SelectionScreenState extends State<SelectionScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // ⛔ RESOLVED FIRST, AND THE ORDER RELATIVE TO `_init()` IS THE WHOLE POINT.
+    // `_init` ends in a bare `catch` that routes any throw into `_initError` and
+    // renders a terminal surface. A scope resolved INSIDE that try would be
+    // absorbed by it: the suite would stay green while the screen silently
+    // showed an error, which is the exact silent-degradation this must not have.
+    // Resolved here it throws synchronously out of `initState`, `pumpWidget`
+    // rethrows, and no `catch` in this file can swallow it. See [_scope].
+    _scope = widget.userScope ?? currentUserScope();
     _reloadSavedGame();
     // ⛔ UNAWAITED, AND `initState` IS NOT ASYNC — the framework calls it
     // synchronously. The idiom is Splendid's `_reloadSavedGame`: kick off, then
@@ -220,7 +263,7 @@ class _SelectionScreenState extends State<SelectionScreen>
   /// USES FOR `_init`. A `FutureBuilder` would own nothing this screen does not
   /// already hold as a field.
   void _reloadSavedGame() {
-    SavedGameStore.load().then((s) {
+    SavedGameStore(_scope).load().then((s) {
       if (mounted) setState(() => _savedGame = s);
     });
   }
@@ -473,7 +516,13 @@ class _SelectionScreenState extends State<SelectionScreen>
                   context,
                   MaterialPageRoute<void>(
                     settings: const RouteSettings(name: 'statistics'),
-                    builder: (_) => StatisticsScreen(loader: loader),
+                    // ⛔ THE SCOPE IS THREADED, NOT RE-RESOLVED. A pushed screen
+                    // that called `currentUserScope()` itself would be a second
+                    // resolution site, free to disagree with this one during the
+                    // sign-out window, and unreachable from a test that injected
+                    // a scope here. Same rule as the two GameScreen pushes.
+                    builder: (_) =>
+                        StatisticsScreen(loader: loader, userScope: _scope),
                   ),
                 );
               },
@@ -725,7 +774,7 @@ class _SelectionScreenState extends State<SelectionScreen>
     //
     // ⚠️ `unawaited` DELIBERATELY: the clear must not delay the serve, and the
     // save is re-read after the push returns anyway.
-    unawaited(SavedGameStore.clear());
+    unawaited(SavedGameStore(_scope).clear());
     setState(() {
       _starting = true;
       // Drop the affordance immediately — the save it points at is being
@@ -841,6 +890,8 @@ class _SelectionScreenState extends State<SelectionScreen>
             sameNumberHighlight: settings.sameNumberHighlight,
             mistakeLimit: settings.mistakeLimit,
             hintBudget: settings.hintBudget,
+            // ⛔ THREADED, NOT RE-RESOLVED — see the StatisticsScreen push.
+            userScope: _scope,
           ),
         ),
       );
@@ -964,6 +1015,8 @@ class _SelectionScreenState extends State<SelectionScreen>
           // restore falls back to `_initFresh`, which DOES read them.
           mistakeLimit: settings.mistakeLimit,
           hintBudget: settings.hintBudget,
+          // ⛔ THREADED, NOT RE-RESOLVED — see the StatisticsScreen push.
+          userScope: _scope,
         ),
       ),
     );

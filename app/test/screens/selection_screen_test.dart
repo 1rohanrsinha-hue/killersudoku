@@ -57,6 +57,8 @@ import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test_scope.dart';
+
 /// An [AssetBundle] over canned strings.
 ///
 /// Extends [CachingAssetBundle] so only `load` needs implementing; `loadString`
@@ -256,9 +258,14 @@ ServedPuzzle nearlySolvedServed(
 }
 
 /// The screen under a themed MaterialApp.
+///
+/// ⛔ `userScope` IS PASSED EXPLICITLY, NOT LEFT TO DEFAULT — omitting it makes
+/// the screen resolve through `currentUserScope()`, which throws under
+/// `flutter_test`. It is the same kind of seam as `loader`, and
+/// `test/auth/user_scope_seam_test.dart` asserts the throw directly.
 Widget host(PoolLoader loader) => MaterialApp(
       theme: ThemeData(brightness: Brightness.light),
-      home: SelectionScreen(loader: loader),
+      home: SelectionScreen(loader: loader, userScope: kTestScope),
     );
 
 /// The tiers actually rendered, IN RENDER ORDER.
@@ -1238,7 +1245,7 @@ void main() {
         gameStarted: true,
         elapsedMs: 754321,
       );
-      await SavedGameStore.save(saved);
+      await SavedGameStore(kTestScope).save(saved);
       return saved;
     }
 
@@ -1291,7 +1298,7 @@ void main() {
     testWidgets('⛔ a fresh Play CLEARS the stale save', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       await seedSave(GridConfig.classic9());
-      expect(await SavedGameStore.load(), isNotNull,
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
           reason: 'precondition: a save exists before Play');
 
       final loader = _ControlledLoader(
@@ -1309,7 +1316,7 @@ void main() {
 
       // ⛔ WITHOUT THE CLEAR, A GHOST SURVIVES: the player starts a new puzzle
       // and Resume still offers the board they walked away from.
-      expect(await SavedGameStore.load(), isNull,
+      expect(await SavedGameStore(kTestScope).load(), isNull,
           reason: 'a fresh game discards the previous save');
     });
 

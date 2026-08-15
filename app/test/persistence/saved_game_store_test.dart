@@ -5,6 +5,7 @@ import 'package:killer_app/persistence/saved_game_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test_scope.dart';
 import 'saved_game_fixture.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -39,8 +40,8 @@ void main() {
     test('save -> load returns an equivalent game', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
-      await SavedGameStore.save(fixtureSavedGame(config));
-      final loaded = await SavedGameStore.load();
+      await SavedGameStore(kTestScope).save(fixtureSavedGame(config));
+      final loaded = await SavedGameStore(kTestScope).load();
 
       expect(loaded, isNotNull);
       expect(loaded!.board.toCellList(),
@@ -58,12 +59,21 @@ void main() {
     test('save writes under the documented key', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
-      await SavedGameStore.save(fixtureSavedGame(config));
+      await SavedGameStore(kTestScope).save(fixtureSavedGame(config));
 
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(SavedGameStore.storageKey);
+      final raw = prefs.getString(SavedGameStore(kTestScope).key);
       expect(raw, isNotNull);
+      // ⭐ BOTH HALVES OF THE KEY ARE PINNED AS OF A5, AND NEITHER IMPLIES THE
+      // OTHER. The prefix is what a namespace scan and the fake store in
+      // `game_screen_test.dart` match on; the scoped key is what is actually
+      // written. Asserting only the prefix would let the uid segment vanish
+      // without a single test noticing.
       expect(SavedGameStore.storageKey, 'killer_active_game');
+      expect(
+        SavedGameStore(kTestScope).key,
+        'killer_active_game_$kTestScope',
+      );
       // Round-trips as real JSON, not a Dart toString().
       expect(jsonDecode(raw!), isA<Map<String, dynamic>>());
     });
@@ -71,11 +81,11 @@ void main() {
     test('clear removes the save', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
-      await SavedGameStore.save(fixtureSavedGame(config));
-      expect(await SavedGameStore.load(), isNotNull);
+      await SavedGameStore(kTestScope).save(fixtureSavedGame(config));
+      expect(await SavedGameStore(kTestScope).load(), isNotNull);
 
-      await SavedGameStore.clear();
-      expect(await SavedGameStore.load(), isNull);
+      await SavedGameStore(kTestScope).clear();
+      expect(await SavedGameStore(kTestScope).load(), isNull);
     });
   });
 
@@ -83,7 +93,7 @@ void main() {
     test('load returns null and writes NOTHING', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
-      expect(await SavedGameStore.load(), isNull);
+      expect(await SavedGameStore(kTestScope).load(), isNull);
 
       // ⛔ THE NO-WRITE HALF IS THE ACTUAL CLAIM. Returning null on an absent key
       // is easy; doing it without a needless `remove` on every cold start of a
@@ -99,15 +109,15 @@ void main() {
     /// launch forever.
     Future<void> expectDiscarded(String blob, {required String because}) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        SavedGameStore.storageKey: blob,
+        SavedGameStore(kTestScope).key: blob,
       });
 
-      final loaded = await SavedGameStore.load();
+      final loaded = await SavedGameStore(kTestScope).load();
       expect(loaded, isNull, reason: because);
 
       final prefs = await SharedPreferences.getInstance();
       expect(
-        prefs.getString(SavedGameStore.storageKey),
+        prefs.getString(SavedGameStore(kTestScope).key),
         isNull,
         reason: 'a corrupt entry is cleared, not left to re-fail',
       );
