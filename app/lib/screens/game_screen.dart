@@ -1229,12 +1229,41 @@ class _GameScreenState extends State<GameScreen>
   /// player who wants to sit and look at the solved grid keeps that.
   void _showCompletionDialog() {
     final cs = Theme.of(context).colorScheme;
+    // ⛔ THE OPAQUE CARD IS DECIDED HERE, PER DIALOG, AND THE THEME CANNOT DO IT
+    // FOR US. `AppTheme.wallpaper` sets `surfaceContainerHigh` to 0x26242A42 —
+    // 15% alpha, which is what lets a photo read through a card — and that role
+    // is exactly where M3 `AlertDialog` takes its default background from. So in
+    // wallpaper mode this dialog's own text sat over the barrier-dimmed board
+    // with no card behind it. Light and dark already carry an opaque surface, so
+    // they stay on the theme default (`null`) rather than being pinned to a
+    // literal that would then need maintaining in two places.
+    //
+    // ⭐ COPIED FROM SPLENDID WITH ITS COLOUR (its app/lib/main.dart:1113 and
+    // 1118-1119), and it is the same `wallpaperActive ? 0xFF2A2A2A : null` idiom
+    // `settings_screen.dart`'s `_BudgetDropdown` already uses for its dropdown
+    // sheet — this repo's second site for it, not a new invention.
+    //
+    // ⛔ THE BARRIER IS DELIBERATELY UNTOUCHED. Splendid sets no `barrierColor`
+    // anywhere, so its dialogs sit on the framework default `black54` and the
+    // board behind them IS dimmed; what Splendid prevents is the board reading
+    // THROUGH the card. A transparent barrier would be a departure from the app
+    // this is matching, and was considered and declined.
+    //
+    // ⚠️ A PLAIN `.value` READ, for the reason `build`'s own `wallpaperActive`
+    // records: settings is reachable only from `SelectionScreen`, so the
+    // wallpaper cannot change while this screen is mounted.
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
     showDialog<void>(
       context: context,
       // A terminal state the player can dismiss into a dead board by tapping
       // the scrim is worse than a modal.
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
+        backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+        // ⚠️ 16, NOT THE M3 DEFAULT OF 28. Splendid sets this explicitly on
+        // every dialog it raises, so a port that dropped it would round
+        // differently from the app it is matching.
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Puzzle solved', textAlign: TextAlign.center),
         // ⛔ A `Column`, NOT THE BARE `Text` THIS WAS. `MainAxisSize.min` is
         // required rather than tidy: an `AlertDialog` gives its content
@@ -1370,10 +1399,17 @@ class _GameScreenState extends State<GameScreen>
   /// dialog does is a product call, not an oversight.
   void _showGameOverDialog() {
     final cs = Theme.of(context).colorScheme;
+    // ⚠️ DERIVED AGAIN RATHER THAN HOISTED TO A FIELD — Splendid derives it per
+    // dialog too, and the two dialogs are raised from different terminal paths
+    // with nothing shared between them. [_showCompletionDialog] carries the full
+    // record of WHY the card must be forced opaque in wallpaper mode.
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
+        backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Game over', textAlign: TextAlign.center),
         content: Text(
           'You have made ${widget.mistakeLimit} mistakes.',

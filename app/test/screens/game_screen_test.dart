@@ -1872,6 +1872,100 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
+  // THE TERMINAL DIALOGS' CARD — OPAQUE IN WALLPAPER MODE
+  //
+  // ⛔ WHAT THIS CATCHES AND NOTHING ELSE IN THE SUITE DOES. Both dialogs are
+  // plain `AlertDialog`s, and M3 takes their default background from
+  // `surfaceContainerHigh` — which `AppTheme.wallpaper` sets to 15% alpha ON
+  // PURPOSE, so a photo reads through a card. Dropping `backgroundColor` puts
+  // the dialog text back over the barrier-dimmed board with no card behind it,
+  // and every other dialog assertion in this file is a `find.text`, which passes
+  // either way. The regression is invisible to the suite without this group.
+  //
+  // ⚠️ THE COLOUR IS ASSERTED, THE RADIUS IS NOT — scope as set. A dropped
+  // `shape:` rounds at 28 instead of 16 and nothing here would notice.
+  //
+  // ⚠️ THE HOST IS A BARE `MaterialApp`, i.e. LIGHT, in every case. That is not
+  // a gap: the card colour is decided from `appWallpaperNotifier`, never from
+  // the active theme, so the light host is what makes the no-wallpaper case a
+  // real assertion — the theme default it falls back to is an OPAQUE surface.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('wallpaper dialog card', () {
+    final config = GridConfig.classic9();
+
+    // ⚠️ RESET IS NOT OPTIONAL — same module-level global as the group above.
+    setUp(() => appWallpaperNotifier.value = AppWallpaper.none);
+    tearDown(() => appWallpaperNotifier.value = AppWallpaper.none);
+
+    Color? cardColourOf(WidgetTester tester) =>
+        tester.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor;
+
+    /// Wins the fixture, with [w] active BEFORE the mount.
+    ///
+    /// ⛔ THE MOCK PREFS ARE REQUIRED, not incidental: `_checkWin` awaits the
+    /// stats write, so without a store `SharedPreferences.getInstance()` never
+    /// resolves and no dialog is ever raised. The loss path has no such await.
+    Future<void> winWith(WidgetTester tester, AppWallpaper w) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      appWallpaperNotifier.value = w;
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+    }
+
+    /// Loses the fixture at a limit of one, with [w] active BEFORE the mount.
+    Future<void> loseWith(WidgetTester tester, AppWallpaper w) async {
+      appWallpaperNotifier.value = w;
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blank: const (4, 4), mistakeLimit: 1),
+      );
+      final right = f.solution.valueAt(4, 4);
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('⭐ the completion dialog is an OPAQUE card over a wallpaper',
+        (tester) async {
+      await winWith(tester, AppWallpaper.starryLake);
+      expect(find.text('Puzzle solved'), findsOneWidget, reason: 'precondition');
+      expect(cardColourOf(tester), const Color(0xFF2A2A2A),
+          reason: '⛔ the card fell back to the theme default, which is 15% '
+              'alpha in wallpaper mode — the board reads through the text');
+    });
+
+    testWidgets('the completion dialog keeps the theme surface without one',
+        (tester) async {
+      await winWith(tester, AppWallpaper.none);
+      expect(find.text('Puzzle solved'), findsOneWidget, reason: 'precondition');
+      expect(cardColourOf(tester), isNull,
+          reason: 'light/dark are already opaque — pinning a literal here '
+              'would give the card two definitions');
+    });
+
+    testWidgets('⭐ the game-over dialog is an OPAQUE card over a wallpaper',
+        (tester) async {
+      await loseWith(tester, AppWallpaper.starryLake);
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+      expect(cardColourOf(tester), const Color(0xFF2A2A2A),
+          reason: '⛔ the two dialogs are built separately, so this one can '
+              'regress on its own');
+    });
+
+    testWidgets('the game-over dialog keeps the theme surface without one',
+        (tester) async {
+      await loseWith(tester, AppWallpaper.none);
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+      expect(cardColourOf(tester), isNull);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
   // PERSISTENCE COMMIT 2 — _persist() WIRED THROUGH TO THE STORE
   //
   // ⛔ THESE LIVE HERE, NOT IN app/test/persistence/, BECAUSE THE FIXTURE DOES.
