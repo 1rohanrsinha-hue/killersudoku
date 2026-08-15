@@ -5,10 +5,18 @@ docs to upload for a given work-stream, so a fresh session arrives oriented with
 cap on docs that work does not read.
 
 ⛔ **IT IS A POINTER DOC AND IT MOVES NOTHING.** Every doc stays exactly where it is. Every one of them
-is path-referenced from `CLAUDE.md`, from code, or from both — **44 of those references live in
-`.dart`, `.yaml`, `.sh` and `.py` files, and not one of them is a Dart import**, so a reorganisation
-would rot every one of them while `flutter analyze`, `dart analyze` and the whole test suite stayed
-green. Splitting `docs/` is high blast radius for no benefit; this index is the cheap alternative.
+is path-referenced from `CLAUDE.md`, from code, or from both — **and not one of those references is
+a Dart import**, so a reorganisation would rot every one of them while `flutter analyze`,
+`dart analyze` and the whole test suite stayed green. Splitting `docs/` is high blast radius for no
+benefit; this index is the cheap alternative.
+
+⚠️ **THIS SAID "44 of those references" AND THE NUMBER WAS TOO LOW — MEASURED, NOT ESTIMATED, BY THE
+CLAUDE.md COMPACTION'S COMMIT 0: `CLAUDE.md` ALONE CARRIES 92** in `.dart` / `.yaml` / `.sh` / `.py`,
+before counting references to any other doc. **The count is dropped rather than corrected**, because
+a number that must be re-counted on every commit is a stale claim waiting to happen; the ARGUMENT
+never depended on the figure. ⛔ **And the rot is not hypothetical: commit 0 found three code
+comments already pointing at content that had moved to `engine_history.md`, and nothing in the
+toolchain had noticed, because no analyzer and no test reads a comment.**
 
 ⚠️ **A LIST IS THE DOCS THAT STREAM ACTUALLY READS — not every doc that mentions it.** The lists are
 derived from the reference graph, not from filenames. They are a **floor, not a fence**: if a
@@ -43,6 +51,7 @@ The next chunk: choosing a `(geometry, tier)`, guarding the serve, pushing `Game
 | `PG1_PACK_FORMAT.md` | the stable-id contract the seen-state record depends on |
 | `G4_DESIGN.md` | **R6** — dialogs shipped dismiss-only, and terminal navigation was owed to *this* screen. ✅ **DISCHARGED (`c850ae5`): the completion dialog now offers New Game → `popUntil(isFirst)`; R6 is kept there as a superseded record** |
 | `AVAILABLE_BUCKETS_DESIGN.md` | the availability-guard API this screen calls — the derived alternative to a static tier list |
+| `app_history.md` | ⚠️ **DERIVATION ONLY** — the app-shell rung narrative (scaffold, timer, persistence, applause, stats, the screen-gaps list). Upload only when a rung's history is needed; every live app invariant is in `CLAUDE.md` |
 
 ⚠️ **`G4_DESIGN.md` is referenced by no other doc and by nothing in `CLAUDE.md`** — only by
 `app/test/screens/game_screen_test.dart`. A session that assembles its reading list from `CLAUDE.md`
@@ -58,6 +67,7 @@ Appending packs, re-running a bucket, or reproducing the shipped pool from scrat
 |---|---|
 | `CLAUDE.md` | always — including the carry-forward measured rates any top-up must use |
 | `POOL_PROVENANCE.md` | the regeneration key: per-arm parameters, verbatim phase A–D commands, pack-header values |
+| `pool_history.md` | ⚠️ **DERIVATION ONLY** — the PG1–PG4 gate records and the three run records (Hard-yield, givens sweep, 6×6 confirm). Upload only when a specific gate's or run's derivation is needed; the rules they produced are all in `CLAUDE.md` |
 | `PG3_HARNESS.md` | the harness that runs it — arms, waves, sharding, the `SHARD` envelope contract |
 | `PG1_PACK_FORMAT.md` | the appendable format and the id scheme a top-up must not renumber |
 | `PG2_SOLVER_BUDGET.md` | the budget rules the run operates under, and the three triggers that reopen them |
@@ -103,7 +113,9 @@ as the record of what was committed blind — not as a description of current st
 
 | file | size | note |
 |---|---|---|
-| `engine_history.md` | **~116 KB** | ⚠️ **NOT auto-loaded, may lag, and `CLAUDE.md` wins on any conflict.** It is the derivation layer — *why* a current-state line is what it is. **Upload only when a specific derivation fact is needed**, never as background: it will dominate a session's context on its own. |
+| `engine_history.md` | **~124 KB** | ⚠️ **NOT auto-loaded, may lag, and `CLAUDE.md` wins on any conflict.** It is the derivation layer — *why* a current-state line is what it is. **Upload only when a specific derivation fact is needed**, never as background: it will dominate a session's context on its own. |
+| `app_history.md` | ~21 KB | ⚠️ **NOT auto-loaded; `CLAUDE.md` wins on any conflict.** The app-shell rung narrative, relocated out of `CLAUDE.md` by the compaction. Same rule as `engine_history.md`: derivation only, never background. |
+| `pool_history.md` | ~15 KB | ⚠️ **NOT auto-loaded; `CLAUDE.md` wins on any conflict.** The PG1–PG4 gate records and the three run records, relocated out of `CLAUDE.md` by the compaction. Derivation only. |
 | `CAGE_BOARD_DESIGN.md` | ~40 KB | Board-render work only. Not on any list above; add it when touching the cage layer or invariant #7's untuned constants. |
 | `PG3_HARNESS.md` | ~40 KB | Already on the top-up list; large but load-bearing there. |
 
