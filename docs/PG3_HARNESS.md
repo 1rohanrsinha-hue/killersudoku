@@ -77,13 +77,14 @@ that sizes fine on paper thrashes in practice.
 arms at their recorded costs (§3): ~160,000 × ~26 ms + ~333,000 × ~2.8 ms + ~4,000 × ~25 ms. **No
 run at that scale has been taken; the calibration stage and then PG3 itself are what confirm it.**
 
-⚠️ **This supersedes the "unattended multi-day run" framing that predates CP-SAT.** The live stale
-sites are **`CLAUDE.md:179`** and **`PG1_PACK_FORMAT.md:400`**, both of which describe PG4 as
-running *"before the multi-day run"*. ⛔ **Flagged, NOT fixed here — routed to the
-archive-reconciliation stale-claims bundle**, which is reviewed as one commit rather than as
-scattered one-liners. *(The `PG2:106` and `CLAUDE.md:267` uses — the budget net stopping a
-pathological pair from hanging an unattended multi-day run — have an intact argument with a stale
-adjective, and are the reviewer's call. The `engine_history.md` uses are PG0-era record and
+⚠️ **This supersedes the "unattended multi-day run" framing that predates CP-SAT.** The stale sites
+were CLAUDE.md's PG4 row and **`PG1_PACK_FORMAT.md`'s "PG4 VALIDATION GUARD"** section, both of
+which describe PG4 as running *"before the multi-day run"*. ✅ **THE CLAUDE.md INSTANCE IS GONE** —
+the CLAUDE.md compaction rewrote that row and the phrase went with it; `PG1_PACK_FORMAT.md`
+annotates its own instance as superseded in place, at correction (a). *(The `PG2:106` use and
+**CLAUDE.md's `SolverBudget.standard` bullet** in its engine implementation notes — the budget net
+stopping a pathological pair from hanging an unattended multi-day run — have an intact argument
+with a stale adjective, and are the reviewer's call. The `engine_history.md` uses are PG0-era record and
 correctly frozen.)*
 
 ---
@@ -601,7 +602,8 @@ rather than discovered.
 the standing diff check must still print nothing.
 
 **On the archive-reconciliation bundle — three routed items, flagged and not fixed here:**
-`CLAUDE.md:179` and `PG1_PACK_FORMAT.md:400` (the "multi-day run" framing, per G5), and
-`engine_history.md:202` (the *"verify it before PG3's run"* volume caveat, discharged by
+CLAUDE.md's PG4 row and `PG1_PACK_FORMAT.md`'s "PG4 VALIDATION GUARD" (the "multi-day run" framing,
+per G5 — ✅ **the CLAUDE.md half is since GONE, removed by the CLAUDE.md compaction**), and
+`engine_history.md`'s pool-scope bullet (the *"verify it before PG3's run"* volume caveat, discharged by
 `abedb4e` — the same defect as the bundle's existing `hard_yield.md` §7 item, at a site the bundle
 does not yet list).

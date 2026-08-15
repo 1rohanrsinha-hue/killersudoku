@@ -6,7 +6,7 @@ wallpaper, together, as one rung.** Written against `app/` at HEAD `b63ba07` and
 where the brief asserted something the source contradicts, it is corrected here and the
 correction is called out.
 
-`CLAUDE.md:366` predicted this document at exactly this moment — *"a design doc is NOT owed for
+CLAUDE.md's settings-screen paragraph predicted this document at exactly this moment — *"a design doc is NOT owed for
 the shipped gameplay section … it is where the APPEARANCE section would land when that rung is
 picked up, because that half is the one carrying real decisions."* This is that doc.
 
@@ -402,7 +402,7 @@ the result is reported, rather than the mechanism being assumed unreachable.
 **§5 supplies the first two; §6.2 is the third.** The throw site's own comment
 (`app_background.dart:277–281`) becomes false in the same commit and is rewritten with it.
 
-⛔ **AND `CLAUDE.md:341`'s SAFETY ARGUMENT CHANGES SHAPE, NOT JUST TENSE.** It currently reads
+⛔ **AND THE SAFETY ARGUMENT IN CLAUDE.md's `app_background.dart` SCAFFOLD BULLET CHANGES SHAPE, NOT JUST TENSE.** It currently reads
 that nothing can trip the trap *"since the notifier is seeded `none` and the settings surface
 that now exists (`ff8bf27`) is GAMEPLAY-ONLY and writes no wallpaper."* **After this rung both
 halves are false** — a surface writes it, and the assets exist so the throw is gone. ⚠️ **The
@@ -495,12 +495,15 @@ comment rewrites can still be their own commit after.
 
 **A4 touches, at minimum:**
 
-- **`CLAUDE.md:341`** — the wallpaper-trap safety argument inverts (§6.1).
-- **`CLAUDE.md:366`** — this doc now exists; the *"no `SETTINGS_SCREEN_DESIGN.md`"* status and
-  the *"where the APPEARANCE section would land"* prediction are both discharged.
-- **`CLAUDE.md:349`** — *"AND APPEARANCE HAS NO STORE AT ALL"* and *"this gap closes with the
-  APPEARANCE half of the settings port"* — both closed by A1.
-- **`CLAUDE.md:347`** — *"the settings surface … is GAMEPLAY-ONLY"* becomes false.
+- **CLAUDE.md's `app_background.dart` scaffold bullet** — the wallpaper-trap safety argument
+  inverts (§6.1).
+- **CLAUDE.md's settings-screen paragraph** — this doc now exists; the
+  *"no `SETTINGS_SCREEN_DESIGN.md`"* status and the *"where the APPEARANCE section would land"*
+  prediction are both discharged.
+- **CLAUDE.md's settings-store paragraph** — *"AND APPEARANCE HAS NO STORE AT ALL"* and *"this gap
+  closes with the APPEARANCE half of the settings port"* — both closed by A1.
+- **CLAUDE.md's what-the-scaffold-does-not-do paragraph** — *"the settings surface … is
+  GAMEPLAY-ONLY"* becomes false.
 - **`game_settings_store.dart:34–40`** — the exclusion list loses `darkMode`/`wallpaper`; and
   the header's construct-and-discard reasoning gains the §3 read-path asymmetry.
 - **`main.dart:26–45`** — the whole "not done and not forgotten" block is discharged.
