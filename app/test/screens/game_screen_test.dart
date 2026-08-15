@@ -33,6 +33,7 @@ import 'package:killer_app/screens/game_controls.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/screens/number_pad.dart';
 import 'package:killer_app/screens/win_confetti.dart';
+import 'package:killer_app/stats/stats_store.dart';
 import 'package:killer_engine/engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
@@ -835,6 +836,19 @@ void main() {
 
     testWidgets('⭐ one correct digit into the last empty cell WINS',
         (tester) async {
+      // ⛔ ADDED BY ST2, AND PER-TEST RATHER THAN AS A GROUP `setUp` — THE
+      // NARROWNESS IS THE POINT. `_checkWin` now awaits the stats write, which
+      // awaits `SharedPreferences.getInstance()`; with no mock store that future
+      // NEITHER RESOLVES NOR THROWS (the condition
+      // `SELECTION_SCREEN_DESIGN.md` §12 item 10 measured), so the method parks
+      // and no dialog is ever raised.
+      //
+      // ⛔ A GROUP-LEVEL `setUp` WOULD SWEEP IN THE AUDIO-DEAD WIN TEST BELOW,
+      // which `docs/stats_checkwin_async_prediction.md` C8 scores by its passing
+      // UNMODIFIED. Changing that test's harness to make it green would falsify
+      // the bar it exists to score, so the four tests that need prefs take them
+      // one at a time and that one is left exactly as it was.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
 
@@ -863,27 +877,68 @@ void main() {
     // because that future never completes), or dropping the try/catch swallow
     // (a throwing player would take the win with it). Both are edits a later
     // reader could make in good faith while tidying.
-    testWidgets('⭐ a win COMPLETES with audio dead — applause never throws '
-        'into the win path', (tester) async {
+    // ⛔ RE-ISOLATED BY ST2, AND THE OLD FORM IS RECORDED HERE BECAUSE THE BAR
+    // IT SCORED IS FALSIFIED RATHER THAN REPAIRED. It used to assert
+    // `find.text('Puzzle solved')` — the win COMPLETING — as its proof that
+    // audio could not break the win path. `docs/stats_checkwin_async_result.md`
+    // scores C8 FALSIFIED-AS-WRITTEN on exactly that.
+    //
+    // ⛔ WHY THE OLD ASSERTION HAD TO GO, AND WHY ADDING PREFS WOULD HAVE BEEN
+    // THE WRONG FIX: ST2 made `_checkWin` await the stats write, so the dialog
+    // is now downstream of `SharedPreferences.getInstance()` — a SECOND
+    // never-resolving future on the win path. Under `flutter_test` with no mock
+    // store that call neither resolves nor throws, so the dialog never appears
+    // and this test went red **for a reason with nothing to do with audio**.
+    // Mocking prefs would have turned it green while leaving it unable to tell
+    // an audio regression from any other stall, which is worse than a red test.
+    //
+    // ⭐ WHAT THIS FORM STILL CATCHES, both named in the old comment as the
+    // edits a later reader could make in good faith:
+    //   - dropping the try/catch swallow: a throwing player surfaces into the
+    //     widget tree and `takeException()` is non-null.
+    //   - a self-renewing frame callback (audioplayers' `FramePositionUpdater`):
+    //     `pumpAndSettle` HANGS rather than fails, so reaching the assertions at
+    //     all is itself the result.
+    //
+    // ⛔ WHAT IT NO LONGER CATCHES, STATED PLAINLY RATHER THAN LEFT TO BE
+    // DISCOVERED: an `await` on `_playApplause()` at the call site. Both that
+    // stall and the stats stall park the same method with the same outward
+    // symptoms, and nothing observable runs between them. **That coverage was
+    // lost to the conversion, not to this rewrite** — it is the concrete cost
+    // the result doc records, and it is why the win-path coupling is flagged to
+    // `SELECTION_SCREEN_DESIGN.md` §12 item 10. `unawaited(_playApplause())`
+    // is meanwhile verified by inspection at its call site.
+    //
+    // ⚠️ NO MOCK PREFS HERE, DELIBERATELY. This is a genuine audio-dead AND
+    // stats-dead run; the assertions below are chosen to hold under both.
+    testWidgets('⭐ audio dead does not throw into, or hang, the win path',
+        (tester) async {
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
 
+      final won = f.solution.valueAt(4, 4);
       await tester.tapAt(cellCentre(tester, config, 4, 4));
       await tester.pump();
-      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tapDigit(tester, won);
 
-      // ⚠️ `pumpAndSettle` IS THE ASSERTION AS MUCH AS THE `expect` BELOW. If
-      // applause ever schedules a self-renewing frame callback — audioplayers
-      // has one, `FramePositionUpdater`, reachable only once its create call
-      // resolves — this HANGS rather than fails, the same way confetti does
-      // and for the same reason. Reaching the next line at all is the result.
+      // ⚠️ THE PUMP IS AN ASSERTION AS MUCH AS THE `expect`s BELOW — see the
+      // self-renewing-callback note above. Reaching the next line is the result.
       await tester.pumpAndSettle();
 
-      expect(find.text('Puzzle solved'), findsOneWidget,
-          reason: 'the win must complete even when audio cannot play at all');
       expect(tester.takeException(), isNull,
           reason: 'audio failure must be SWALLOWED, never surfaced into the '
               'widget tree as an error');
+
+      // ⭐ THE TERMINAL TRANSITION RAN, PROVEN WITHOUT THE DIALOG. `_completed`
+      // is set in `_checkWin`'s SYNCHRONOUS PREFIX, above every await, so it
+      // holds even while the stats write is parked — and `_onDigit`'s head guard
+      // is what then refuses this second digit. A win path that threw partway
+      // through the prefix would leave the board writable here.
+      await tapDigit(tester, won == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+      expect(painterOf(tester).board.valueAt(4, 4), won,
+          reason: 'the win transition completed despite dead audio — the guard '
+              'at the head of _onDigit is what holds this');
     });
 
     testWidgets('a WRONG digit into the last empty cell does NOT win',
@@ -904,6 +959,9 @@ void main() {
     });
 
     testWidgets('the win dialog is raised ONCE', (tester) async {
+      // Prefs for the ST2 stats await — see the first win test for why this is
+      // per-test and not a group `setUp`.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
       await tester.tapAt(cellCentre(tester, config, 4, 4));
@@ -926,6 +984,8 @@ void main() {
 
     testWidgets('⭐ after a win the seam short-circuit blocks input',
         (tester) async {
+      // Prefs for the ST2 stats await — see the first win test.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
       final won = f.solution.valueAt(4, 4);
@@ -1115,6 +1175,9 @@ void main() {
     });
 
     testWidgets('⭐ a hint can complete the puzzle and WIN', (tester) async {
+      // Prefs for the ST2 stats await — see the first win test. `_onHint` tails
+      // into the same `_checkWin`, so this path parks identically.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
 
@@ -2624,6 +2687,408 @@ void main() {
               'the player had already seen');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // ST2 — THE STATS WRITE
+  //
+  // Scores the ST2-assigned bars of docs/stats_best_time_prediction.md — E6, E7,
+  // E8, E10, E11 — and the testable half of
+  // docs/stats_checkwin_async_prediction.md — C2, C3, C4, C6.
+  //
+  // ⚠️ C5, C7 AND C10 ARE SCORED BY INSPECTION AND BY NOTHING HERE, AND A GREEN
+  // SUITE MUST NOT BE READ AS HAVING TESTED THEM. C5's observable would be a
+  // clock change during the gap, and `_onPause` refuses once `_completed` is
+  // set; C7 has no `unawaited_futures` lint to lean on, so its check is a
+  // literal grep of both call sites; C10's post-await read renders the same
+  // string either way, because flutter_test's fake clock does not move a real
+  // `Stopwatch`. The result doc records all three as scored-by-inspection.
+  //
+  // ⛔ C1, C8 AND C9 ARE SCORED BY EXISTING TESTS PASSING UNMODIFIED — the
+  // terminal-guard save test, the audio-dead win test and the confetti tests.
+  // Nothing is added for them here, and editing any of those to accommodate the
+  // conversion would falsify the bar it scores.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('ST2 — the stats write', () {
+    final config = GridConfig.classic9();
+    const tier = Difficulty.medium;
+
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+    int wrongFor(int right) => right == 1 ? 2 : 1;
+
+    Future<void> place(
+      WidgetTester tester,
+      SolvedFixture f,
+      int r,
+      int c, {
+      bool wrong = false,
+    }) async {
+      await tester.tapAt(cellCentre(tester, config, r, c));
+      await tester.pump();
+      final right = f.solution.valueAt(r, c);
+      await tapDigit(tester, wrong ? wrongFor(right) : right);
+      await tester.pumpAndSettle();
+    }
+
+    Future<StatsRecord> record() => StatsStore.read(config.size, tier);
+
+    // ────────────────────────────────────────────────────────────────────────
+    // E7 — started rides the FIRST DIGIT, never a button
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('E7 — the first digit records a started, and only the first',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+      expect((await record()).gamesStarted, 0,
+          reason: 'precondition: mounting records nothing');
+
+      await place(tester, f, 4, 4);
+      expect((await record()).gamesStarted, 1);
+
+      await place(tester, f, 5, 5);
+      expect((await record()).gamesStarted, 1,
+          reason: 'the gate is once per game, not once per digit');
+    });
+
+    testWidgets('E7 — a NOTE does not record a started', (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+
+      expect(painterOf(tester).notes[4][4], isNotEmpty,
+          reason: 'precondition: a note was written');
+      expect((await record()).gamesStarted, 0,
+          reason: 'the gate sits BELOW the notes branch');
+    });
+
+    testWidgets(
+        'E7 ⭐ an immediately abandoned replay records NO new started',
+        (tester) async {
+      // ⭐ THE DISCRIMINATING FIXTURE. Every other case here eventually enters a
+      // digit, so none of them can tell "started arms on the first digit" from
+      // "started arms on the replay button". This one can: the button is
+      // pressed and the screen is left without a single digit.
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+
+      await place(tester, f, 4, 4, wrong: true);
+      expect(find.text('Game over'), findsOneWidget,
+          reason: 'precondition: one wrong digit at a limit of 1 ends it');
+      expect((await record()).gamesStarted, 1,
+          reason: 'precondition: the lost game counted as started');
+
+      await tester.tap(find.text('Play this again'));
+      await tester.pumpAndSettle();
+
+      // Leave without entering anything.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+
+      expect((await record()).gamesStarted, 1,
+          reason: '⭐ E7: the replay BUTTON records nothing — an abandoned '
+              'replay must not count, which is why the write hangs off the '
+              'first digit');
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // E8 — a loss writes nothing
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('E8 — a loss writes no completion and no best time',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+
+      await place(tester, f, 4, 4, wrong: true);
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+
+      final r = await record();
+      expect(r.gamesStarted, 1, reason: 'it was started');
+      expect(r.gamesCompleted, 0, reason: 'E8: and never completed');
+      expect(r.bestTimeSecs, isNull, reason: 'E8: a loss sets no best time');
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // E6 — a hinted completion competes like any other
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('E6 — a completion that used a HINT still takes the best time',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        hintBudget: 2,
+      ));
+
+      await place(tester, f, 5, 5);
+      // The hint fills the remaining blank and completes the grid, which also
+      // exercises `_onHint`'s own `unawaited(_checkWin())` tail.
+      await tapControl(tester, 'Hint');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'precondition: the hint completed the grid');
+
+      final r = await record();
+      expect(r.gamesCompleted, 1);
+      expect(r.bestTimeSecs, isNotNull,
+          reason: 'E6: every completion competes, hinted or not — there is one '
+              'best time and no asterisk');
+      expect(find.text('New best time!'), findsOneWidget);
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // E10 / E11 — the resumed cases
+    // ────────────────────────────────────────────────────────────────────────
+
+    Widget hostResuming(SavedGame snap, SolvedFixture f) => MaterialApp(
+          home: GameScreen(
+            puzzle: snap.puzzle,
+            solution: f.solution,
+            difficulty: tier,
+            resumeFrom: snap,
+          ),
+        );
+
+    testWidgets(
+        'E10 — a notes-only save, resumed and completed, counts started ONCE',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      // A note and no digit: the save exists, and nothing is recorded.
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tester.tap(find.byType(NotesToggle));
+      await tester.pumpAndSettle();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+      await tester.pumpAndSettle();
+
+      final notesOnly = (await SavedGameStore.load())!;
+      expect(notesOnly.gameStarted, isFalse, reason: 'precondition');
+      expect((await record()).gamesStarted, 0, reason: 'precondition');
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(hostResuming(notesOnly, f));
+      await tester.pumpAndSettle();
+
+      await place(tester, f, 4, 4);
+
+      final r = await record();
+      // ⭐ THE BAR. Under the forced `_gameStarted = true` this read 0 started
+      // and 1 completed — a completion with no start, which the table renders
+      // as a best time on a row saying no games played.
+      expect(r.gamesStarted, 1,
+          reason: 'E10: the honest restore left the gate armable, so the first '
+              'real digit recorded the start');
+      expect(r.gamesCompleted, 1);
+    });
+
+    testWidgets('E11 — a resumed REPLAY records the completion but not the best',
+        (tester) async {
+      await StatsStore.recordGameCompleted(
+          config.size, tier, const Duration(seconds: 500));
+
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+      await place(tester, f, 5, 5);
+      final base = (await SavedGameStore.load())!;
+
+      // Flagged as a replay on the envelope; that the flag ROUND-TRIPS is ENV's
+      // bar, already scored. What this scores is what the flag then DOES.
+      final replay = SavedGame(
+        puzzle: base.puzzle,
+        difficulty: base.difficulty,
+        board: base.board,
+        notes: base.notes,
+        undo: base.undo,
+        redo: base.redo,
+        paused: base.paused,
+        mistakeCount: base.mistakeCount,
+        hintsRemaining: base.hintsRemaining,
+        isReplay: true,
+        gameStarted: base.gameStarted,
+        elapsedMs: base.elapsedMs,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(hostResuming(replay, f));
+      await tester.pumpAndSettle();
+
+      await place(tester, f, 4, 4);
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'precondition: the resumed replay was completed');
+
+      final r = await record();
+      expect(r.gamesCompleted, 2, reason: 'E11: the completion still counts');
+      // ⭐ THE BAR: this run took well under 500 s, so an ELIGIBLE completion
+      // would have taken the record. It did not.
+      expect(r.bestTimeSecs, 500,
+          reason: 'E11: a resumed replay cannot take the best time, even though '
+              'it was faster');
+      expect(find.text('New best time!'), findsNothing);
+    });
+
+    // ────────────────────────────────────────────────────────────────────────
+    // C2 / C3 / C4 / C6 — the in-gap fixture
+    //
+    // ⛔ WITHOUT A SECOND INPUT DISPATCHED WHILE THE WRITE IS IN FLIGHT, C2 AND
+    // C3 PASS AN IMPLEMENTATION WHOSE GUARD DOES NOTHING — every ordinary win
+    // test enters its winning digit and stops, so nothing ever tests re-entry.
+    // The gap did not exist before the async conversion; this fixture opens it
+    // deliberately.
+    //
+    // ⚠️ IT GATES `setValue` ON THE STATS KEY, NOT `_ParkingStore`'s `getAll()`.
+    // By the time `_checkWin` runs, `_persist` has already resolved
+    // `SharedPreferences.getInstance()` and the instance is cached, so parking
+    // the resolution would not park the stats write at all and these bars would
+    // be silently NOT SCORED.
+    // ────────────────────────────────────────────────────────────────────────
+
+    testWidgets('C2/C3/C4 ⭐ a second input during the write changes nothing',
+        (tester) async {
+      final store = _ParkingStatsStore();
+      final previous = SharedPreferencesStorePlatform.instance;
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+
+      try {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        // A non-winning digit first, so the `started` write lands BEFORE the
+        // gate is armed and cannot be confused with the completion write.
+        await place(tester, f, 5, 5);
+        expect(store.statsWrites, 1, reason: 'precondition: started, ungated');
+
+        store.gate = Completer<void>();
+
+        // The winning digit. `_checkWin` runs its synchronous prefix, then parks
+        // inside `recordGameCompleted`.
+        await tester.tapAt(cellCentre(tester, config, 4, 4));
+        await tester.pump();
+        await tapDigit(tester, f.solution.valueAt(4, 4));
+        await tester.pump();
+
+        expect(store.statsWrites, 2,
+            reason: 'precondition: the completion write is in flight');
+        // ⭐ C4 — the dialog is BELOW the await and has not been raised, while
+        // the terminal flip ABOVE it has already happened.
+        expect(find.text('Puzzle solved'), findsNothing,
+            reason: 'C4: the dialog waits for the write');
+
+        // ⭐ THE SECOND INPUT, DISPATCHED INTO THE GAP.
+        await tapDigit(tester, 1);
+        await tester.pump();
+        await tapControl(tester, 'Hint');
+        await tester.pump();
+
+        expect(store.statsWrites, 2,
+            reason: 'C3: exactly ONE recordGameCompleted per win — the '
+                'in-flight second input produced no second write');
+
+        store.gate!.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Puzzle solved'), findsOneWidget,
+            reason: 'C2: exactly one completion dialog');
+        expect(store.statsWrites, 2, reason: 'C3: and still one completion');
+      } finally {
+        if (store.gate?.isCompleted == false) store.gate!.complete();
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.resetStatic();
+      }
+    });
+
+    testWidgets('C6 ⭐ a teardown during the write raises nothing',
+        (tester) async {
+      final store = _ParkingStatsStore();
+      final previous = SharedPreferencesStorePlatform.instance;
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+
+      try {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+        store.gate = Completer<void>();
+        await tester.tapAt(cellCentre(tester, config, 4, 4));
+        await tester.pump();
+        await tapDigit(tester, f.solution.valueAt(4, 4));
+        await tester.pump();
+
+        // Dispose the screen while the write is still parked.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+
+        store.gate!.complete();
+        await tester.pumpAndSettle();
+
+        // ⭐ SCORED BY CONSEQUENCE. Without the `mounted` guard the dialog is
+        // raised against a disposed element and `context` throws.
+        expect(tester.takeException(), isNull,
+            reason: 'C6: the mounted guard between the await and the dialog');
+        expect(find.text('Puzzle solved'), findsNothing);
+      } finally {
+        if (store.gate?.isCompleted == false) store.gate!.complete();
+        SharedPreferencesStorePlatform.instance = previous;
+        SharedPreferences.resetStatic();
+      }
+    });
+  });
+}
+
+/// A `SharedPreferences` store that can hold a STATS write open on demand.
+///
+/// ⛔ IT GATES `setValue`, NOT `getAll()` LIKE `_ParkingStore`. That store parks
+/// the first `SharedPreferences.getInstance()`, which is useless here: by the
+/// time `_checkWin` runs, `_persist` has already resolved the instance and it is
+/// memoised, so the stats call would sail straight through and C2/C3 would pass
+/// vacuously.
+///
+/// ⚠️ THE GATE IS NULLABLE AND ARMED LATE, BECAUSE `recordGameStarted` WRITES
+/// THE SAME KEY. A gate armed at construction would park the `started` write and
+/// the counts below would not mean what they say.
+class _ParkingStatsStore extends InMemorySharedPreferencesStore {
+  _ParkingStatsStore() : super.empty();
+
+  /// Null until the test wants the next stats write held.
+  Completer<void>? gate;
+
+  /// How many writes have REACHED this store under a stats key, counted before
+  /// the gate so a parked write is already visible.
+  int statsWrites = 0;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    // ⚠️ `contains`, NOT `==`: the legacy API prefixes every key with
+    // 'flutter.', so the store never sees the bare key the app wrote.
+    if (key.contains('killer_stats_')) {
+      statsWrites++;
+      final g = gate;
+      if (g != null) await g.future;
+    }
+    return super.setValue(valueType, key, value);
+  }
 }
 
 /// `mm:ss` for a millisecond total, matching the header's own formatting.

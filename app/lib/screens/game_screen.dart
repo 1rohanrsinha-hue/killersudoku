@@ -44,6 +44,7 @@ import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
 import '../persistence/saved_game.dart';
 import '../persistence/saved_game_store.dart';
+import '../stats/stats_store.dart';
 import 'game_controls.dart';
 import 'number_pad.dart';
 import 'win_confetti.dart';
@@ -295,6 +296,20 @@ class _GameScreenState extends State<GameScreen>
   /// which arrives with the stats write; until then it is written, persisted and
   /// read back, which is what lets that behaviour be pinned in advance.
   bool _isReplay = false;
+
+  /// Whether the completion just recorded set a NEW best time for this
+  /// (geometry, tier).
+  ///
+  /// ⛔ IT IS THE VALUE `StatsStore.recordGameCompleted` RETURNED, STORED
+  /// VERBATIM AND NEVER RE-DERIVED. That method decides the stored best and the
+  /// returned bool in one expression, so this field cannot disagree with what is
+  /// on disk — and a second comparison here, against a record read back, is
+  /// exactly the defect that shape exists to make impossible.
+  ///
+  /// ⚠️ ONLY MEANINGFUL WHILE THE COMPLETION DIALOG IS UP. It is assigned
+  /// immediately before that dialog is raised and reset by [_onPlayAgain]; no
+  /// other path reads it.
+  bool _isNewBestTime = false;
 
   /// The game is over, one way or the other.
   ///
@@ -832,7 +847,22 @@ class _GameScreenState extends State<GameScreen>
 
     // §2.4: a game starts on the first DIGIT, and this gate sits BELOW the notes
     // branch on purpose — notes do not start a game.
-    if (!_gameStarted) _gameStarted = true;
+    //
+    // ⭐ AND THIS IS THE STATS "started" SITE, WHICH THE GATE'S OWN FIELD COMMENT
+    // HAS NAMED AS A FUTURE CONSUMER SINCE G4. ⛔ THE WRITE HANGS OFF THE FIRST
+    // DIGIT, NEVER OFF A BUTTON: `_onPlayAgain` re-arms `_gameStarted`, so a
+    // replay the player abandons WITHOUT entering a digit records nothing, which
+    // is `CLAUDE.md`'s stats rule (a game counts as started on the first digit
+    // entered, not on opening the puzzle) and Splendid's own call site.
+    //
+    // ⛔ `unawaited`, SO `_onDigit` STAYS SYNCHRONOUS. An await here would split
+    // the mutation path in half and reorder the terminal tail below.
+    if (!_gameStarted) {
+      _gameStarted = true;
+      unawaited(
+        StatsStore.recordGameStarted(_config.size, widget.difficulty),
+      );
+    }
 
     _pushUndo();
     setState(() {
@@ -887,7 +917,11 @@ class _GameScreenState extends State<GameScreen>
     // flag — getting the order right while the neighbourhood was open cost
     // nothing, which is what this comment was betting on.
     _checkLoss();
-    _checkWin();
+    // ⛔ `unawaited`, AND `_onDigit` STAYS SYNCHRONOUS (C7). Awaiting here would
+    // push `_persist()` past an async gap and reorder a tail the persistence
+    // rung depends on — the terminal guard fires only because the flip above
+    // happens in `_checkWin`'s synchronous prefix, before it yields.
+    unawaited(_checkWin());
     _persist();
   }
 
@@ -964,7 +998,22 @@ class _GameScreenState extends State<GameScreen>
   /// ⭐ THE ALREADY-TERMINAL GUARD MAKES THIS ONCE-ONLY. Without it any rebuild
   /// that re-entered the mutation path could raise a second dialog over the
   /// first.
-  void _checkWin() {
+  ///
+  /// ⛔ ASYNC SINCE ST2, AND THE ONCE-ONLY GUARD STILL HOLDS — STRUCTURALLY, NOT
+  /// BY CARE. This method's comment used to defend being `void` and SYNCHRONOUS
+  /// on the ground that "an await here would yield between the [_completed] flip
+  /// and the dialog". **That reasoning was right about the hazard and wrong
+  /// about the remedy:** Dart runs an async body synchronously up to its FIRST
+  /// await, so a flip that stays in the prefix is set before anything can yield.
+  /// Splendid's own `_checkWin` is async for exactly this reason and says so at
+  /// its call site.
+  ///
+  /// ⛔ THE SPLIT IS LOAD-BEARING AND IS SCORED BY
+  /// `docs/stats_checkwin_async_prediction.md` C4: the terminal flip,
+  /// [_stopClock] and the confetti sit ABOVE the await; the `isNewBest` read and
+  /// the dialog sit BELOW it. C1, C2 and C3 all hold BECAUSE of that ordering
+  /// and fail together if it moves.
+  Future<void> _checkWin() async {
     if (_completed || _failed) return;
     // ⛔ LOUD, NOT A SILENT SKIP. `if (!coversAllCells) return;` would read as
     // defensive and would in fact make a malformed puzzle silently UNWINNABLE —
@@ -1002,6 +1051,38 @@ class _GameScreenState extends State<GameScreen>
     // ⚠️ UNGATED BY REDUCE-MOTION, UNLIKE THE CONFETTI LINE ABOVE. Sound is not
     // motion. A reduce-motion player gets the applause and no confetti.
     unawaited(_playApplause());
+
+    // ── C5: CAPTURED AS LOCALS, ABOVE THE AWAIT ──────────────────────────────
+    // ⛔ NOT READ OFF THE FIELDS BELOW IT. A field read after the gap is a read
+    // of state that may no longer describe the game that was won. Splendid
+    // captures the same locals for the same reason.
+    final elapsed = _stopwatch.elapsed + _elapsedAtRestore;
+    final gridSize = _config.size;
+    final difficulty = widget.difficulty;
+    final isReplay = _isReplay;
+
+    // ── THE AWAIT. Everything above ran synchronously, so `_completed` is
+    // already true and nothing can re-enter while this is in flight ───────────
+    //
+    // ⭐ `eligibleForBestTime: !isReplay` IS `_isReplay`'s FIRST AND ONLY READER
+    // — the consumer ENV introduced the field without. A replay records the
+    // completion and can never take the record, which is what makes a resumed
+    // replay honest (P1 E11).
+    //
+    // ⚠️ NO HINT COUNT REACHES THIS CALL, DELIBERATELY. Every completion
+    // competes for the best time, hinted or not (P1 E6).
+    final isNewBest = await StatsStore.recordGameCompleted(
+      gridSize,
+      difficulty,
+      elapsed,
+      eligibleForBestTime: !isReplay,
+    );
+
+    // ⛔ C6 — THE SCREEN CAN BE DISPOSED DURING THE GAP, and everything below
+    // touches `context`. Without this the dialog is raised against a dead
+    // element.
+    if (!mounted) return;
+    _isNewBestTime = isNewBest;
     _showCompletionDialog();
   }
 
@@ -1122,7 +1203,9 @@ class _GameScreenState extends State<GameScreen>
     // ⛔ NO `_checkLoss()` HERE — a hint places the CORRECT digit, so it cannot
     // move the mistake counter, and calling the check would be dead code that
     // reads as if it might fire.
-    _checkWin();
+    // ⛔ `unawaited`, AND `_onHint` STAYS SYNCHRONOUS — the same C7 constraint
+    // `_onDigit`'s tail carries, for the same reason.
+    unawaited(_checkWin());
     _persist();
   }
 
@@ -1193,6 +1276,28 @@ class _GameScreenState extends State<GameScreen>
                 color: cs.primary,
               ),
             ),
+            // ⭐ ABSORBED FROM WHAT THE DESIGN SCHEDULED AS ST3, AND THE MERGE
+            // WAS FORCED RATHER THAN CHOSEN: `_isNewBestTime` assigned by ST2
+            // and read only by a later commit is a private field that is never
+            // read, which `unused_field` reports as a warning — measured with a
+            // throwaway probe, not assumed, and `// ignore:` was declined. So
+            // the reader lands with the writer.
+            //
+            // ⛔ IT RENDERS THE STORED VERDICT, NEVER A RE-COMPARISON. The value
+            // came back from the same expression that wrote the record, so this
+            // label cannot claim a best time the store did not keep.
+            if (_isNewBestTime) ...[
+              const SizedBox(height: 8),
+              Text(
+                'New best time!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+            ],
           ],
         ),
         actionsAlignment: MainAxisAlignment.center,
@@ -1402,6 +1507,11 @@ class _GameScreenState extends State<GameScreen>
       // because its reset ALSO serves Settings; a parameter here would take one
       // value at one site.
       _isReplay = true;
+      // ⚠️ CLEARED WITH THE ATTEMPT, MATCHING SPLENDID'S OWN RESET. A replay can
+      // never take a best time, so the next completion assigns `false` here
+      // anyway — but leaving a stale `true` across the restart would mean the
+      // field briefly describes a game that is over.
+      _isNewBestTime = false;
       _boardVersion++;
     });
     // ⛔ THE ONE SITE THAT CLEARS INSTEAD OF SAVING — six mutating paths call
