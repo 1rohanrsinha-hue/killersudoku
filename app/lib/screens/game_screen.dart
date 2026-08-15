@@ -88,6 +88,7 @@ class GameScreen extends StatefulWidget {
     this.sameNumberHighlight = true,
     this.mistakeLimit = 3,
     this.hintBudget = 3,
+    this.resumeFrom,
   });
 
   /// The served puzzle: geometry, cages, and the pristine givens board.
@@ -139,6 +140,18 @@ class GameScreen extends StatefulWidget {
 
   final int mistakeLimit;
   final int hintBudget;
+
+  /// A saved game to resume, or null for a fresh one.
+  ///
+  /// ⛔ NULLABLE AND NOT REQUIRED, WHICH IS WHAT KEEPS THE FRESH PATH THE DEFAULT.
+  /// Every existing caller — `SelectionScreen._onPlay`, every test — omits it and
+  /// gets exactly the behaviour it had before commit 4.
+  ///
+  /// ⚠️ THE BUDGETS ABOVE ARE IGNORED ON THIS PATH. [_restoreFromSnapshot] takes
+  /// `hintsRemaining` from the snapshot, so a resumed game keeps the budget it
+  /// STARTED with even if the settings screen has since changed it. Splendid
+  /// records the same rule at its own `resumeFrom`.
+  final SavedGame? resumeFrom;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -321,6 +334,20 @@ class _GameScreenState extends State<GameScreen>
   /// must not be wired to each other.
   final Stopwatch _stopwatch = Stopwatch();
 
+  /// Elapsed time carried in from a RESUMED session.
+  ///
+  /// ⛔ THIS FIELD EXISTS BECAUSE [_stopwatch] IS `final`, AND THAT IS THE WHOLE
+  /// DESIGN. Splendid's is `late Stopwatch` and its restore REASSIGNS it
+  /// (`_stopwatch = Stopwatch()`, its main.dart:816) — uncopyable here. Killer
+  /// keeps one stopwatch for the life of the screen, mutated in place, and
+  /// carries restored time in this offset instead.
+  ///
+  /// ⛔ EVERY READ OF ELAPSED IS `_stopwatch.elapsed + _elapsedAtRestore`. There
+  /// are FOUR: the tick ([_startTicker]), the freeze ([_stopClock]), the replay
+  /// zero ([_restartClock]) and the save ([_persist]). Miss one and the displayed
+  /// time and the saved time disagree.
+  Duration _elapsedAtRestore = Duration.zero;
+
   /// Drives [_elapsed] once a second. Null once the clock has been stopped.
   Timer? _ticker;
 
@@ -344,6 +371,50 @@ class _GameScreenState extends State<GameScreen>
   @override
   void initState() {
     super.initState();
+    // ⛔ THE FORK IS SPLENDID'S SHAPE VERBATIM (its main.dart:503-509): a failed
+    // restore CLEARS the save and falls back to a fresh game, rather than leaving
+    // a corrupt blob to re-fail on every launch. [_restoreFromSnapshot] returns
+    // false rather than throwing precisely so this branch can exist.
+    if (widget.resumeFrom != null) {
+      if (!_restoreFromSnapshot(widget.resumeFrom!)) {
+        unawaited(SavedGameStore.clear());
+        _initFresh();
+      }
+    } else {
+      _initFresh();
+    }
+
+    // ⛔ AFTER THE FORK, NOT INSIDE `_initFresh` — these run on EVERY mount,
+    // restored or fresh. The shake and confetti controllers are screen lifetime,
+    // not game state, and an observer registered on only one branch would leave a
+    // resumed game with no lifecycle handling at all.
+    _shakeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    );
+    _shakeAnimation = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 6.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: 6.0, end: -6.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -6.0, end: 3.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 3.0, end: -2.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
+    ]).animate(_shakeController);
+    // ⚠️ THE DURATION LIVES WITH THE OTHER TUNING VALUES, in win_confetti.dart,
+    // not as a literal here — the controller is constructed on this side of the
+    // seam only because the screen owns its lifecycle.
+    _confettiController = ConfettiController(
+      duration: kWinConfettiDuration,
+    );
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Seeds a FRESH game — everything the restore path takes from a snapshot
+  /// instead.
+  ///
+  /// ⚠️ IT DOES NOT TOUCH THE CONTROLLERS OR THE OBSERVER. Those are screen
+  /// lifetime and live in [initState] after the fork, so they are constructed
+  /// exactly once whichever branch runs.
+  void _initFresh() {
     _board = _puzzle.board.copy();
     _isGiven = List.generate(
       _config.size,
@@ -366,27 +437,79 @@ class _GameScreenState extends State<GameScreen>
     // `late`. Splendid seeds its equivalent in `_initFresh` for the same reason.
     _hintsRemaining = widget.hintBudget;
 
-    _shakeController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-    _shakeAnimation = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.0, end: 6.0), weight: 1),
-      TweenSequenceItem(tween: Tween(begin: 6.0, end: -6.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: -6.0, end: 3.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: 3.0, end: -2.0), weight: 2),
-      TweenSequenceItem(tween: Tween(begin: -2.0, end: 0.0), weight: 1),
-    ]).animate(_shakeController);
-    // ⚠️ THE DURATION LIVES WITH THE OTHER TUNING VALUES, in win_confetti.dart,
-    // not as a literal here — the controller is constructed on this side of the
-    // seam only because the screen owns its lifecycle.
-    _confettiController = ConfettiController(
-      duration: kWinConfettiDuration,
-    );
-
     _stopwatch.start();
     _startTicker();
-    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Rebuilds this screen's state from [snap], or returns false if it cannot.
+  ///
+  /// ⛔ IT RETURNS `bool` RATHER THAN THROWING, so [initState] can clear the save
+  /// and fall back to a fresh game. Splendid's does the same and for the same
+  /// reason: a snapshot that survived `SavedGame.fromJson` can still disagree
+  /// with the puzzle this screen was handed — a save from a 9x9 game reaching a
+  /// 6x6 board would index out of range on the first read.
+  ///
+  /// ⛔ IT NEVER REASSIGNS [_stopwatch]. Splendid restores by replacing its
+  /// `late Stopwatch`; Killer's is `final`, so restored time rides in
+  /// [_elapsedAtRestore] instead. That is the whole substance of the C-bars.
+  bool _restoreFromSnapshot(SavedGame snap) {
+    // ⚠️ THE GEOMETRY CHECK IS THE ONLY STRUCTURAL ONE THAT CAN FAIL HERE.
+    // `SavedGame.fromJson` already validated the blob against its OWN nested
+    // puzzle; what it cannot know is whether that puzzle matches the one this
+    // widget was constructed with.
+    if (snap.board.config != _config) return false;
+    if (snap.notes.length != _config.size) return false;
+
+    _board = snap.board.copy();
+    _isGiven = List.generate(
+      _config.size,
+      (r) => List.generate(_config.size, (c) => !_puzzle.board.isEmpty(r, c)),
+    );
+    // Deep-copied per cell, matching [_initFresh]'s `List.generate` discipline —
+    // a shared `Set` would let one cell's note appear in every cell.
+    _notes = List.generate(
+      _config.size,
+      (r) => List.generate(_config.size, (c) => Set<int>.of(snap.notes[r][c])),
+    );
+    _cageRuns = cageOutlineRuns(_config, _puzzle.cages);
+
+    _undoStack.addAll(
+      snap.undo.map((s) => _GameSnapshot(s.board.copy(), _copyNotes(s.notes))),
+    );
+    _redoStack.addAll(
+      snap.redo.map((s) => _GameSnapshot(s.board.copy(), _copyNotes(s.notes))),
+    );
+
+    _mistakeCount = snap.mistakeCount;
+    // ⛔ FROM THE SNAPSHOT, NEVER `widget.hintBudget` — a resumed game keeps the
+    // budget it started with even if the settings screen has changed since.
+    _hintsRemaining = snap.hintsRemaining;
+    // ⚠️ A RESTORED GAME IS ALREADY IN PROGRESS. Without this the lifecycle
+    // handler's `_gameStarted` gate would refuse to save it until the player
+    // entered another digit — a resumed game that silently stops autosaving.
+    _gameStarted = true;
+    _paused = snap.paused;
+    _boardVersion = 1;
+
+    // ── C1: the offset is seeded here, and nowhere else on this path ─────────
+    _elapsedAtRestore = Duration(milliseconds: snap.elapsedMs);
+
+    // ── C3: the ticker gate ──────────────────────────────────────────────────
+    // ⛔ `_startTicker()`, NEVER A HAND-WRITTEN `Timer.periodic`. Splendid's
+    // restore inlines its own (its main.dart:818-821), which is the whole-subtree
+    // per-second rebuild Killer's clock exists to avoid — and the locked bar
+    // scores the PATH, not just the observable outcome.
+    //
+    // ⛔ AND NEVER `_onResume()`: that carries a terminal guard and calls
+    // `setState`, neither of which is correct during `initState`.
+    if (!snap.paused) {
+      _stopwatch.start();
+      _startTicker();
+    }
+    // A saved-paused restore leaves `_ticker` null and the clock frozen at the
+    // restored value — which this flush is what makes visible.
+    _elapsed.value = _stopwatch.elapsed + _elapsedAtRestore;
+    return true;
   }
 
   @override
@@ -432,7 +555,7 @@ class _GameScreenState extends State<GameScreen>
     _ticker?.cancel();
     _ticker = Timer.periodic(
       const Duration(seconds: 1),
-      (_) => _elapsed.value = _stopwatch.elapsed,
+      (_) => _elapsed.value = _stopwatch.elapsed + _elapsedAtRestore,
     );
   }
 
@@ -459,7 +582,7 @@ class _GameScreenState extends State<GameScreen>
     _stopwatch.stop();
     _ticker?.cancel();
     _ticker = null;
-    _elapsed.value = _stopwatch.elapsed;
+    _elapsed.value = _stopwatch.elapsed + _elapsedAtRestore;
   }
 
   @override
@@ -548,6 +671,15 @@ class _GameScreenState extends State<GameScreen>
       ..stop()
       ..reset()
       ..start();
+    // ⛔ C2 — ZEROES `_elapsedAtRestore` SO A REPLAY OF A **RESUMED** GAME
+    // RESTARTS AT ZERO, NOT AT THE RESTORED ELAPSED. Resetting the stopwatch is
+    // not enough: restored time lives in the offset, not in the stopwatch, so
+    // without this line a resumed-then-replayed game would show the time it was
+    // resumed with. Splendid documents the identical line as a bug it had to fix
+    // on its own reset path (its main.dart:1442).
+    _elapsedAtRestore = Duration.zero;
+    // Correct only BECAUSE the offset is zeroed on the line above — otherwise
+    // this would be immediately contradicted by the first tick.
     _elapsed.value = Duration.zero;
     _startTicker();
   }
@@ -1266,10 +1398,10 @@ class _GameScreenState extends State<GameScreen>
   /// and `_onDigit`'s once-only `_completed` flip depends on that tail staying
   /// synchronous. Same posture as `_playApplause`, for the same reason.
   ///
-  /// ⏸ `elapsedMs` IS PLAIN STOPWATCH TIME AT THIS COMMIT. The offset field a
-  /// resumed game needs (`_elapsedAtRestore`, Splendid's shape) does not exist
-  /// yet and is owed to the restore commit; it changes what FEEDS this line, not
-  /// the envelope field it feeds.
+  /// ⭐ `elapsedMs` IS THE FULL TOTAL AS OF COMMIT 4, AND THIS READ "PLAIN
+  /// STOPWATCH TIME … the offset field does not exist yet". It does now:
+  /// [_elapsedAtRestore] carries time from a resumed session, and this line adds
+  /// it. The envelope field it feeds is unchanged — only what feeds it moved.
   void _persist() {
     if (_completed || _failed) return;
     unawaited(
@@ -1305,7 +1437,11 @@ class _GameScreenState extends State<GameScreen>
           paused: _paused,
           mistakeCount: _mistakeCount,
           hintsRemaining: _hintsRemaining,
-          elapsedMs: _stopwatch.elapsed.inMilliseconds,
+          // ⛔ THE OFFSET IS PART OF THE SAVED TOTAL. Writing bare
+          // `_stopwatch.elapsed` would silently truncate a resumed game's history
+          // to whatever accrued since the resume, losing it on every save.
+          elapsedMs:
+              (_stopwatch.elapsed + _elapsedAtRestore).inMilliseconds,
         ),
       ),
     );

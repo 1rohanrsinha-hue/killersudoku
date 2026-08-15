@@ -2253,6 +2253,281 @@ void main() {
               'what removeObserver in dispose buys');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // PERSISTENCE COMMIT 4 — RESTORE AND THE CLOCK OFFSET
+  //
+  // Scores docs/clock_restore_prediction.md (locked blind at 854e388): C1 the
+  // two-hop save/restore identity, C2 the replay zeroing, C3 the !snap.paused
+  // ticker gate.
+  //
+  // ⛔ RESTORE IS DRIVEN BY CONSTRUCTING THE WIDGET WITH `resumeFrom`, WHICH IS
+  // THE PRODUCTION PATH. `_restoreFromSnapshot` runs inside `initState`; nothing
+  // here reaches it through `_onResume`, which C3 scores explicitly.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('persistence — restore and the clock offset', () {
+    final config = GridConfig.six();
+
+    /// A saved game carrying [elapsedMs], optionally paused.
+    ///
+    /// Built by playing a real move and reading the store back, so the snapshot
+    /// is one the shipped save path actually produces rather than hand-rolled.
+    Future<SavedGame> savedWith(
+      WidgetTester tester, {
+      required int elapsedMs,
+      required bool paused,
+    }) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+      // ⛔ DISPOSE FIRST — THIS HELPER IS CALLED TWICE IN ONE BODY (C3's two
+      // branches). Without it the second call's `pumpWidget` REUSES the existing
+      // `GameScreen` element — same type, same position, no key — so `initState`
+      // never re-runs and the move is driven against the PREVIOUS branch's
+      // already-played board, producing no save and a null-check throw here.
+      // Same mechanism `mountResuming` documents; this was the one pump that
+      // still bypassed it.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      // ⛔ FOUR BLANKS, NOT TWO, AND THE WIDTH IS LOAD-BEARING. Filling (1,1)
+      // below leaves THREE open, so every later move in these tests leaves the
+      // board incomplete. With two blanks the first restored move COMPLETED the
+      // grid, `_checkWin` fired, and `_persist`'s terminal guard correctly
+      // refused to save — which surfaced as a null store and a null-check crash
+      // that looked like a restore bug and was not.
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3), (4, 4)]),
+      );
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(1, 1));
+
+      final produced = (await SavedGameStore.load())!;
+      return SavedGame(
+        puzzle: produced.puzzle,
+        difficulty: produced.difficulty,
+        board: produced.board,
+        notes: produced.notes,
+        undo: produced.undo,
+        redo: produced.redo,
+        paused: paused,
+        mistakeCount: produced.mistakeCount,
+        hintsRemaining: produced.hintsRemaining,
+        elapsedMs: elapsedMs,
+      );
+    }
+
+    Widget hostResuming(SolvedFixture f, SavedGame snap) => MaterialApp(
+          home: GameScreen(
+            puzzle: f.puzzle,
+            solution: f.solution,
+            difficulty: Difficulty.medium,
+            resumeFrom: snap,
+          ),
+        );
+
+    /// Mounts a RESUMING screen, disposing any existing one first.
+    ///
+    /// ⛔ THE `SizedBox` IS NOT DECORATION — IT IS THE WHOLE REASON THIS HELPER
+    /// EXISTS. `pumpWidget` reuses the element when the new tree has the same
+    /// widget type at the same position with no key, so pumping a second
+    /// `MaterialApp(home: GameScreen(...))` UPDATES the existing State rather
+    /// than creating one: `initState` never re-runs, `_restoreFromSnapshot` is
+    /// never called, and `resumeFrom` is silently ignored. Pumping a throwaway
+    /// first forces disposal so the next mount is a genuine fresh element.
+    ///
+    /// ⚠️ Every resuming mount goes through here precisely so no call site can
+    /// forget it — the first draft of these tests forgot it at three of four.
+    Future<void> mountResuming(
+      WidgetTester tester,
+      SolvedFixture f,
+      SavedGame snap,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(hostResuming(f, snap));
+      await tester.pumpAndSettle();
+    }
+
+    /// Sends `inactive` on the real lifecycle channel, which saves WITHOUT
+    /// touching the board or the clock.
+    ///
+    /// ⚠️ LOCAL TO THIS GROUP. The lifecycle group has its own `dispatchLifecycle`
+    /// but it is scoped there; this is the same four lines rather than a
+    /// restructuring of that group to share one.
+    Future<void> dispatchState(
+      WidgetTester tester,
+      AppLifecycleState state,
+    ) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'flutter/lifecycle',
+        const StringCodec().encodeMessage(state.toString()),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Saves without touching the board or the clock.
+    Future<void> saveViaInactive(WidgetTester tester) =>
+        dispatchState(tester, AppLifecycleState.inactive);
+
+    testWidgets('C1 — the save/restore total survives TWO hops', (tester) async {
+      const restored = 754321;
+      final snap = await savedWith(tester, elapsedMs: restored, paused: true);
+      final f = solvedPuzzleFor(config);
+
+      // ⛔ THE SNAPSHOT IS PAUSED AND THE SAVE IS DRIVEN WITHOUT A MOVE, AND BOTH
+      // HALVES ARE WHAT MAKE EXACT EQUALITY AVAILABLE. A paused restore never
+      // starts the `Stopwatch`, so the total written back is `0 + restored`
+      // exactly.
+      //
+      // ⚠️ AN EARLIER DRAFT MADE A BOARD MOVE HERE AND FAILED AT 754332 vs
+      // 754321 — eleven milliseconds of REAL wall time, because a paused board
+      // cannot be played and the move had to resume the clock first. That is the
+      // running-clock hazard the locked prediction named in advance, and it looks
+      // exactly like a rounding bug while being real elapsed time.
+      //
+      // ⭐ THE PREDICTION'S TOLERANCE CLAUSE STAYS UNUSED, WHICH IS THE POINT. It
+      // admits a tolerance only if the implementation FORCES a running-clock
+      // comparison. It does not: the bar is about the save/restore TOTAL, and the
+      // lifecycle `inactive` path writes a save without touching the board or the
+      // clock. The move was removable, so it was removed rather than the bar
+      // being loosened to fit a red run.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(tester, f, snap);
+
+      // HOP 1: restore -> save, clock never running.
+      //
+      // ⚠️ THIS DEPENDS ON `_restoreFromSnapshot` SETTING `_gameStarted = true`.
+      // The lifecycle handler gates on it, so a restored game that came back
+      // "unstarted" would silently save nothing here and this would fail at the
+      // null check rather than the comparison.
+      await saveViaInactive(tester);
+
+      final hop1 = (await SavedGameStore.load())!;
+      expect(hop1.elapsedMs, restored,
+          reason: 'hop 1: the restored offset is written back EXACTLY — the '
+              'stopwatch never ran');
+
+      // ⛔ RESET THE BINDING'S LIFECYCLE STATE, OR HOP 2's DISPATCH IS A SILENT
+      // NO-OP. `_generateStateTransitions` returns an EMPTY list when the target
+      // equals the current state, so a second consecutive `inactive` delivers
+      // nothing at all — no handler call, no save, and hop 2's store read throws
+      // on a store hop 2's own `setMockInitialValues` just wiped. The lifecycle
+      // group's header states this rule; this test walked into it anyway.
+      //
+      // ⭐ IT ALSO MIRRORS REALITY: a background -> foreground -> background cycle
+      // passes through `resumed`, which is exactly what a second save would
+      // require on a device.
+      await dispatchState(tester, AppLifecycleState.resumed);
+
+      // HOP 2: restore the hop-1 save into a NEW screen and save again. A single
+      // hop cannot distinguish "the offset is added" from "the offset replaces
+      // the stopwatch" — both give the right answer once.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(
+        tester,
+        f,
+        SavedGame(
+          puzzle: hop1.puzzle,
+          difficulty: hop1.difficulty,
+          board: hop1.board,
+          notes: hop1.notes,
+          undo: hop1.undo,
+          redo: hop1.redo,
+          paused: true,
+          mistakeCount: hop1.mistakeCount,
+          hintsRemaining: hop1.hintsRemaining,
+          elapsedMs: hop1.elapsedMs,
+        ),
+      );
+      await saveViaInactive(tester);
+
+      final hop2 = (await SavedGameStore.load())!;
+      expect(hop2.elapsedMs, restored,
+          reason: 'hop 2: the total is PRESERVED across two restores — not '
+              'reset, and not doubled');
+    });
+
+    testWidgets('C2 — replay after a RESTORE zeroes the offset', (tester) async {
+      const restored = 754321;
+      final snap = await savedWith(tester, elapsedMs: restored, paused: false);
+      final f = solvedPuzzleFor(config);
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(tester, f, snap);
+
+      expect(find.text(_mmss(restored)), findsOneWidget,
+          reason: 'precondition: the resumed clock shows the RESTORED time');
+
+      // ⛔ RESTORE-THEN-REPLAY, NEVER REPLAY ALONE. A replay from a fresh game
+      // has a zero offset already and would score this bar green while testing
+      // nothing — the single easiest false pass in the rung.
+      //
+      // Reach the replay through the real UI: lose, then tap the dialog action.
+      // ⚠️ WRONG DIGITS INTO THE THREE STILL-BLANK CELLS. (1,1) came back filled
+      // from the snapshot, so the open cells are (2,2), (3,3), (4,4) — three
+      // mistakes, which is exactly `mistakeLimit`. Wrong digits also mean the
+      // board never completes, so a WIN can never pre-empt the loss.
+      for (final (r, c) in const [(2, 2), (3, 3), (4, 4)]) {
+        await tester.tapAt(cellCentre(tester, config, r, c));
+        await tester.pump();
+        final right = f.solution.valueAt(r, c);
+        await tapDigit(tester, right == 1 ? 2 : 1);
+      }
+      await tester.tap(find.text('Play this again'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('00:00'), findsOneWidget,
+          reason: 'the replay restarts at ZERO — _restartClock must zero '
+              '_elapsedAtRestore, not merely reset the stopwatch');
+      expect(find.text(_mmss(restored)), findsNothing,
+          reason: 'and the restored time is gone, not carried into the replay');
+    });
+
+    testWidgets('C3 — the !snap.paused ticker gate, both branches',
+        (tester) async {
+      const restored = 754321;
+      final f = solvedPuzzleFor(config);
+
+      // Branch A — saved UNPAUSED: the clock is live.
+      final live = await savedWith(tester, elapsedMs: restored, paused: false);
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(tester, f, live);
+      expect(find.text('Tap to resume'), findsNothing,
+          reason: 'a saved-unpaused game resumes unpaused');
+      expect(find.text(_mmss(restored)), findsOneWidget,
+          reason: 'and it starts from the restored time');
+      // ⛔ WALL-CLOCK ADVANCE IS UNOBSERVABLE HERE, AND ASSERTING IT WAS THIS
+      // TEST'S OWN BUG. `tester.pump(Duration(seconds: 1))` advances
+      // flutter_test's FAKE clock — which does fire the `Timer.periodic` — but
+      // `_stopwatch` is a REAL `Stopwatch` and does not move with fake time (the
+      // same fact this suite records at its timer-rung group). So the tick
+      // recomputes `_stopwatch.elapsed + _elapsedAtRestore` and re-renders the
+      // SAME `12:34`, forever. The bar is the !snap.paused GATE, not wall-clock
+      // advance, and it is scored below by the live-vs-frozen contrast between
+      // this branch and branch B.
+
+      // Branch B — saved PAUSED: the clock is frozen and the overlay is up.
+      final held = await savedWith(tester, elapsedMs: restored, paused: true);
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await mountResuming(tester, f, held);
+      expect(find.text('Tap to resume'), findsOneWidget,
+          reason: 'a saved-paused game comes back PAUSED');
+      expect(find.text(_mmss(restored)), findsOneWidget,
+          reason: 'frozen at the restored value');
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text(_mmss(restored)), findsOneWidget,
+          reason: 'the ticker is NULL — two seconds passed and it did not move');
+    });
+  });
+}
+
+/// `mm:ss` for a millisecond total, matching the header's own formatting.
+String _mmss(int ms) {
+  final d = Duration(milliseconds: ms);
+  final m = d.inMinutes.toString().padLeft(2, '0');
+  final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+  return '$m:$s';
 }
 
 /// A `SharedPreferences` store that holds `getInstance()` open on a gate, and
