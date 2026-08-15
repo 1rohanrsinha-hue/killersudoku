@@ -441,3 +441,29 @@ The Expert row is **present but not yet exercised by real generation**: 9×9 Exp
   - **The `PERF (measured, Commit H …)` note** — *"the fix WAS scoped as Commit S-c3c … and S-c3c is now CONDITIONALLY DEFERRED (pre-generation decision), so 'the fix' no longer names scheduled work."* **It names scheduled work again.** ⚠️ **AND IT IS ONE HALF OF A DECLARED PAIR:** that note carries the *"TWO PLACES in this file describe that trigger and they must agree"* guard, whose partner is the 9×9 bullet's perf-smoke un-skip trigger. **The guard FIRED exactly as designed, one commit after it was installed — fix BOTH together or neither.**
   - **The Amit `RESOLVED — PRE-GENERATED BUNDLED POOL` item** — *"it is the reason S-c3c is conditionally deferred, step 8 shrank, and S-d/T dropped in value."* **S-c3c is no longer deferred**, while the other two clauses still stand — so this wants a clause-level correction, not a rewrite of the item.
 - 🧾 **OWED (S-c3d3, a SEPARATE commit — pre-existing debt, not this reconciliation's) — 14 bare `S-c2` pointers in Dart comments.** The S-c2 → S-c2a/S-c3 renumbering was done in markdown at S-c2b but never swept the `.dart` files. Recounted at S-c3d2 (was reported "15" at 30800bd; S-c3b rewrote one, so **14**): `killer_solver.dart` 4, `killer_generator.dart` 3, `killer_generator_test.dart` 6, `characterization_9x9_test.dart` 1. Each is a LIVE POINTER (some now mean S-c2a-characterization, some S-c3c-propagation) — resolve per context. Inert (comment-only, no behaviour, no test depends on them), so left owned rather than folded into a `docs(claude):` CLAUDE.md commit, which would mix both scope and file type. ⚠️ **A CORRECT RESULT WITH AN UNSTATED SCOPE reads as a broader claim than it is:** S-c3a's audit reported "clean" but swept only markdown, and these 14 sat unaudited the whole time. The fix is stating scope alongside the result — "clean across markdown" ≠ "clean" — not a bigger grep.
+
+---
+
+# THE ENGINE STATUS HEADER — relocated narrative (CLAUDE.md compaction, commit 5)
+
+⚠️ **RELOCATED HISTORY, NOT NEW WRITING.** Everything below moved out of `CLAUDE.md`'s
+*"Engine build status"* preamble, **verbatim**, as commit 5 of the CLAUDE.md compaction.
+⛔ **`CLAUDE.md` WINS ON ANY CONFLICT** — it kept the current state (Phase 3 complete at four of
+four, PG4 and T both closed, the shipped app serving a puzzle, the two `assets/pool/` pubspec
+entries and their test) and every live constraint. What moved is the step-by-step promotion story
+and two stale-claim forensics.
+
+## S5.1 The Phase 3 promotion, step by step
+
+Step 1 committed the assets (`e628b2e`): all 388 packs + `manifest.json` at `app/assets/pool/`, byte-identical to the PG4-validated `pool/out/` artifact, declared in `app/pubspec.yaml`, regeneration parameters in `docs/POOL_PROVENANCE.md`. ⭐ **Step 2 committed the reader (`73ddcae`): `AssetPackSource` (`app/lib/pool/asset_pack_source.dart`) is the first real `PackSource` — the packs are no longer merely present, they are OPENABLE.** ⭐ **Step 3 committed the durable store (`507ef34`): `PrefsSeenStateStore` (`app/lib/pool/seen_state_store_prefs.dart`) is the first durable `SeenStateStore` — local persistence over `shared_preferences`. ⛔ **This read "cloud sync stays Phase 4" — cloud sync is now CUT (decision 6, 2026-08-10), so on-device IS the final answer here, not a first step toward one.** ⭐ **Step 5 committed the manifest-held-once fix (`cfb2a78`, paired docs `3d0c35b`): `PoolLoader._packEntries` parses the manifest ONCE per loader instead of once per tier, and `docs/STEP8_POOL_LOADER.md` Component 3 gained the mechanism it had glossed.**
+
+## S5.2 The "next is step 5" stale claim, and the rule it sharpened
+
+⚠️ **THIS BLOCK READ *"Next is build-order step 5, the manifest-held-once fix"* UNTIL THIS COMMIT, AND STEP 5 HAD ALREADY LANDED AT `cfb2a78`. THE SAME STALE CLAIM STOOD AT THREE SITES IN TWO WORDINGS** — this block's, plus *"next: step 5, the manifest-held-once fix"* in the two `generate → … → ship` order lines — **all three fixed together.** *(Counted as SITES, not as occurrences of one string: a `grep` for either wording alone finds a subset, which is how a partial fix would have looked complete.)* The cause is exact and worth naming: `3d0c35b`, step 5's own paired `docs(claude):` commit, **touched only `docs/STEP8_POOL_LOADER.md` and never CLAUDE.md**, so the file that is authoritative for current state kept advertising completed work as next. **It is the stale-claim-in-prose class this file names as the widest surface** — no counted noun, so the counted-phrase sweep could never have seen it — and it was found the only way that class ever is: by an edit (starting Phase 4) being forced to check the claim it depends on.
+
+⛔ **THE RULE IT SHARPENED STAYED IN `CLAUDE.md`:** a `docs(claude):` commit that reconciles a
+design doc is not finished until it has asked whether CLAUDE.md makes the same claim.
+
+## S5.3 The first pubspec/plugin change, and the gate that passed
+
+⚠️ **AND STEP 3 WAS THE FIRST PUBSPEC/PLUGIN CHANGE ON THIS PROJECT, SO CLAUDE.md's PUBSPEC RULE BOUND FOR REAL — AND THE GATE PASSED.** `shared_preferences: ^2.3.5` (matching Splendid, resolves to 2.5.5) carries native iOS code, so `pod install` generated **`app/ios/Podfile.lock` for the first time**, and the pubspec, `pubspec.lock`, `Podfile` and `Podfile.lock` all landed in the SAME commit with a green iOS build and a passing smoke test. ⛔ **`app/ios/Runner.xcodeproj/project.pbxproj` was deliberately LEFT UNSTAGED** even though `pod install` modified it: its diff is pure CocoaPods integration (`Pods_Runner` framework refs, `Pods-*.xcconfig` file refs, a pod frameworks build phase) and **regenerates from the committed `Podfile` + `Podfile.lock`** — so the permanent-pbxproj rule and the commit-the-lock rule are both honoured, not traded off. **Step 1's assets-only pubspec edit could not reach this mechanism and said so; this one could.**
