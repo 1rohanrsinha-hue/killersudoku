@@ -49,3 +49,63 @@ not read any bullet here as a claim about the app today.**
 - ⚠️ **THE WIRING PROOF IS GONE (`e7904c7`), AND ITS RECORDED TRIGGER HAD NOT FIRED — SAID PLAINLY RATHER THAN QUIETLY DROPPED.** This bullet read *"a THROWAWAY — removed when the real board screen lands"*, and at that point no board had landed yet — the removal ran AHEAD of its own trigger. ⭐ **The trigger has since fired: `GameScreen` is built (below).** **The removal was FORCED, not chosen:** the proof lived inside `_MyHomePageState`, so there is no way to keep it without keeping the entire counter app the shell skeleton replaces. ✅ **AND IT COST NOTHING, because the claim it carried was superseded two commits earlier:** `AssetPackSource` implements `PackSource` and `PrefsSeenStateStore` implements `SeenStateStore`, both from `package:killer_engine/engine.dart`, both under passing tests — **two tested implementations are a strictly stronger link proof than a `debugPrint`.** ⚠️ **The counter smoke test it refers to no longer exists either**; `widget_test` now pumps `SudokuApp` and asserts theme selection.
 - **The iOS build ran, per the pubspec rule — and produced NO `Podfile.lock`.** At `41449cf` the app had zero plugins, and a pure-Dart path dependency adds nothing for CocoaPods, so the build skipped the pod step entirely; `project.pbxproj` was not dirtied. **Observed, not assumed** — which is the whole point of the rule, and the rule earned its keep by showing the mechanism was genuinely unreachable rather than merely untriggered. ⚠️ **NO LONGER TRUE OF THE APP: `shared_preferences` arrived at Phase 3 step 3 (`507ef34`), carries native iOS code, and generated `app/ios/Podfile.lock` for the first time** — see the engine block, where that gate is recorded as passing. ⭐ **AND COMMIT 4 STEP 1 (`b56acbe`) IS THE SECOND DATA POINT, AND THE CONTRASTING ONE — RECORDED BESIDE THE OBSERVATION ABOVE RATHER THAN OVER IT, because that observation was correctly SCORED at `41449cf` and stays the record of what a pure-Dart path dependency costs CocoaPods (nothing).** `audioplayers` is FEDERATED: the package itself carries no `ios/` or `android/` directory, so "does the package have native code" is the wrong question — it declares a `flutter: plugin:` block naming `audioplayers_darwin`, and THAT carries the native code. The build moved `Podfile.lock` by exactly one pod, `audioplayers_darwin`, with `path_provider` (a transitive dep) producing **no pod and no registrant line** — predicted from Splendid's artifacts and then observed here, pods 2 → 3. ⚠️ **`PODFILE CHECKSUM` did NOT move, and that is correct**: it checksums the `Podfile` text, which was never edited, not the resolved pod set.
 - ✅ **PG1 decision D3 CONFIRMED AGAINST THE RESOLVED LOCK:** `app/pubspec.lock` gained exactly one entry (`killer_engine`, `source: path`) and **no transitive additions — `crypto` did not cross over.** `app/` depends on the engine by path and does not inherit its dev-deps, so at `41449cf` the shipped app's dependency footprint was unchanged. ⚠️ **It has changed SINCE, and not by inheritance:** `shared_preferences` was added directly at Phase 3 step 3. **D3's claim was about what crossing the path boundary costs, and that still holds** — the engine's dev-deps have never come with it.
+
+---
+
+## 2. The timer rung
+
+*Moved from `CLAUDE.md` in commit 3b. ⛔ **The rung's BEHAVIOUR stayed there** — the clock starting
+on mount and deliberately disagreeing with `_gameStarted`, the absent hour rollover, the terminal
+freeze in both `_checkWin` and `_checkLoss`, what pause does and does not gate, the never-a-`setState`
+tick, `_startTicker` being shared by `initState` and `_onResume`, and the `_stopClock` reuse
+prohibition. What moved is the commit story and the test ledger.*
+
+### 2.1 The three commits
+
+`16bbecf` wrapped the board in a single-child `Stack` (inside the `AspectRatio`, under the `ClipRRect`) purely as an attach point; `9600053` added the clock; `112804b` added pause and the board-hiding overlay.
+
+### 2.2 The tests landed in a separate rung, and the suite ledger
+
+⛔ **THE RUNG'S TESTS LANDED IN A SEPARATE RUNG — `8f5f5e7` added three (suite 217 → 220); the green suite at the three timer commits below proved only that nothing broke, which is why the tests came after.** All three commits ran `flutter analyze` 0 and the suite green at **217**, and **217 is the count from BEFORE the rung: no test was added or changed at any of the three.** The tick isolation, the overlay's cover and one input block are now **exercised by `8f5f5e7`'s three tests**; the format, the terminal freeze and the resume tick remain **reasoned and analyzer-checked, not exercised.** ✅ **What the suite DID hold is the board-size gate: `kBoardSideAtSE` reported 319.0 × 319.0 exact at every commit**, which is real evidence for one narrow claim — the `Stack` and the header additions did not move the board — and evidence for nothing else. ✅ **THE OWED TEST RUNG LANDED: `8f5f5e7` before resume, as required. Current suite 260 (measured), from `8f5f5e7` +3, `5f82d37` +3 for replay, `51399bd` +4 for the display settings, `ff8bf27` +8 for the settings screen and its gear, `6f8a600` +13 for the appearance rung, `91c9194` +2 for the budget-menu fix, `4f36046` **+0** — it changed no test file — `821f66b` +4 for the wallpaper-ink group, `c850ae5` +2 for T13 — the win dialog's New Game and its elapsed time, `d48f3fb` +3 for the celebration layer, and `f2a1019` +1 for the named audio-dead win test. ⚠️ **260 IS READ OFF THE `f2a1019` GATE RUN, NOT SUMMED FROM THIS LEDGER** — the ledger explains the moves, it does not establish the total, which is the distinction `821f66b`'s message got wrong.**
+
+⚠️ **THE "260" ABOVE IS A FROZEN LEDGER TOTAL, NOT THE CURRENT SUITE SIZE** — the suite is 353
+passing and 1 skipped as of `593a8fe`. The ledger is kept for what it explains (which commit moved
+the count and by how much), never as a total to read forward. **That rule stayed in `CLAUDE.md`.**
+
+### 2.3 The `821f66b` suite-count correction
+
+⚠️ **AND `821f66b`'s MESSAGE STATES *"Suite 235 -> 239"*, WHICH IS WRONG IN BOTH NUMBERS AND IS NOW UNCORRECTABLE IN THE IMMUTABLE LOG.** Its baseline was read off THIS FILE, which still said 235 — a count three commits stale — rather than off the commit trail, where `6f8a600` had already recorded 235 → 248 and `91c9194` 248 → 250. **The real move was 250 → 254.** ⛔ **THE COUNT OF NEW TESTS IN THAT MESSAGE IS RIGHT AND ONLY THE TOTALS ARE WRONG** — four tests were added and four is what the `wallpaper ink` group holds. **Same handling as `9b74fed`'s eleven-vs-ten roles: the correction lives here, the message stands as written.** ⛔ **THE CAUSE IS THE DEFECT CLASS THIS FILE NAMES AS ITS WIDEST SURFACE — a stale claim in prose, read forward into a new artefact as if it were current.** **A suite count in a commit message is MEASURED at that commit; it is never derived from CLAUDE.md's, because CLAUDE.md's is exactly what goes stale between reconciles.**
+
+⛔ **THE RULE IN THAT LAST SENTENCE IS LIVE AND STAYED IN `CLAUDE.md`**, restated at the stats-rung
+gate number. Only the `821f66b` incident itself moved here.
+
+---
+
+## 3. The persistence rung
+
+*Moved from `CLAUDE.md` in commit 3b. ⛔ **Every live persistence invariant stayed there** — the
+envelope nesting `KillerPuzzle.toJson()` so invariant #5 is type-enforced, the two independent
+schema versions, `_gameStarted` never having gated persistence, the synchronous deep copy that
+closes the save-corruption race, `_restartClock` zeroing `_elapsedAtRestore`, the clock restored
+without unsealing `final _stopwatch`, the four reads of restored elapsed, and both owed items. What
+moved is the commit story, the quoted old state, and the scored bars.*
+
+### 3.1 The five commits
+
+`e01b9bf` the envelope (`SavedGame`/`SavedSnapshot` + `SavedGameStore`), `6a2fefe` `_persist` wired, `89ec202` the lifecycle observer, `92ea3e4` restore + the clock offset, `92ca067` the Resume affordance + the flush.
+
+### 3.2 The sentence the rung falsified
+
+✅ **NO LONGER IN-SESSION ONLY — THE PERSISTENCE RUNG FALSIFIED EVERY CLAUSE OF THIS SENTENCE, AND IT IS REWRITTEN RATHER THAN STRUCK BECAUSE IT NAMED EXACTLY WHAT WOULD CLOSE IT.** It read *"Elapsed is **NOT persisted**, `_paused` is **NOT persisted**, `_persist()` is **still body-empty**, and **`WidgetsBindingObserver` is still not mixed in** … Killer has no save at all yet. **Both land with resume, not here.**"* ⭐ **THEY LANDED WITH RESUME, EXACTLY AS PREDICTED.**
+
+### 3.3 The nine locked bars, as scored
+
+⭐ **NINE BARS WERE LOCKED BEFORE ANY CODE EXISTED AND THEN SCORED AS WRITTEN** (`docs/cage_roundtrip_prediction.md` `71f3e40`, `docs/clock_restore_prediction.md` `854e388`, `docs/lifecycle_observer_prediction.md` `b840224`). **R1/R2/R3, C1/C2/C3 and L3 HELD. L1 is PARTIAL** — its `inactive` row holds, its `paused` row is SKIPPED. ⛔ **L2 IS FALSIFIED AS WRITTEN AND IS RECORDED AS SUCH, NOT QUIETLY REPHRASED:** it predicted a notes-only game *"neither saves nor pauses"*, and the notes branch tails into `_persist` like every other mutating path. A note saves. The rewritten test scores the surviving half, that the handler adds nothing on an unstarted game, by pinning the stored bytes across both events.
+
+### 3.4 The three defects the bars caught
+
+⭐ **THREE REAL DEFECTS WERE CAUGHT BY BARS LOCKED IN ADVANCE, WHICH IS THE WHOLE RETURN ON THE DISCIPLINE.** (1) A **save-corruption race**: the unawaited save handed LIVE `_board`/`_notes`/snapshot references across an await boundary, so a deferred `jsonEncode` could serialise a board a later move had mutated — **defeating the terminal guard**, since an in-flight save from the previous move could write the WON board that the winning move's own `_persist` had correctly declined to write. Fixed by deep-copying every mutable layer synchronously, and certified by a parking `SharedPreferencesStorePlatform` that holds `getInstance()` open to force the window. (2) **C2's zeroing** — `_restartClock` must zero `_elapsedAtRestore`, or a replay of a RESUMED game restarts at the restored time; Splendid documents the identical line as a bug it had to fix. (3) **L2's false premise**, above.
+
+⛔ **THE TWO RULES THOSE DEFECTS ESTABLISHED — the synchronous deep copy, and `_restartClock`
+zeroing the offset — STAYED IN `CLAUDE.md` as live invariants.** This section is the record of how
+they were found, not the statement of the rules.
