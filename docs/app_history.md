@@ -237,3 +237,60 @@ The page was rewritten IN PLACE (option (a) of face 3) rather than forked to a K
 What the true render did show was a bad break: `KILLER SUDOKU + SPLENDID / SUDOKU`, orphaning a word out of a product name. **`&nbsp;` inside each app name** leaves the `+` as the only break opportunity, giving `KILLER SUDOKU + / SPLENDID SUDOKU` — same characters on screen, neither name split.
 
 **The publisher was confirmed mid-flight, and the order matters:** the in-app dialog shipped at D1 naming **no** company, with a comment and two `findsNothing` guards forbidding one, because CLAUDE.md then recorded an unresolved contradiction. The confirmation — *The Golden Girl, LLC*, both store accounts created under it, witnessed — arrived after the page edit was drafted, so the name landed on the web page first and in the app one commit later. **The `Golden Girl` guard was inverted rather than deleted; the `Sarus` guard stands.** Each surface names the entity exactly once, in its lede.
+
+---
+
+## 8. The polish rung (P1 to P6)
+
+*(CLAUDE.md carries the live rules — the two suppressors, the settings split, the reset divergence, the measurement kinds. This section is the narrative: the commits, and what the rung found out about its own method.)*
+
+### 8.1 The commits
+
+| step | SHA | what landed |
+|---|---|---|
+| P1 | `d8100da` | `_checkWin`/`_checkLoss` clear the save. The stale-save-after-terminal bug. |
+| P1.5 | `37ffc6d` | repaired `replay clears the save`, which P1 had made vacuous. |
+| P2 | `43c12e8` | resume button shows geometry and tier; `Difficulty.label` extracted. |
+| P3 | `7cced62` | the how-to-play rules screen, eight sections, reached from Settings. |
+| P4a | `ad8126b` | `inGame`, frozen budgets, the notice, the CURRENT GAME section. No caller. |
+| P4b | `fe56be1` | the game-header gear; three display settings go live; `accountEmail`. |
+| P4c | `f8fc5bd` | reset, sharing `_restartAttempt` with replay. The eligibility divergence. |
+| P5 | `89b3b04` | Fraunces bundled and applied to three display strings. |
+| P6 | `8df0b9d` | fresh-install default wallpaper `none` -> `charcoal_ribbon`. |
+
+### 8.2 P1 was a real data bug, and the belief that hid it was in CLAUDE.md
+
+`_persist`'s terminal guard was described — in the file and in the team's heads — as what keeps a won board out of Resume. It is half of that. The guard stops the terminal MOVE saving; the previous move's save survived untouched, so a completed game left a resumable position one move from its end. **Splendid clears in both terminal paths; Killer had ported everything except those two lines.** The fix was two lines and the recon that found it was three greps.
+
+**The test that "covered" it could not have caught it, and said so in its own comment.** Its fixture had one blank, so the winning tap was the first move: nothing was ever written, and `isNull` passed for the wrong reason. Every suppression bar the rung added afterwards asserts a precondition first.
+
+### 8.3 P1.5 — a fix can make a passing test vacuous, silently
+
+Once the loss cleared the save, `replay clears the save` reached its assertion with the store already empty: it passed whether or not the replay cleared anything, so **deleting the line it guarded would have left it green.** The repair re-seeds a real save at replay time. ⚠️ **It also exposed a production fact worth keeping: after P1, `_onPlayAgain`'s clear is unreachable-as-a-real-clear** — both terminal routes clear first, and `_onDigit` refuses to mutate afterwards. P4c's reset restored its reachability.
+
+### 8.4 The measurement discipline, and where it broke
+
+The rung measured rather than estimated three times, and **got a fourth badly wrong in a way worth recording**:
+
+- ✅ **P1's harness fault.** A new tile fell outside a lazily-built `ListView` and six tests failed. The surface height was then set from a real render (delete tile bottom **1687.7**, surface **1900**), not an estimate — the estimate that caused it was wrong by ~420pt. ⭐ Detail worth carrying: `Log out` passed while `Delete Account` failed though both sat past the old bound, because the 250px `cacheExtent` built one and not the other. **A cut can land between two adjacent rows and read as a missing widget.**
+- ✅ **P2's resume button.** Text slots 264pt at 360 and 224pt at 320; the one-line label needs 316.5–358.7pt; `FittedBox` would shrink it to 13.1pt. Stacked fits at 47 of 56pt.
+- ✅ **P4b's `kBoardSideAtSE`.** 319.0 before and after the 40pt-wider header.
+- ⛔ **THE ONE THAT WAS WRONG: the wordmark.** An earlier pass measured `'Killer Sudoku'` at **367.3pt** and concluded the wordmark is scaled on every phone, dropping to 13.4pt at 320 — and that conclusion was used to place the rules entry point. **`flutter test` substitutes a fallback font whose glyphs are perfect squares of the font size**, so the number was `13 × 28` and nothing else; a Fraunces-vs-default ratio came back exactly `1.000`, which is what exposed it. The real SF width is **187.1pt** and the wordmark fits unscaled at 360.
+
+⭐ **THE RULE THAT FALLS OUT: `flutter_test` renders LAYOUT BOXES honestly and GLYPH WIDTHS not at all.** The three sound measurements are all box measurements; the wrong one was a glyph measurement. Real font metrics need `FontLoader` with an actual TTF, or a device.
+
+⚠️ **P3's decision survived its own bad premise.** The rules entry went to Settings rather than the header partly because of the fictional number. It is still the right call — but for the plain reason that the header holds two actions and Splendid's holds three, not because a third button would crush anything.
+
+### 8.5 P4's shape: three commits, and a flag whose name had to be argued
+
+Splitting P4 into settings-side / gear / reset let each land green with the next one's caller absent — P4a's parameters had no caller for a commit, which is what made the freeze reviewable on its own.
+
+**The reset flag took two attempts to name.** Splendid fuses two effects into `asReplay`; Killer's decision splits them (ineligible like a replay, started-preserving unlike one), so a parameter called `asReplay` would have read `asReplay: false` at a call site whose body sets `_isReplay = true`. It became `rearmStarted`, naming the started gate — **and the brief's polarity for it was inverted twice before the call sites read true.**
+
+### 8.6 Two fixture errors the tests caught, both from assuming rather than reading
+
+A hint on a one-blank board **wins the game**, which disabled the gear and failed a settings test for an unrelated reason. And the status table renders `2/3`, not `2 / 3`. Neither was a code defect; both were assumptions about surfaces that were three greps away.
+
+### 8.7 P5/P6 — what the suite structurally cannot prove
+
+`wordmark_font_test.dart` pins that each display string ASKS for Fraunces. **It cannot prove the TTF is bundled**: a mis-declared asset falls back silently and leaves the whole suite green. Likewise P6's default is invisible on any device that has already stored a wallpaper. ⭐ **The on-device look (Rohan, iOS) covered both plus the rules screen's prose over a wallpaper, and read cleanly — observation, not coverage.** ⚠️ **A `fonts:` block moves no pod**, so `Podfile.lock` was verified unchanged rather than assumed: the pubspec-touch rule's mechanism cannot fire on an asset-only change.

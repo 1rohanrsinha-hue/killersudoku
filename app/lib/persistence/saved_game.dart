@@ -101,19 +101,37 @@ class SavedGame {
   final int mistakeCount;
   final int hintsRemaining;
 
-  /// True when this game is a REPLAY of a board the player has already seen —
-  /// the game-over dialog's "Play this again".
+  /// True when this run MAY NOT SET A BEST TIME — a replay OR a reset.
+  ///
+  /// ⚠️ THE NAME IS NARROWER THAN THE MEANING, AND THAT IS A KNOWN COST. This
+  /// read *"True when this game is a REPLAY of a board the player has already
+  /// seen — the game-over dialog's 'Play this again'"*, which was the whole
+  /// truth until P4c (`f8fc5bd`) gave `Settings > Reset current game` the same
+  /// flag. **Both paths run through `_restartAttempt`, both set it, and both
+  /// therefore reach `recordGameCompleted` with `eligibleForBestTime: false`.**
+  ///
+  /// ⛔ THE KEY STAYED `isReplay` DELIBERATELY: renaming it is a SCHEMA change
+  /// (this envelope is at v2 and every shipped save carries the old key), and a
+  /// bump plus a decode branch buys nothing behavioural. **The alternative —
+  /// a separate `ineligibleForBestTime` field — was considered and declined for
+  /// exactly that cost.**
+  ///
+  /// ⚠️ WHAT THE TWO PATHS DO NOT SHARE IS THE STARTED GATE: a replay re-arms
+  /// `_gameStarted` (its first digit counts a new game), a reset does not (the
+  /// game was already counted). That difference is NOT carried here — it lives
+  /// in [gameStarted], which is why both fields ride the envelope.
   ///
   /// ⛔ IT RIDES THE ENVELOPE SO A RESUMED REPLAY STAYS A REPLAY. Without it the
   /// flag dies at the background boundary: the player replays a lost board,
   /// enters a digit, backgrounds, resumes, wins — and that run is scored as a
   /// fresh game, free to take a best time on a board it had already seen.
+  /// **The same now holds for a reset that is backgrounded and resumed.**
   /// *(Splendid persists the same field for the same reason, from its own v4,
   /// and its restore is what it calls the gap-closing line.)*
   ///
-  /// ⏸ WRITTEN AND READ BACK, WITH NO CONSUMER YET. The best-time eligibility
-  /// gate is its only reader and arrives with the stats write; persisting it
-  /// first is what makes that behaviour testable before the gate exists.
+  /// ⭐ ITS READER EXISTS AND IS SINGULAR. This read *"⏸ WRITTEN AND READ BACK,
+  /// WITH NO CONSUMER YET"* — the stats write landed, and `_checkWin`'s
+  /// `eligibleForBestTime: !isReplay` is the one and only place it is read.
   final bool isReplay;
 
   /// True once the player has entered their first DIGIT in this session.

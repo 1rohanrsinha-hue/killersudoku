@@ -1814,11 +1814,22 @@ class _GameScreenState extends State<GameScreen>
   /// only as a lost move, so the calls are written while the mutation path is
   /// being designed rather than afterwards.
   ///
-  /// ⚠️ ITS CURRENT CALLERS ARE `_onDigit`, `_onErase`, `_undo`, `_redo` and
-  /// `_onHint` — five, since G4 discharged the hint half of the debt this
-  /// comment used to carry. **RESTORE STILL HAS TO JOIN THEM when persistence
-  /// lands**; that remaining partial wiring is by schedule, not oversight, and
-  /// naming it here is what keeps it visible.
+  /// ⛔ ITS CALL SITES ARE **SEVEN**, COUNTED RATHER THAN REMEMBERED:
+  /// `_stopClock`'s lifecycle `inactive` leg, `_onDigit` TWICE (the note branch
+  /// and the digit branch), `_onErase`, `_undo`, `_redo` and `_onHint`.
+  ///
+  /// ⚠️ THIS READ *"ITS CURRENT CALLERS ARE `_onDigit`, `_onErase`, `_undo`,
+  /// `_redo` and `_onHint` — five, since G4 discharged the hint half of the debt
+  /// this comment used to carry. **RESTORE STILL HAS TO JOIN THEM when
+  /// persistence lands**"*. **Two of its three errors were always errors** — it
+  /// missed the lifecycle leg and it counted `_onDigit` once where the method
+  /// calls this on two separate branches — and the third (the restore debt) was
+  /// discharged by the persistence rung. ⛔ **A count that has to be re-counted
+  /// on every new mutating path is a stale claim waiting to happen; if this
+  /// number goes wrong again, DROP it rather than re-count it.**
+  ///
+  /// ⚠️ `_onPlayAgain` AND `_onResetGame` ARE NOT AMONG THEM AND MUST NOT BE:
+  /// both CLEAR the save instead of writing one.
   ///
   /// ⭐ THE STORE IT WAS WAITING FOR NOW EXISTS. This comment read "THERE IS
   /// NOTHING TO CALL YET … No `GameStateRepository` analogue exists anywhere in
