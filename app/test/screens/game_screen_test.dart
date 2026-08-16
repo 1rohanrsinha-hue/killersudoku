@@ -2126,6 +2126,28 @@ void main() {
           reason: 'a lost board must leave nothing to resume');
     });
 
+    // ⛔ THE RE-SEED IN THE MIDDLE OF THIS TEST IS THE WHOLE POINT, AND WITHOUT
+    // IT THE TEST IS VACUOUS. It used to reach the replay by LOSING and then
+    // assert the key was absent — but P1 made `_checkLoss` clear the save, so
+    // the key was already gone BEFORE "Play this again" was tapped. The final
+    // assertion then held whether or not `_onPlayAgain`'s clear existed:
+    // deleting that line left this test green, so it had stopped guarding the
+    // one thing its name claims.
+    //
+    // ⛔ AND NO IN-APP PATH CAN PRODUCE THE STATE IT NEEDS ANY MORE. Both routes
+    // to a terminal dialog now clear (win and loss), and `_onDigit` refuses to
+    // mutate while `_completed || _failed` — so between the terminal event and
+    // the replay tap there is no way for the app to write a save. The store is
+    // therefore re-seeded DIRECTLY, with a real save the UI itself produced
+    // moments earlier, so that a live save exists at the instant of the tap and
+    // the replay's clear is the ONLY thing that can remove it.
+    //
+    // ⚠️ SO THIS TEST NOW DOCUMENTS A PRODUCTION FACT AS WELL AS GUARDING A
+    // LINE: after P1, `_onPlayAgain`'s clear is DEFENCE, not a clear that fires
+    // on any reachable path. It is kept because the reachability is what
+    // changed, not the correctness — and a future reset entry point sharing
+    // this reset (`GAME_SCREEN_DESIGN`'s `_onResetGame` shape) would make it
+    // load-bearing again.
     testWidgets('replay clears the save', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);
@@ -2136,12 +2158,13 @@ void main() {
         hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3)], mistakeLimit: 2),
       );
 
-      // A correct move first, so a save exists to be cleared.
+      // A correct move first, so the UI produces a genuine save to work with.
       await tester.tapAt(cellCentre(tester, config, 1, 1));
       await tester.pump();
       await tapDigit(tester, f.solution.valueAt(1, 1));
-      expect(await SavedGameStore(kTestScope).load(), isNotNull,
-          reason: 'precondition: a save exists before the replay');
+      final live = await SavedGameStore(kTestScope).load();
+      expect(live, isNotNull,
+          reason: 'precondition: the move produced a real save to re-seed');
 
       // Lose, to raise the game-over dialog that carries the replay action.
       for (final (r, c) in const [(2, 2), (3, 3)]) {
@@ -2153,6 +2176,17 @@ void main() {
       expect(find.text('Play this again'), findsOneWidget,
           reason: 'precondition: the game-over dialog is up');
 
+      // ⭐ P1's LOSS CLEAR IS ASSERTED HERE RATHER THAN ASSUMED, because the
+      // re-seed below only means something if the store is empty first.
+      expect(await SavedGameStore(kTestScope).load(), isNull,
+          reason: 'precondition: the loss cleared the save (P1)');
+
+      // ⛔ THE RE-SEED — a real, loadable save, alive at the moment of the tap.
+      await SavedGameStore(kTestScope).save(live!);
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
+          reason: 'precondition: a save exists AT REPLAY TIME, so the '
+              'assertion below can only be satisfied by the replay clearing it');
+
       // ⚠️ THE REAL UI PATH, not a reach into the State. `playAgain` in the
       // replay group is scoped to that group, so the same two lines are inlined
       // rather than a second named helper being introduced.
@@ -2162,6 +2196,9 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(SavedGameStore(kTestScope).key), isNull,
           reason: 'the replay path clears rather than saving a fresh position');
+      expect(await SavedGameStore(kTestScope).load(), isNull,
+          reason: 'and the clear is observable through the store, not only in '
+              'the raw key');
     });
 
     // ══════════════════════════════════════════════════════════════════════
