@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/app_background.dart';
 import 'package:killer_app/screens/game_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:killer_engine/engine.dart';
@@ -65,6 +66,46 @@ void main() {
       expect(settings.showErrors, screen.showErrors);
       expect(settings.mistakeLimit, screen.mistakeLimit);
       expect(settings.hintBudget, screen.hintBudget);
+    });
+
+    // ══════════════════════════════════════════════════════════════════════
+    // P6 — THE DEFAULT WALLPAPER, AND THE HALF THAT MATTERS MORE
+    //
+    // ⛔ THE SECOND TEST IS THE LOAD-BEARING ONE. Changing a default is only
+    // safe because the default applies to NOTHING that already has a stored
+    // value — so a test that pinned the fresh-install key alone would pass just
+    // as happily against a store that stomped every existing player's choice on
+    // the next launch. The pair is what makes the change reviewable.
+    // ══════════════════════════════════════════════════════════════════════
+    test('⭐ a FRESH install opens on charcoal ribbon', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final settings = await GameSettingsStore().load();
+      expect(settings.wallpaper, 'charcoal_ribbon');
+      // ⛔ THE KEY MUST RESOLVE TO A REAL WALLPAPER, NOT MERELY MATCH A STRING.
+      // `fromStorageKey` is TOTAL — an unrecognised key silently becomes
+      // `none` — so asserting the literal alone would pass against a typo that
+      // shipped a plain background to every new install.
+      expect(AppWallpaper.fromStorageKey(settings.wallpaper),
+          AppWallpaper.charcoalRibbon);
+      expect(settings.wallpaper, GameSettings.defaultWallpaper);
+    });
+
+    test('⛔ and a STORED wallpaper is never overridden by the new default',
+        () async {
+      // A player who chose something else, or who chose the old plain default
+      // explicitly, keeps it. Both cases are covered: `none` is the one most
+      // likely to be mistaken for "no value stored".
+      for (final stored in const ['starry_lake', 'none']) {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          GameSettingsStore.keyWallpaper: stored,
+        });
+
+        final settings = await GameSettingsStore().load();
+        expect(settings.wallpaper, stored,
+            reason: 'a stored "$stored" must survive the default change — this '
+                'is what makes P6 a fresh-install-only change');
+      }
     });
   });
 

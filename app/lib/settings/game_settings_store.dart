@@ -58,19 +58,47 @@ class GameSettings {
   /// Matches Splendid's `darkMode` default.
   static const bool defaultDarkMode = false;
 
-  /// ⛔ `'none'`, DEPARTING FROM SPLENDID, AND THE DEPARTURE IS THE POINT.
-  /// Splendid defaults this to `'twilight_hills'` and boots fresh installs
-  /// into wallpaper mode (its settings_repository.dart). Killer opens plain: a
-  /// cage board over a photo is the one rendering path nobody has looked at,
-  /// and `GridColors.wallpaper()`'s four cage fields are adopted UNVERIFIED
-  /// (see their declarations). Defaulting to a wallpaper would make the
-  /// unverified path the first thing a new player sees.
+  /// ⭐ `'charcoal_ribbon'` AS OF P6 — A FRESH INSTALL OPENS IN WALLPAPER MODE.
   ///
-  /// ⏸ Flipping this after the on-device contrast pass is a legitimate product
-  /// call — one constant — and is deliberately left open rather than inherited.
+  /// ⚠️ THIS READ `'none'`, AND THE OLD REASONING WAS: *"⛔ `'none'`, DEPARTING
+  /// FROM SPLENDID, AND THE DEPARTURE IS THE POINT. Splendid defaults this to
+  /// `'twilight_hills'` and boots fresh installs into wallpaper mode (its
+  /// settings_repository.dart). Killer opens plain: a cage board over a photo is
+  /// the one rendering path nobody has looked at, and `GridColors.wallpaper()`'s
+  /// four cage fields are adopted UNVERIFIED (see their declarations).
+  /// Defaulting to a wallpaper would make the unverified path the first thing a
+  /// new player sees. ⏸ Flipping this after the on-device contrast pass is a
+  /// legitimate product call — one constant — and is deliberately left open
+  /// rather than inherited."*
+  ///
+  /// ⭐ THE FLIP IT ANTICIPATED, TAKEN ON THE TERMS IT SET: the on-device look
+  /// has happened, and the ground chosen is a RIBBON rather than a photo.
+  ///
+  /// ⛔ AND THE CHOICE IS BACKED BY A MEASUREMENT ALREADY IN THIS REPO, NOT BY
+  /// TASTE. `app_background.dart`'s enum comment records Splendid's per-cell
+  /// worst-case entered-digit contrast through the full 0.51 stack: **charcoal
+  /// 4.12**, against **1.98-2.72 for all five PHOTO wallpapers**. Charcoal
+  /// Ribbon is a dark abstract — smooth greyscale curves on near-black, no
+  /// photographic detail and no bright regions — so it is the LOWER-RISK ground
+  /// for both ink classes a cage board adds (outlines and sum labels), and for
+  /// the rules screen's long-form prose behind `FrostedPanel`.
+  ///
+  /// ⚠️ HONEST SCOPE OF THE ON-DEVICE PASS: it was run against **mountain_lake**
+  /// (a photo), not against this asset. Charcoal is not the thing that was
+  /// looked at — it is measurably *safer* than the thing that was looked at, by
+  /// a factor of roughly two on worst-cell contrast. **That is an argument from
+  /// measurement plus a look at a harder case, not a look at this case.**
+  ///
+  /// ⛔ FRESH INSTALLS ONLY — THIS CANNOT DISTURB AN EXISTING PLAYER. `load()`
+  /// reads it through `_string(prefs, keyWallpaper, defaultWallpaper)`, which
+  /// returns the STORED value whenever one is a `String` and falls back only
+  /// when the key is absent. Every device that has ever opened the settings
+  /// picker has a stored key and keeps it. ⚠️ The corollary is a verification
+  /// gap: this change is invisible on any device that has already run the app,
+  /// so seeing it needs a fresh install or cleared app data.
   ///
   /// ⚠️ A STORAGE KEY, NOT AN `AppWallpaper`. See [GameSettings.wallpaper].
-  static const String defaultWallpaper = 'none';
+  static const String defaultWallpaper = 'charcoal_ribbon';
 
   /// The range a stored budget is clamped into, inclusive.
   ///

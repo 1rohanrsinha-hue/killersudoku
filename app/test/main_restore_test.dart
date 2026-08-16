@@ -51,11 +51,24 @@ void main() {
       expect(appWallpaperNotifier.value, AppWallpaper.starryLake);
     });
 
-    test('nothing stored leaves both at their seeds', () async {
+    test('⭐ nothing stored: theme keeps its seed, wallpaper takes the DEFAULT',
+        () async {
       await restoreAppearance();
 
-      expect(themeModeNotifier.value, ThemeMode.light);
-      expect(appWallpaperNotifier.value, AppWallpaper.none);
+      expect(themeModeNotifier.value, ThemeMode.light,
+          reason: 'defaultDarkMode is false, which equals the seed');
+      // ⭐ THIS ASSERTED `AppWallpaper.none` UNTIL P6, under the name "nothing
+      // stored leaves both at their seeds" — TRUE ONLY WHILE THE DEFAULT WAS
+      // `'none'` AND THEREFORE EQUAL TO THE NOTIFIER'S DECLARATION SEED. P6
+      // moved the default to charcoal ribbon, so the two diverge and this test
+      // now measures something it could not before: that the restore is really
+      // reading the STORE rather than coincidentally agreeing with the seed.
+      //
+      // ⛔ IT IS ALSO THE ONLY END-TO-END PROOF THAT P6 REACHES THE LIVE APP.
+      // `game_settings_store_test` pins the constant; this drives the real
+      // `restoreAppearance` through the real store to the real notifier, which
+      // is the path a fresh install actually takes before `runApp`.
+      expect(appWallpaperNotifier.value, AppWallpaper.charcoalRibbon);
     });
 
     test('an unrecognised wallpaper key resolves to none, not a throw',
