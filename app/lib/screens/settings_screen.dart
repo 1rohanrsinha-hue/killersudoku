@@ -26,7 +26,11 @@
 //   Remove Ads /       likewise monetisation. Splendid hangs both off its
 //   Restore Purchases  ACCOUNT section; Killer's carries only the identity rows.
 //
-// ⏸ AND `Delete Account` IS HELD, NOT OMITTED — see the ACCOUNT section below.
+// ⭐ AND `Delete Account` HAS LANDED (D1). This read "⏸ AND `Delete Account` IS
+// HELD, NOT OMITTED — see the ACCOUNT section below." The product decision it
+// was held on was made, and the confirmation copy carries it: ONE ACCOUNT spans
+// both apps, so deleting it here removes access to both. ⛔ The copy names the
+// two APPS and no COMPANY — see [_TypedDeleteDialog], which records why.
 // ⚠️ A tile whose setting has no consumer is exactly the stub `GameSettings`'
 // own header forbids, which is why none of the above is stubbed in early.
 //
@@ -61,7 +65,10 @@ import 'package:flutter/material.dart';
 import '../app_background.dart';
 import '../app_theme.dart';
 import '../auth/auth_service.dart';
+import '../auth/profile_service.dart';
+import '../persistence/saved_game_store.dart';
 import '../settings/game_settings_store.dart';
+import '../stats/stats_store.dart';
 
 /// The gameplay settings, editable between games.
 class SettingsScreen extends StatefulWidget {
@@ -179,6 +186,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+  }
+
+  /// Confirms twice, deletes the account, wipes what that account owned on this
+  /// device, and returns to the gate.
+  ///
+  /// ⛔ IT DELIBERATELY BREAKS [_logout]'s "touch no storage" line, AND THE
+  /// DIVERGENCE IS THE DECISION RATHER THAN AN INCONSISTENCY. A logged-out
+  /// player is the same person signing back in, so their data waits for them; a
+  /// DELETED account has no owner to return to, so its statistics and its saved
+  /// game go with it. *(Splendid draws the line in exactly the same place.)*
+  ///
+  /// ⛔ TWO CLEARS, NOT SPLENDID'S THREE. Its third is `PuzzlePool().clear()`,
+  /// and Killer's nearest thing — `PrefsSeenStateStore` — is the one store whose
+  /// own `storageKey` comment forbids this: seen-state records "has this DEVICE
+  /// shown this puzzle", not "has this person solved it", so it survives a
+  /// deletion on purpose. `GameSettingsStore` is device-global for the same
+  /// reason and is likewise untouched. **The absent third clear is a decision
+  /// already recorded elsewhere, not an omission to fix here.**
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _TypedDeleteDialog(),
+    );
+    if (confirmed != true) return;
+    if (!mounted) return;
+
+    // ⛔ RE-AUTH IS UNCONDITIONAL, NEVER A `requires-recent-login` RECOVERY.
+    // Prompting only after a delete has already failed makes the password box
+    // arrive as an error; asking first makes it part of the deliberate act.
+    // Errors and retries live INSIDE the dialog — it pops true only on success.
+    final reauthed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const _ReauthDialog(),
+    );
+    if (reauthed != true) return;
+    if (!mounted) return;
+
+    // ⛔ THE uid IS CAPTURED HERE, BEFORE ANYTHING IS DELETED, AND BOTH CLEARS
+    // BELOW USE THIS LOCAL RATHER THAN RE-RESOLVING. `currentUserScope()` reads
+    // `FirebaseAuth.instance.currentUser`, which is NULL once `deleteAccount()`
+    // has run — so a teardown scoped through it would resolve to `kGuestScope`,
+    // wipe the guest bucket, and orphan the deleted account's data on this
+    // device forever. `user_scope.dart`'s own declaration warns about this path
+    // in the same words, and Splendid hit it.
+    //
+    // ⚠️ THROUGH [AuthService], NOT `FirebaseAuth` DIRECTLY. This screen has no
+    // `firebase_auth` import and does not acquire one here: the identity comes
+    // off the same service `_logout` and `initState` already use.
+    final user = AuthService().currentUser;
+    if (user == null) return;
+    final uid = user.uid;
+
+    // Both captured BEFORE the async gaps below, so no `BuildContext` is reached
+    // through one — `_logout`'s rule, applied to a longer chain.
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      // ⛔ THE DOCUMENT GOES FIRST, AND THE ORDER IS LOAD-BEARING RATHER THAN
+      // ARBITRARY. The owner-lock rule (`request.auth.uid == uid`) permits the
+      // Firestore delete only while still authenticated, so Auth-first would
+      // strand a document nobody — not even its former owner — could ever
+      // remove. Failing BETWEEN the two leaves an orphaned AUTH account, which
+      // is harmless and re-deletable; the reverse order leaves orphaned USER
+      // DATA, which is neither.
+      await ProfileService().deleteProfile(uid);
+      await AuthService().deleteAccount();
+    } catch (error, stack) {
+      debugPrint('Account deletion failed: $error\n$stack');
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't complete deletion. Please try again."),
+        ),
+      );
+      return;
+    }
+
+    // ⚠️ OUTSIDE THE `try`, WHICH IS THE PORT SOURCE'S ASYMMETRY KEPT RATHER
+    // THAN TIDIED AWAY. That catch exists to tell the player the account was NOT
+    // deleted; by this line it HAS been, irreversibly, and a prefs failure here
+    // is neither recoverable nor something that message would describe
+    // truthfully. Widening the `try` would report a successful deletion as a
+    // failure and invite a retry against an account that no longer exists.
+    await SavedGameStore(uid).clear();
+    await StatsStore(uid).clearAll();
+
+    if (!mounted) return;
+    // Same shape as `_logout`, for the same reason: `deleteAccount` has already
+    // flipped `authStatusNotifier`, so `AuthGate` has swapped its child to the
+    // login screen underneath. `popUntil` clears only the routes pushed ABOVE
+    // the gate — it does not route anywhere itself.
+    navigator.popUntil((r) => r.isFirst);
   }
 
   /// Persists [updated], THEN reflects it.
@@ -322,10 +422,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // `GameScreen` deliberately has no gear (it reads every setting at
           // construction, so a mid-game write could not reach the live board).
           //
-          // ⏸ `Delete Account` IS DELIBERATELY ABSENT AND IS NOT FORGOTTEN. It
-          // is held pending a product decision: Killer shares one Sarus account
-          // with Splendid, so deleting it removes access to BOTH apps, and the
-          // confirmation copy has to say so.
+          // ⭐ `Delete Account` LANDED AT D1, AND THIS CLAUSE IS INVERTED
+          // RATHER THAN DELETED. It read "⏸ `Delete Account` IS DELIBERATELY
+          // ABSENT AND IS NOT FORGOTTEN. It is held pending a product decision:
+          // Killer shares one Sarus account with Splendid, so deleting it
+          // removes access to BOTH apps, and the confirmation copy has to say
+          // so." The decision was made and the copy says so — the condition
+          // this clause set is the condition [_TypedDeleteDialog] now meets.
           const _SectionHeader('ACCOUNT'),
           // Hidden rather than shown as a placeholder when there is no email.
           // Unreachable today (email/password is the only provider), and a row
@@ -338,6 +441,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Log out',
             labelColor: const Color(0xFFD32F2F),
             onTap: _logout,
+          ),
+          _Divider(),
+          // ⛔ UNGATED, MATCHING THE `Log out` ROW DIRECTLY ABOVE IT. Splendid
+          // wraps BOTH rows in `if (user != null)` because it holds a `User` it
+          // read inside `build`; this screen resolves no user there — that is
+          // A6's round-3 lesson — so there is no such value to gate on, and
+          // introducing one would put an identity read back into `build` to
+          // hide a row that is unreachable while signed out anyway.
+          _ActionTile(
+            label: 'Delete Account',
+            labelColor: const Color(0xFFD32F2F),
+            onTap: _deleteAccount,
           ),
         ],
       );
@@ -763,6 +878,263 @@ class _ActionTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The typed confirmation: the destructive button stays disabled until the
+/// player types `DELETE` exactly.
+///
+/// ⭐ STATEFUL BECAUSE THE BUTTON'S ENABLEMENT TRACKS THE FIELD — a bare
+/// `showDialog` builder has no `setState` to rebuild on a keystroke, so the
+/// gate could not exist in a stateless dialog. Structure ported from Splendid's
+/// `_TypedDeleteDialog`; the body copy is the one thing that is not.
+///
+/// ⚠️ CASE-SENSITIVE, AND `TextCapitalization.characters` DOES NOT SOFTEN THAT.
+/// That flag sets the keyboard's default shift state and nothing else — a
+/// player who lowercases anyway gets a disabled button, never a lenient match.
+///
+/// ⛔ THE OPAQUE CARD IS REQUIRED, NOT COSMETIC — the same idiom as
+/// `_confirmLogout`, the two terminal dialogs and the budget dropdown. M3 takes
+/// `AlertDialog`'s default background from `surfaceContainerHigh`, which
+/// `AppTheme.wallpaper` sets at 15% alpha so a photo reads through a card; an
+/// unfixed dialog renders as text over the dimmed screen with no card at all.
+class _TypedDeleteDialog extends StatefulWidget {
+  const _TypedDeleteDialog();
+
+  @override
+  State<_TypedDeleteDialog> createState() => _TypedDeleteDialogState();
+}
+
+class _TypedDeleteDialogState extends State<_TypedDeleteDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _matches => _controller.text == 'DELETE';
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
+    return AlertDialog(
+      backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'Delete account?',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ⛔ IT NAMES BOTH APPS, AND THAT IS THE ONE PLACE THIS DIALOG DEPARTS
+          // FROM THE PORT SOURCE. Splendid's copy promises the account and the
+          // profile; here ONE account spans Killer and Splendid, so a deletion
+          // started in this app takes the other app's access with it. Copy that
+          // stopped at "your account and profile" would be accurate about this
+          // app and misleading about the consequence — which is the product
+          // decision this rung was held on.
+          //
+          // ⛔ IT NAMES NO COMPANY, AND THAT ABSENCE IS DELIBERATE RATHER THAN
+          // AN OVERSIGHT — DO NOT "FINISH" IT BY INSERTING ONE. This sentence
+          // read "your Sarus account"; Sarus is the INTERNAL entity and no
+          // player has ever seen it. The published name that should replace it
+          // is an OPEN ITEM: CLAUDE.md records a live contradiction between
+          // "The Golden Girl, LLC" (Splendid's shipped privacy policy) and
+          // "Splendid Films Incorporated, trade name Splendid Media" (Killer's
+          // spec sheet), unresolved and Amit's to settle. **The two APP names
+          // are what a player identifies their account by, and both are
+          // confirmed** — so the copy says what is known and stays silent on
+          // what is not. When the entity is confirmed, this is a one-sentence
+          // edit here plus the matching assertion in `settings_screen_test`.
+          const Text(
+            'This permanently deletes your account. Your account works '
+            'across Killer Sudoku and Splendid Sudoku, so deleting it here also '
+            'removes your access to both apps. Your statistics, saved game, and '
+            'progress will be erased. This cannot be undone.',
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Type DELETE to confirm.',
+            style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          // ⚠️ `autocorrect` AND `enableSuggestions` ARE BOTH OFF BECAUSE THE
+          // MATCH IS EXACT. An autocorrected or suggestion-completed `DELETE`
+          // is a word the player did not type, and either could as easily
+          // produce one they did not mean to.
+          TextField(
+            controller: _controller,
+            autocorrect: false,
+            enableSuggestions: false,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        // ⛔ `null` WHEN THE TEXT DOES NOT MATCH — a DISABLED button, not an
+        // enabled one that validates on tap. The affordance and the rule are
+        // the same expression, so they cannot disagree.
+        TextButton(
+          onPressed: _matches ? () => Navigator.of(context).pop(true) : null,
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xFFD32F2F),
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Password re-entry, the second of the two confirmations.
+///
+/// ⛔ THE RETRY LOOP LIVES HERE, NOT IN THE CALLER, AND THAT IS THE WHOLE REASON
+/// THIS IS A WIDGET RATHER THAN A HELPER. A wrong password or a network failure
+/// renders inline and the dialog STAYS OPEN, so the player retries in place; a
+/// caller-side loop would dismiss and re-present the dialog for every typo.
+/// **Only success pops true. Cancel pops null, and a failure pops nothing.**
+///
+/// ⚠️ SO `_deleteAccount` NEEDS NO ERROR BRANCH FOR RE-AUTH — its
+/// `reauthed != true` guard covers cancel and dismissal alike, because a failed
+/// attempt never leaves this dialog at all.
+class _ReauthDialog extends StatefulWidget {
+  const _ReauthDialog();
+
+  @override
+  State<_ReauthDialog> createState() => _ReauthDialogState();
+}
+
+class _ReauthDialogState extends State<_ReauthDialog> {
+  final _controller = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _canSubmit => !_busy && _controller.text.isNotEmpty;
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    // Captured before the await, so no `BuildContext` is reached through the
+    // gap — the same rule `_deleteAccount` applies to its own navigator.
+    final navigator = Navigator.of(context);
+    try {
+      await AuthService().reauthenticate(_controller.text);
+      if (!mounted) return;
+      navigator.pop(true);
+    } on AuthFailure catch (failure) {
+      // [AuthService] has already mapped the Firebase code to something a
+      // player can act on, and it collapses the wrong-password family into one
+      // message on purpose. Show it as given rather than re-interpreting it.
+      if (!mounted) return;
+      setState(() {
+        _error = failure.message;
+        _busy = false;
+      });
+    } catch (error, stack) {
+      // ⛔ THE BARE CATCH IS NOT BELT-AND-BRACES: a platform or plugin error is
+      // not an `AuthFailure`, and without this it would escape `_submit` with
+      // `_busy` still true — a spinner that never stops on a dialog that cannot
+      // be cancelled while busy.
+      debugPrint('Reauthentication failed: $error\n$stack');
+      if (!mounted) return;
+      setState(() {
+        _error = 'Something went wrong. Please try again.';
+        _busy = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
+    return AlertDialog(
+      backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'Confirm your password',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'For your security, re-enter your password to delete your account.',
+            style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            obscureText: true,
+            enabled: !_busy,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Password',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (_canSubmit) _submit();
+            },
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                _error!,
+                style: const TextStyle(
+                  color: Color(0xFFD32F2F),
+                  fontSize: 14,
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        // ⚠️ DISABLED WHILE BUSY, DELIBERATELY. Cancelling mid-flight would pop
+        // the dialog while a `reauthenticate` is still in the air, and the
+        // `mounted` guard in `_submit` would then swallow a SUCCESS — leaving
+        // the player re-authenticated with nothing to show for it.
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _canSubmit ? _submit : null,
+          style: TextButton.styleFrom(
+            foregroundColor: const Color(0xFFD32F2F),
+          ),
+          child: _busy
+              ? const SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Delete account'),
+        ),
+      ],
     );
   }
 }

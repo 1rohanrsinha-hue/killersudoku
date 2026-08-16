@@ -47,8 +47,22 @@ Widget host() => MaterialApp(
 /// gameplay rows DISPOSES the appearance rows above them, so no single scrolled
 /// frame can assert both ends of the list — which is exactly what the
 /// section-order test needs to do.
+///
+/// ⛔ THE HEIGHT IS MEASURED, NOT ESTIMATED, AND IT WAS RAISED FROM 1600 AT D1
+/// BECAUSE AN ESTIMATE HAD ALREADY BEEN WRONG ONCE. Laid out on an over-tall
+/// surface, the list's rows sit at (top → bottom, logical px): APPEARANCE
+/// header 128, GAMEPLAY header 990.7, ACCOUNT header 1497.7, Email row 1537.7,
+/// `Log out` 1592.7, and the `Delete Account` TILE 1633.7 → **1687.7**, plus the
+/// list's 8px trailing padding — so the content ends at ~1696. **At 1600 the
+/// delete row was never CONSTRUCTED**, and `find.text('Delete Account')` matched
+/// nothing while `Log out` still passed: the cut fell between two adjacent rows,
+/// which reads as a missing tile rather than an unbuilt one.
+///
+/// ⚠️ 1900 IS DELIBERATELY OVER-PROVISIONED — ~204px of headroom over the
+/// measured 1696. **Re-measure rather than nudge** if a section is ever added:
+/// the failure mode is a green-looking suite for a row that is simply not there.
 Future<void> pumpSettings(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(400, 1600);
+  tester.view.physicalSize = const Size(400, 1900);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(host());
@@ -117,12 +131,16 @@ void main() {
       // and A6 hung the section. **The absence WAS the claim, so the
       // falsification is the thing worth keeping visible.**
       //
-      // ⏸ `Delete Account` IS DELIBERATELY NOT ASSERTED PRESENT. It is held
+      // ⭐ AND `Delete Account` IS NOW ASSERTED PRESENT (D1). This block read
+      // "⏸ `Delete Account` IS DELIBERATELY NOT ASSERTED PRESENT. It is held
       // pending a product decision, so its absence is an open item rather than
       // a property to pin: asserting `findsNothing` would freeze a state nobody
-      // has chosen to keep.
+      // has chosen to keep." The decision was made and the row shipped, so the
+      // open item becomes a pinned property — the same inversion the ACCOUNT
+      // and APPEARANCE assertions above each got when their rung landed.
       expect(find.text('ACCOUNT'), findsOneWidget);
       expect(find.text('Log out'), findsOneWidget);
+      expect(find.text('Delete Account'), findsOneWidget);
       expect(find.text(kTestAccountEmail), findsOneWidget);
 
       // ⛔ AND THE `inGame` NOTICE, WHICH IS THE ONE OMISSION THAT COULD LOOK
@@ -425,6 +443,156 @@ void main() {
       // fields through one `_update`, and crossing them is the mistake this
       // catches.
       expect(stored.mistakeLimit, GameSettings.defaultBudget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S6 — the delete flow (D1)
+  //
+  // ⛔ THIS GROUP COVERS THE TWO CONFIRMATIONS AND NOTHING BEYOND THEM, AND THE
+  // CEILING IS STRUCTURAL RATHER THAN A GAP TO CLOSE LATER. `_deleteAccount`
+  // reaches `AuthService().currentUser` the moment the re-auth dialog pops
+  // true, and `FirebaseAuth.instance` throws with no Firebase app — the same
+  // seam every mount in this suite threads a scope and an email around. So:
+  //
+  //   TESTABLE      the tile; the typed-DELETE gate; cancelling either dialog;
+  //                 the hand-off from the first dialog to the second.
+  //   NOT TESTABLE  the uid capture, the doc-before-Auth delete order, the two
+  //                 local clears, the SnackBar branch and the `popUntil`.
+  //
+  // ⚠️ THE UNTESTABLE HALF IS VERIFIED BY INSPECTION ONLY, AND A GREEN SUITE
+  // MUST NOT BE READ AS COVERING IT. **Mocking a path to a fake pass here would
+  // be worse than leaving it uncovered**, because it would exercise the mock's
+  // ordering rather than the screen's.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S6 — the delete flow', () {
+    /// The typed dialog's `Delete` button — exact-text, so it cannot collide
+    /// with the `Delete Account` tile or the re-auth dialog's `Delete account`.
+    Finder deleteButton() => find.widgetWithText(TextButton, 'Delete');
+
+    /// The one `TextField` inside the open dialog. Scoped to the `AlertDialog`
+    /// so a future field elsewhere on the screen cannot silently be typed into
+    /// instead.
+    Finder dialogField() => find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+
+    Future<void> openTypedDialog(WidgetTester tester) async {
+      await pumpSettings(tester);
+      await tester.tap(find.text('Delete Account'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the tile opens the typed confirmation, naming BOTH apps',
+        (tester) async {
+      await openTypedDialog(tester);
+
+      expect(find.text('Delete account?'), findsOneWidget);
+      expect(find.text('Type DELETE to confirm.'), findsOneWidget);
+
+      // ⭐ THE COPY IS THE PRODUCT DECISION, SO IT IS ASSERTED RATHER THAN LEFT
+      // TO REVIEW. Splendid's dialog promises "your account and profile"; the
+      // account here is shared, and a player deleting it in this app loses
+      // Splendid too. If that sentence is ever softened back to the port
+      // source's, this fails — which is the point.
+      expect(find.textContaining('This permanently deletes your account.'),
+          findsOneWidget);
+      expect(
+        find.textContaining('removes your access to both apps'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Splendid Sudoku'), findsOneWidget);
+
+      // ⛔ AND THE COPY NAMES NO COMPANY, WHICH IS PINNED AS A PROPERTY RATHER
+      // THAN LEFT AS AN ABSENCE NOBODY GUARDS. The first sentence read "your
+      // Sarus account" — an INTERNAL entity no player has seen — and the
+      // published name that would replace it is an OPEN ITEM: CLAUDE.md records
+      // an unresolved contradiction between "The Golden Girl, LLC" and
+      // "Splendid Films Incorporated". **This fails the moment either name is
+      // dropped into user-facing copy ahead of that decision**, which is
+      // exactly when a well-meaning edit would do it.
+      expect(find.textContaining('Sarus'), findsNothing);
+      expect(find.textContaining('Golden Girl'), findsNothing);
+    });
+
+    testWidgets('⭐ Delete is DISABLED until DELETE is typed exactly',
+        (tester) async {
+      await openTypedDialog(tester);
+
+      expect(tester.widget<TextButton>(deleteButton()).onPressed, isNull,
+          reason: 'the destructive button must not be armed on open');
+
+      await tester.enterText(dialogField(), 'DELETE');
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<TextButton>(deleteButton()).onPressed, isNotNull);
+    });
+
+    testWidgets('⛔ and near-misses do NOT arm it', (tester) async {
+      await openTypedDialog(tester);
+
+      // Lowercase is the one a `textCapitalization` reader would expect to
+      // pass: that flag sets the keyboard's shift state, not the match rule.
+      for (final typed in const ['delete', 'Delete', 'DELET', 'DELETE ']) {
+        await tester.enterText(dialogField(), typed);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextButton>(deleteButton()).onPressed, isNull,
+            reason: '"$typed" is not DELETE and must leave the button off');
+      }
+    });
+
+    testWidgets('Cancel closes it and starts nothing', (tester) async {
+      await openTypedDialog(tester);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsNothing);
+      // ⛔ THE SECOND DIALOG MUST NOT HAVE BEEN REACHED. `confirmed != true`
+      // returns before it, and a screen still sitting on the settings list is
+      // the whole assertion.
+      expect(find.text('Confirm your password'), findsNothing);
+      expect(find.text('Delete Account'), findsOneWidget);
+    });
+
+    testWidgets('⭐ confirming hands off to the password dialog',
+        (tester) async {
+      await openTypedDialog(tester);
+
+      await tester.enterText(dialogField(), 'DELETE');
+      await tester.pumpAndSettle();
+      await tester.tap(deleteButton());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete account?'), findsNothing);
+      expect(find.text('Confirm your password'), findsOneWidget);
+      expect(
+        find.text(
+            'For your security, re-enter your password to delete your account.'),
+        findsOneWidget,
+      );
+
+      // ⛔ NOT SUBMITTED, AND DELIBERATELY SO — `_submit` calls
+      // `AuthService().reauthenticate`, which reaches `FirebaseAuth.instance`
+      // and throws here. Everything past this point is inspection-only; see the
+      // group header.
+      expect(
+        tester
+            .widget<TextButton>(
+                find.widgetWithText(TextButton, 'Delete account'))
+            .onPressed,
+        isNull,
+        reason: 'an empty password must leave submit disabled',
+      );
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      // Cancelling the re-auth pops null, so the orchestrator returns before it
+      // resolves an identity — the screen is simply still here.
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Delete Account'), findsOneWidget);
     });
   });
 }
