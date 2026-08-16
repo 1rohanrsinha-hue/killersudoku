@@ -513,6 +513,9 @@ class _SelectionScreenState extends State<SelectionScreen>
                   kAppDisplayName,
                   maxLines: 1,
                   style: TextStyle(
+                    // ⭐ THE WORDMARK FACE (P5), matching Splendid's selection
+                    // header. Bundled at weight 700 only — see `pubspec.yaml`.
+                    fontFamily: 'Fraunces',
                     fontSize: 28,
                     fontWeight: FontWeight.w700,
                     color: cs.onSurface,

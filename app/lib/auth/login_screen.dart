@@ -15,10 +15,18 @@ import 'profile_service.dart';
 //
 // TWO ADAPTATIONS, BOTH DECIDED BEFORE THIS FILE WAS WRITTEN:
 //
-//   FONT      Splendid's wordmark sets `fontFamily: 'Fraunces'`. Killer ships
-//             no custom font and its selection-screen wordmark already drops
-//             that one line, so the wordmark here matches the screen the player
-//             reaches next. See welcome_screen.dart for the full reasoning.
+//   FONT      ⭐ RETIRED AT P5 — KILLER SHIPS FRAUNCES NOW, and this wordmark
+//             sets it. ⚠️ THIS ADAPTATION READ: *"Splendid's wordmark sets
+//             `fontFamily: 'Fraunces'`. Killer ships no custom font and its
+//             selection-screen wordmark already drops that one line, so the
+//             wordmark here matches the screen the player reaches next."*
+//             ⛔ ITS REASONING WAS NEVER "Fraunces is wrong for Killer" — it
+//             was "match the neighbouring screen", and that constraint is what
+//             P5 satisfied in the other direction: the TTF is bundled
+//             (`pubspec.yaml`, weight 700 only) and all three display strings
+//             — this wordmark, the selection header's, and the welcome
+//             greeting — now set it together. **The adaptation is reversed, not
+//             violated.**
 //   WORDMARK  the literal 'Splendid Sudoku' becomes [kAppDisplayName], because
 //             the final app name is an open product question. The const is the
 //             one-line rename point; the string it currently holds is a
@@ -203,6 +211,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         kAppDisplayName,
                         textAlign: TextAlign.center,
                         style: TextStyle(
+                          // ⭐ THE WORDMARK FACE (P5) — see the FONT note in
+                          // this file's header, and `pubspec.yaml` for the
+                          // weight-700-only caveat.
+                          fontFamily: 'Fraunces',
                           fontSize: 30,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1,

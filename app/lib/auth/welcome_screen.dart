@@ -7,15 +7,27 @@ import '../app_background.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // WELCOME SCREEN — copy-adapt from Splendid's lib/auth/welcome_screen.dart.
 //
-// ⚠️ ONE ADAPTATION, AND IT IS THE FONT. Splendid's greeting sets
-// `fontFamily: 'Fraunces'`, a real shipped font in that repo
-// (fonts/Fraunces_72pt-Bold.ttf, declared in its pubspec). Killer ships NO
-// custom font, and its selection-screen wordmark is already a byte-for-byte
-// port of Splendid's minus exactly that line. Dropping it here keeps the auth
-// screens consistent with the screen the player reaches next, which is what a
-// player actually sees; strict visual fidelity to Splendid loses to internal
-// consistency. Decided by Rohan; do not re-add the family without shipping the
-// font AND re-taking the selection-wordmark decision alongside it.
+// ⭐ THE ONE ADAPTATION IS RETIRED AT P5, AND IT WAS RETIRED ON THE EXACT TERMS
+// IT SET FOR ITSELF. It read: *"⚠️ ONE ADAPTATION, AND IT IS THE FONT.
+// Splendid's greeting sets `fontFamily: 'Fraunces'`, a real shipped font in
+// that repo (fonts/Fraunces_72pt-Bold.ttf, declared in its pubspec). Killer
+// ships NO custom font, and its selection-screen wordmark is already a
+// byte-for-byte port of Splendid's minus exactly that line. Dropping it here
+// keeps the auth screens consistent with the screen the player reaches next,
+// which is what a player actually sees; strict visual fidelity to Splendid
+// loses to internal consistency. Decided by Rohan; **do not re-add the family
+// without shipping the font AND re-taking the selection-wordmark decision
+// alongside it.**"*
+//
+// ⛔ BOTH CONDITIONS WERE MET, WHICH IS WHY THIS IS A REVERSAL AND NOT A DRIFT:
+// the TTF is shipped (`app/fonts/`, declared in `pubspec.yaml` at weight 700),
+// and the selection wordmark was re-decided in the SAME commit rather than left
+// behind. The internal-consistency argument is untouched — it is now satisfied
+// with Fraunces on all three display strings instead of none.
+//
+// ⚠️ THIS GREETING IS NOT A WORDMARK. It reads "Welcome" / "Welcome back", never
+// the app name; it takes the face because Splendid dresses this same widget in
+// it and because the login screen pushes straight here.
 //
 // ⛔ THERE IS NO ANIMATION IN THIS FILE, AND ITS ABSENCE IS THE PORT BEING
 // FAITHFUL RATHER THAN THE PORT BEING LAZY. The 1.5s hold is a plain Timer:
@@ -89,6 +101,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 _greeting,
                 textAlign: TextAlign.center,
                 style: TextStyle(
+                  // ⭐ FRAUNCES (P5), AND THIS ONE IS THE GREETING RATHER THAN
+                  // THE WORDMARK — it reads "Welcome" / "Welcome back", never
+                  // the app name. It is dressed the same because Splendid
+                  // dresses ITS greeting in Fraunces at this exact widget, and
+                  // because this screen is pushed straight off the login
+                  // screen: two consecutive full-screen display strings in two
+                  // different typefaces is a seam the player would see.
+                  fontFamily: 'Fraunces',
                   fontSize: 32,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1,
