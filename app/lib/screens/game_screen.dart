@@ -1074,6 +1074,23 @@ class _GameScreenState extends State<GameScreen>
     // winning move, not the moment the player dismisses the dialog.
     _stopClock();
     setState(() => _completed = true);
+    // ⛔ THE SAVE IS CLEARED HERE, AND THE TERMINAL GUARD IN [_persist] IS NOT A
+    // SUBSTITUTE FOR IT. That guard stops the WINNING move writing a NEW save;
+    // it does nothing about the one the PREVIOUS move already wrote. Without
+    // this line disk keeps the position one move from victory, and
+    // `SelectionScreen._reloadSavedGame` finds it on the way back and offers
+    // Resume on an all-but-finished board. **A completed game must leave nothing
+    // to resume.**
+    //
+    // ⭐ AFTER THE FLIP, MATCHING SPLENDID'S PLACEMENT (its main.dart:1041) and
+    // [_checkLoss]'s. The order is not load-bearing here — nothing between them
+    // saves — but keeping all three terminal paths in one shape is what stops a
+    // later edit slipping a `_persist()` in between.
+    //
+    // ⚠️ `unawaited`, the idiom [_onPlayAgain] already uses for the same call on
+    // the same `_scope`: this method's synchronous prefix must not yield before
+    // the [_completed] flip is observable.
+    unawaited(SavedGameStore(_scope).clear());
     // ⭐ AFTER THE FLIP, WHICH IS WHAT MAKES IT ONCE-ONLY: the guard at the top
     // of this method plus [_completed] being absorbing means no rebuild, hint or
     // later digit can re-blast. ⚠️ UNGATED BY REDUCE-MOTION — the gate is on the
@@ -1183,6 +1200,14 @@ class _GameScreenState extends State<GameScreen>
     // ⭐ Same placement as [_checkWin]'s — with the flip, before the dialog.
     _stopClock();
     setState(() => _failed = true);
+    // ⛔ THE LOSS HALF OF THE SAME FIX — see [_checkWin]'s note for why the
+    // terminal guard in [_persist] does not cover this. A lost game left the
+    // previous move's save on disk, so Resume offered a board one mistake from
+    // the limit. *(Splendid clears here too, its main.dart:1193.)*
+    //
+    // ⚠️ IT MUST NOT BE FOLDED INTO [_stopClock], which pause also calls — that
+    // would delete a live game's save every time the player paused.
+    unawaited(SavedGameStore(_scope).clear());
     _showGameOverDialog();
   }
 

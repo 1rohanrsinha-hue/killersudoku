@@ -2044,6 +2044,88 @@ void main() {
           reason: 'a won board must never be written as a resumable position');
     });
 
+    // ══════════════════════════════════════════════════════════════════════
+    // P1 — THE TERMINAL CLEAR, WHICH THE TEST ABOVE STRUCTURALLY CANNOT REACH
+    //
+    // ⛔ THAT TEST PROVES THE GUARD, NOT THE CLEAR, AND THE DIFFERENCE WAS A
+    // REAL BUG. Its fixture has ONE blank, so the winning tap is the FIRST
+    // move: no `_persist` ever ran, and its `isNull` holds because nothing was
+    // ever written — not because anything was removed. `_persist`'s terminal
+    // guard only withholds the TERMINAL move's save; the PREVIOUS move's save
+    // sat on disk untouched, and `SelectionScreen._reloadSavedGame` offered
+    // Resume on a board one move from finished.
+    //
+    // ⛔ SO BOTH TESTS BELOW ASSERT THE PRECONDITION FIRST. Without the
+    // `isNotNull` after move 1 they would pass against a screen that never
+    // saved at all, which is exactly the vacuity that let the bug through.
+    // ══════════════════════════════════════════════════════════════════════
+    testWidgets('⭐ a WIN clears the save the previous move wrote',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      // TWO blanks, so the first correct digit is a real move that does NOT
+      // win — the one-blank fixture above cannot express this.
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+
+      await tester.tapAt(cellCentre(tester, config, 4, 4));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(4, 4));
+
+      // ⛔ THE LOAD-BEARING PRECONDITION: there is a real save to destroy.
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
+          reason: 'precondition: the non-winning move persisted a save');
+
+      await tester.tapAt(cellCentre(tester, config, 5, 5));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(5, 5));
+
+      expect(await SavedGameStore(kTestScope).load(), isNull,
+          reason: 'the win must CLEAR the earlier save, not merely decline to '
+              'add one — otherwise Resume offers a board one move from won');
+    });
+
+    testWidgets('⭐ a LOSS clears the save the previous move wrote',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+
+      // Three blanks at a limit of 2: one correct move to lay down a save,
+      // then two wrong digits, the second of which hits the limit.
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2), (3, 3)], mistakeLimit: 2),
+      );
+
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(1, 1));
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
+          reason: 'precondition: the correct move persisted a save');
+
+      // ⚠️ THE FIRST MISTAKE IS NON-TERMINAL AND RE-SAVES — the limit is 2, so
+      // this leaves a save written by a MISTAKE rather than by the clean move
+      // above. That is deliberate: the save the loss must clear is the most
+      // recent one, whatever wrote it.
+      final firstWrong = f.solution.valueAt(2, 2);
+      await tester.tapAt(cellCentre(tester, config, 2, 2));
+      await tester.pump();
+      await tapDigit(tester, firstWrong == 1 ? 2 : 1);
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
+          reason: 'precondition: a non-terminal mistake still saves');
+
+      final secondWrong = f.solution.valueAt(3, 3);
+      await tester.tapAt(cellCentre(tester, config, 3, 3));
+      await tester.pump();
+      await tapDigit(tester, secondWrong == 1 ? 2 : 1);
+
+      expect(find.text('Play this again'), findsOneWidget,
+          reason: 'precondition: the mistake limit was actually reached');
+      expect(await SavedGameStore(kTestScope).load(), isNull,
+          reason: 'a lost board must leave nothing to resume');
+    });
+
     testWidgets('replay clears the save', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final f = solvedPuzzleFor(config);

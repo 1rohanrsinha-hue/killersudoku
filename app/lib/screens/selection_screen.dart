@@ -963,6 +963,14 @@ class _SelectionScreenState extends State<SelectionScreen>
       // behind: a save if it was abandoned mid-play, nothing if it was won,
       // lost or replayed. That is what makes the Resume button appear on the
       // way back without any signal from `GameScreen`.
+      //
+      // ⚠️ THE "NOTHING IF IT WAS WON, LOST" HALF WAS FALSE WHEN WRITTEN AND IS
+      // TRUE ONLY SINCE P1 — recorded because the sentence read as a settled
+      // property while a real bug sat under it. `_persist`'s terminal guard
+      // stops the terminal MOVE writing a save, but the previous move's save
+      // survived it, so a won or lost game did leave a resumable position here.
+      // `_checkWin` and `_checkLoss` now clear it explicitly, which is what
+      // makes the claim above hold rather than merely sound right.
       if (mounted) _reloadSavedGame();
     } catch (error) {
       // ⛔ THE CLEAR HERE IS LOAD-BEARING, NOT TIDINESS: a throw that leaves
