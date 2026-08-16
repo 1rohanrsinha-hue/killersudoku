@@ -69,6 +69,7 @@ import '../auth/profile_service.dart';
 import '../persistence/saved_game_store.dart';
 import '../settings/game_settings_store.dart';
 import '../stats/stats_store.dart';
+import 'rules_screen.dart';
 
 /// The gameplay settings, editable between games.
 class SettingsScreen extends StatefulWidget {
@@ -342,6 +343,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // live beside the layers they drive, and `app_theme.dart`'s own
           // declaration records that as a deliberate reversal. Porting the
           // callback would re-introduce the asymmetry that reversal removed.
+          // ── HELP (P3) ─────────────────────────────────────────────────────
+          //
+          // ⛔ FIRST, AND NOT IN THE SELECTION HEADER, WHICH IS A MEASURED
+          // DECISION RATHER THAN A PREFERENCE. Splendid reaches its rules from a
+          // third header `IconButton`; here that button costs the wordmark
+          // 40pt, and `'Killer Sudoku'` at 28pt is ALREADY `FittedBox`-scaled on
+          // every phone — a third action drops it to **12.8pt at a 360pt
+          // viewport and 9.8pt at 320**, below this screen's own body text.
+          // Measured, not estimated. The settings row costs the header nothing.
+          //
+          // ⚠️ FIRST RATHER THAN LAST because it is the row a NEW player wants
+          // and the only one here that is not a setting; putting reference
+          // content under the controls it explains reads backwards.
+          //
+          // ⚠️ THE SECTION IS `HELP` AND THE ROW IS `How to play` — the row
+          // matches the destination's own AppBar title, which is the house
+          // voice for this content (Splendid titles the screen the same way and
+          // labels only its tooltip 'Rules').
+          const _SectionHeader('HELP'),
+          _ActionTile(
+            label: 'How to play',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                // ⚠️ NAMED, matching every other push in this app — an unnamed
+                // route logs nothing to a future `NavigatorObserver`.
+                settings: const RouteSettings(name: 'rules'),
+                builder: (_) => const RulesScreen(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
           const _SectionHeader('APPEARANCE'),
           _SwitchTile(
             label: 'Dark Mode',

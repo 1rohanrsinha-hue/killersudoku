@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
+import 'package:killer_app/screens/rules_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -123,6 +124,13 @@ void main() {
       // is still dropped here. A copy-adapt that brought it over would look
       // finished and do nothing.
       expect(find.text('Sound & vibration'), findsNothing);
+
+      // ⭐ THE HELP SECTION, LIVE AS OF P3, AND IT SITS FIRST. The rules screen
+      // is reached from here rather than from a third selection-header button:
+      // that button would drop the wordmark to 9.8pt on a 320pt viewport,
+      // measured.
+      expect(find.text('HELP'), findsOneWidget);
+      expect(find.text('How to play'), findsOneWidget);
 
       // ⭐ THE ACCOUNT HALF, LIVE AS OF A6 — INVERTED RATHER THAN DELETED, the
       // same treatment the three APPEARANCE assertions above got when their
@@ -608,6 +616,75 @@ void main() {
       // resolves an identity — the screen is simply still here.
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Delete Account'), findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S7 — the rules route (P3)
+  //
+  // ⛔ IT ASSERTS THE KILLER COPY, NOT MERELY THAT A RULES SCREEN MOUNTED. A
+  // test that only checked the route would pass against Splendid's screen ported
+  // verbatim — which is the one outcome this rung exists to prevent, since that
+  // copy describes classic Sudoku and makes three claims that are false here.
+  // So the assertions are the two CAGE sentences and the absence of the deleted
+  // promises.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S7 — the rules route', () {
+    Future<void> openRules(WidgetTester tester) async {
+      await pumpSettings(tester);
+      await tester.tap(find.text('How to play'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('⭐ the row pushes the rules screen', (tester) async {
+      await openRules(tester);
+
+      expect(find.byType(RulesScreen), findsOneWidget);
+      // The AppBar title. `findsWidgets` rather than `findsOneWidget` because
+      // the settings row beneath the pushed route carries the same string.
+      expect(find.text('How to play'), findsWidgets);
+      expect(find.text('The goal'), findsOneWidget);
+      expect(find.text('Cages'), findsOneWidget);
+    });
+
+    testWidgets('⭐ the conflict copy carries BOTH cage channels',
+        (tester) async {
+      await openRules(tester);
+
+      // ⛔ CAGE_BOARD_DESIGN.md §5.3's FIRST HALF — Splendid's sentence widened
+      // by exactly one word. If this reverts to "row, column, or box" the copy
+      // is describing classic Sudoku again.
+      expect(
+        find.textContaining('same row, column, box, or cage'),
+        findsOneWidget,
+      );
+
+      // ⛔ §5.3's SECOND HALF, which has no Splendid analogue: the BORDER
+      // channel, and both of the two cases it fires on.
+      expect(find.textContaining('add up to more than its target'),
+          findsOneWidget);
+      expect(find.textContaining('full but its'), findsOneWidget);
+
+      // ⛔ AND THE DELIBERATE ABSENCE, PINNED AS A PROPERTY. §5.3 names this as
+      // the failure mode: the app does NOT flag a cage that merely can no
+      // longer reach its target, so copy implying it would be a promise the
+      // code does not keep. A well-meaning edit "completing" the section is
+      // exactly what this catches.
+      expect(find.textContaining('can no longer reach'), findsNothing);
+      expect(find.textContaining('impossible'), findsNothing);
+    });
+
+    testWidgets("⛔ and it does not carry Splendid's false claims",
+        (tester) async {
+      await openRules(tester);
+
+      // No sound toggle and no haptics exist in this app.
+      expect(find.textContaining('mute sound and vibration'), findsNothing);
+      // Most Killer puzzles ship givens-free, so bold givens are not the rule.
+      expect(find.textContaining('printed in bold'), findsNothing);
+      // The replacement claim IS asserted, so this is not merely an absence.
+      expect(find.textContaining('most puzzles start with an empty'),
+          findsOneWidget);
     });
   });
 }
