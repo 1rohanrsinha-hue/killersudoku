@@ -193,6 +193,7 @@ the stats rung landed, and a best time per (grid size, tier) is recorded.
 | A4 | `ab090be` | `auth_gate.dart` and its four inner screens; `home:` became `AuthGate`; `widget_test` 6 tests became 9. |
 | A5 | `836be45` / `656c83e` / `d137fa3` | the uid scope seam: prediction locked blind, implementation, result doc. |
 | A6 | `9af7afe` | settings ACCOUNT section (Email row, Log out), `_ActionTile`, `_InfoTile`, `StatsStore.clearAll`. Delete flow HELD. |
+| D1 | `9261e7f` | the delete flow: `Delete Account` tile, `_TypedDeleteDialog`, `_ReauthDialog`, `_deleteAccount`. One file plus its test. Closed A6's held item. |
 
 ### 7.2 Two forced adaptations worth remembering
 
@@ -217,3 +218,22 @@ The resolution moved into the gear's builder and `SelectionScreen` dropped the f
 ### 7.5 The deletion-website recon
 
 Splendid's `web-deletion/` is a self-contained static page pinned to `sudoku-b934f`, deleting the Firestore doc then the Auth user, client-side, with no Cloud Functions anywhere in that repo. Because Killer shares the project and the collection, **it already handles Killer accounts with zero mechanism change**. Two facts that reshaped the decision: the URL AdMob actually references is `/privacy.html`, NOT the deletion page; and the deletion URL is registered nowhere yet, since nothing has been submitted to either store. So editing the page's content costs a `firebase deploy` and no re-registration.
+
+### 7.6 D1 — the delete flow, and what the gate caught
+
+The service layer was already there and unused: `AuthService.reauthenticate` / `.deleteAccount` came over verbatim at A2, `ProfileService.deleteProfile` with it, and A6 added `StatsStore.clearAll` for exactly this caller. So D1 was **one product file** — `settings_screen.dart` — plus its test, and touched no service.
+
+**The gate caught a real defect, and it was in the test harness rather than the product.** Six failures, all `Found 0 widgets with text "Delete Account"`: the new tile fell below the built extent of the lazily-building `ListView` on `pumpSettings`' 1600pt surface. **The estimate that set that surface was mine and was wrong by ~420px.** The fix was measured rather than re-estimated — laid out on an over-tall surface, the delete tile's bottom sits at **1687.7**, content ends at ~1696, and the surface moved to **1900**. Two details worth carrying:
+
+- **`Log out` passed while `Delete Account` failed**, though both sat past 1600 — the default 250px `cacheExtent` built one and not the other. A cut-off can therefore land *between two adjacent rows* and read as a missing widget rather than an unbuilt one.
+- The measurement instrument was a throwaway test file, read once and deleted before the gate ran, so it never entered the index.
+
+### 7.7 The web page rewrite, and the entity
+
+The page was rewritten IN PLACE (option (a) of face 3) rather than forked to a Killer-branded path: five branded strings, the success-state install line, and the README. Splendid repo `17ac1d3`, deployed to `sudoku-b934f.web.app`. `privacy.html` rode the deploy untouched and byte-identical (SHA-verified against the local file); the JS was not touched at all, because nothing in it names an app.
+
+**The wordmark check is the part worth remembering, for its method more than its result.** `.brand` went from 15 characters to 31 at 3px letter-spacing, and the first headless screenshots looked catastrophically clipped. ⛔ **That was an artefact: Chrome headless clamps its layout viewport at 500px, so `--window-size=360` produced a 360px-wide *crop of a 500px layout*.** It was caught only because the page's own probe printed `document.documentElement.clientWidth`. Rendering inside an **iframe of exact width** forces a true viewport, and the real numbers showed no overflow at either 360 or 320 — `docScrollWidth == viewport` both times.
+
+What the true render did show was a bad break: `KILLER SUDOKU + SPLENDID / SUDOKU`, orphaning a word out of a product name. **`&nbsp;` inside each app name** leaves the `+` as the only break opportunity, giving `KILLER SUDOKU + / SPLENDID SUDOKU` — same characters on screen, neither name split.
+
+**The publisher was confirmed mid-flight, and the order matters:** the in-app dialog shipped at D1 naming **no** company, with a comment and two `findsNothing` guards forbidding one, because CLAUDE.md then recorded an unresolved contradiction. The confirmation — *The Golden Girl, LLC*, both store accounts created under it, witnessed — arrived after the page edit was drafted, so the name landed on the web page first and in the app one commit later. **The `Golden Girl` guard was inverted rather than deleted; the `Sarus` guard stands.** Each surface names the entity exactly once, in its lede.

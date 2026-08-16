@@ -940,20 +940,38 @@ class _TypedDeleteDialogState extends State<_TypedDeleteDialog> {
           // app and misleading about the consequence — which is the product
           // decision this rung was held on.
           //
-          // ⛔ IT NAMES NO COMPANY, AND THAT ABSENCE IS DELIBERATE RATHER THAN
-          // AN OVERSIGHT — DO NOT "FINISH" IT BY INSERTING ONE. This sentence
-          // read "your Sarus account"; Sarus is the INTERNAL entity and no
-          // player has ever seen it. The published name that should replace it
-          // is an OPEN ITEM: CLAUDE.md records a live contradiction between
-          // "The Golden Girl, LLC" (Splendid's shipped privacy policy) and
-          // "Splendid Films Incorporated, trade name Splendid Media" (Killer's
-          // spec sheet), unresolved and Amit's to settle. **The two APP names
-          // are what a player identifies their account by, and both are
-          // confirmed** — so the copy says what is known and stays silent on
-          // what is not. When the entity is confirmed, this is a one-sentence
-          // edit here plus the matching assertion in `settings_screen_test`.
+          // ⭐ THE PUBLISHER IS CONFIRMED AND IS NAMED HERE: **The Golden Girl,
+          // LLC** — verbatim, capital T, comma before LLC. **BASIS: both the
+          // Apple and Google Play store accounts were created under that
+          // entity, witnessed by Rohan at creation**, and the live web deletion
+          // page (`sudoku-b934f.web.app`, Splendid repo `17ac1d3`) now states
+          // it publicly. It is asserted by `settings_screen_test`'s S6 group.
+          //
+          // ⚠️ THE COMMENT THIS REPLACES FORBADE EXACTLY THIS EDIT, AND IT IS
+          // QUOTED RATHER THAN ERASED BECAUSE ITS REASONING WAS RIGHT AT THE
+          // TIME. It read: "⛔ IT NAMES NO COMPANY, AND THAT ABSENCE IS
+          // DELIBERATE RATHER THAN AN OVERSIGHT — DO NOT 'FINISH' IT BY
+          // INSERTING ONE. This sentence read 'your Sarus account'; Sarus is
+          // the INTERNAL entity and no player has ever seen it. The published
+          // name that should replace it is an OPEN ITEM: CLAUDE.md records a
+          // live contradiction between 'The Golden Girl, LLC' (Splendid's
+          // shipped privacy policy) and 'Splendid Films Incorporated, trade
+          // name Splendid Media' (Killer's spec sheet), unresolved and Amit's
+          // to settle." **The contradiction is resolved: the spec-sheet name is
+          // the STALE half.** The prohibition lapsed with the open item; it was
+          // not overridden while it stood.
+          //
+          // ⛔ SARUS IS STILL FORBIDDEN, AND THAT HALF DID NOT LAPSE — it is an
+          // internal name, it has never been player-facing, and a `findsNothing`
+          // guard still stands over it.
+          //
+          // ⚠️ ONE AUTHORITATIVE STATEMENT OF THE PUBLISHER, IN THE FIRST
+          // SENTENCE ONLY — the web page draws the same line. Repeating it in
+          // the bullet list or the success copy would be three places to keep
+          // in step for no added clarity.
           const Text(
-            'This permanently deletes your account. Your account works '
+            'This permanently deletes your account with The Golden Girl, LLC. '
+            'Your account works '
             'across Killer Sudoku and Splendid Sudoku, so deleting it here also '
             'removes your access to both apps. Your statistics, saved game, and '
             'progress will be erased. This cannot be undone.',

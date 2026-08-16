@@ -496,24 +496,39 @@ void main() {
       // account here is shared, and a player deleting it in this app loses
       // Splendid too. If that sentence is ever softened back to the port
       // source's, this fails — which is the point.
-      expect(find.textContaining('This permanently deletes your account.'),
-          findsOneWidget);
+      expect(
+        find.textContaining(
+            'This permanently deletes your account with The Golden Girl, LLC.'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('removes your access to both apps'),
         findsOneWidget,
       );
       expect(find.textContaining('Splendid Sudoku'), findsOneWidget);
 
-      // ⛔ AND THE COPY NAMES NO COMPANY, WHICH IS PINNED AS A PROPERTY RATHER
-      // THAN LEFT AS AN ABSENCE NOBODY GUARDS. The first sentence read "your
-      // Sarus account" — an INTERNAL entity no player has seen — and the
-      // published name that would replace it is an OPEN ITEM: CLAUDE.md records
-      // an unresolved contradiction between "The Golden Girl, LLC" and
-      // "Splendid Films Incorporated". **This fails the moment either name is
-      // dropped into user-facing copy ahead of that decision**, which is
-      // exactly when a well-meaning edit would do it.
+      // ⭐ THE ENTITY GUARD IS INVERTED — IT FORBADE THIS NAME AND NOW REQUIRES
+      // IT. It read `expect(find.textContaining('Golden Girl'), findsNothing)`
+      // under the reason: "the published name that would replace it is an OPEN
+      // ITEM: CLAUDE.md records an unresolved contradiction between 'The Golden
+      // Girl, LLC' and 'Splendid Films Incorporated'. **This fails the moment
+      // either name is dropped into user-facing copy ahead of that decision.**"
+      // ⛔ **THE DECISION LANDED**: The Golden Girl, LLC is confirmed (both
+      // store accounts created under it, witnessed), the spec-sheet name is the
+      // stale half, and the live web deletion page names it. So the assertion
+      // flips rather than being deleted — **the guard's job did not change, only
+      // which side of it is correct.**
+      //
+      // ⚠️ IT PINS THE EXACT STRING, PUNCTUATION INCLUDED, because a legal
+      // entity is not a phrase to paraphrase: "Golden Girl LLC" without the
+      // comma is a different rendering of a real company's name.
+      expect(find.textContaining('The Golden Girl, LLC'), findsOneWidget);
+
+      // ⛔ AND THE SARUS GUARD STANDS UNCHANGED. That half never lapsed: Sarus
+      // is the INTERNAL entity, has never been player-facing, and no
+      // confirmation makes it copy. **Do not read the flip above as licence to
+      // relax this one** — they were written together and resolved apart.
       expect(find.textContaining('Sarus'), findsNothing);
-      expect(find.textContaining('Golden Girl'), findsNothing);
     });
 
     testWidgets('⭐ Delete is DISABLED until DELETE is typed exactly',
