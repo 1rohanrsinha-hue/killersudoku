@@ -1234,11 +1234,17 @@ void main() {
   // ══════════════════════════════════════════════════════════════════════════
   group('T14 — the resume affordance', () {
     /// Writes a real save to the store, the way the shipped save path would.
-    Future<SavedGame> seedSave(GridConfig config) async {
+    ///
+    /// ⚠️ [difficulty] DEFAULTS TO THE ORIGINAL LITERAL, so every call that
+    /// predates P2 is untouched — only the label tests pass it.
+    Future<SavedGame> seedSave(
+      GridConfig config, {
+      Difficulty difficulty = Difficulty.medium,
+    }) async {
       final puzzle = boxValidPuzzle(config);
       final saved = SavedGame(
         puzzle: puzzle,
-        difficulty: Difficulty.medium,
+        difficulty: difficulty,
         board: puzzle.board.copy(),
         notes: [
           for (int r = 0; r < config.size; r++)
@@ -1280,6 +1286,47 @@ void main() {
       expect(find.text('Resume'), findsOneWidget);
       expect(find.text('Play'), findsOneWidget,
           reason: 'Resume is ADDITIVE — it does not replace Play');
+    });
+
+    // ══════════════════════════════════════════════════════════════════════
+    // P2 — THE LABEL CARRIES THE SAVED PUZZLE'S GEOMETRY AND TIER
+    //
+    // ⚠️ TWO SEPARATE `Text`s, NOT ONE STRING, so these assert the detail line
+    // on its own rather than `textContaining`. The button is `Resume` stacked
+    // over `9x9 Easy` — a measured layout, see `_ResumeButton`'s doc comment —
+    // and `find.text('Resume')` above still matches exactly, which is why the
+    // pre-P2 tests in this group needed no change.
+    //
+    // ⛔ BOTH GEOMETRIES ARE COVERED. A 9x9-only test would pass against a
+    // hardcoded `9x9`, which is precisely the bug worth excluding: the geometry
+    // is read from the saved puzzle's own `config`, not from a literal.
+    // ══════════════════════════════════════════════════════════════════════
+    testWidgets('⭐ the label carries a 9x9 save\'s geometry and tier',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await seedSave(GridConfig.classic9(), difficulty: Difficulty.easy);
+
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('9x9 Easy'), findsOneWidget,
+          reason: 'the detail line reads the saved geometry and tier');
+    });
+
+    testWidgets('⭐ and a 6x6 save reads its own geometry, not a literal',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await seedSave(GridConfig.six(), difficulty: Difficulty.hard);
+
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('6x6 Hard'), findsOneWidget,
+          reason: 'geometry comes from the saved puzzle, so 6x6 must render as '
+              '6x6 — a hardcoded 9x9 would fail here and pass the test above');
+      expect(find.text('9x9 Hard'), findsNothing);
     });
 
     testWidgets('⭐ Resume pushes GameScreen carrying resumeFrom',

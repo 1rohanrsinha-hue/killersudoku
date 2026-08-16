@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
 import '../app_background.dart';
+import '../difficulty_label.dart';
 import '../auth/user_scope.dart';
 import '../stats/stats_store.dart';
 
@@ -325,14 +326,17 @@ class _TableRow extends StatelessWidget {
 
   final _Row row;
 
-  /// ⚠️ A THIRD CAPITALISATION SITE, NAMED RATHER THAN EXTRACTED.
+  /// ⭐ THE HELPER THIS COMMENT ASKED FOR NOW EXISTS, AND THIS DELEGATES TO IT.
+  /// It read: *"⚠️ A THIRD CAPITALISATION SITE, NAMED RATHER THAN EXTRACTED.
   /// `selection_controls.dart`'s difficulty chip does the same thing. Two sites
   /// do not earn a shared helper; naming it beats letting a third accumulate
-  /// silently.
-  String get _difficultyLabel {
-    final n = row.tier.name;
-    return n[0].toUpperCase() + n.substring(1);
-  }
+  /// silently."* P2's Resume button was that third site, so the rule moved to
+  /// `difficulty_label.dart` on the condition this comment itself set.
+  ///
+  /// ⚠️ THE GETTER STAYS rather than the call site reading `row.tier.label`
+  /// directly — it names what the string is FOR in this table, and the row
+  /// builder below reads better for it.
+  String get _difficultyLabel => row.tier.label;
 
   /// ⛔ NULL AND ZERO BOTH RENDER, AND THEY RENDER DIFFERENTLY — this is P1's
   /// E14 at the display layer, the half ST1 could not reach. `successPercent` is

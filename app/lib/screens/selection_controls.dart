@@ -29,6 +29,8 @@
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
+import '../difficulty_label.dart';
+
 /// One grid-size option — a tall rounded box that fills when selected.
 ///
 /// ⛔ IT TAKES A `GridConfig`, NOT SPLENDID'S `int size`, AND THAT IS THE WHOLE
@@ -108,11 +110,12 @@ class DifficultyChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // Capitalise the enum name, carried over verbatim. Splendid's `Difficulty`
-    // is its own enum; Killer's comes from the engine, and `tier_table.dart`
-    // documents the ordinal as meaningful — but only the NAME is read here.
-    final label =
-        difficulty.name[0].toUpperCase() + difficulty.name.substring(1);
+    // ⭐ THROUGH THE SHARED HELPER AS OF P2. This read `difficulty.name[0]
+    // .toUpperCase() + difficulty.name.substring(1)` inline; the Resume button
+    // made it a third site, which is the trigger `statistics_screen.dart`'s own
+    // comment set for extracting it. The rule now has one home
+    // (`difficulty_label.dart`) and the reasoning it carried lives there.
+    final label = difficulty.label;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(

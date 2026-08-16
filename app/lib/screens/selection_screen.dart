@@ -59,6 +59,7 @@ import '../app_background.dart';
 import '../app_identity.dart';
 import '../auth/auth_service.dart';
 import '../auth/user_scope.dart';
+import '../difficulty_label.dart';
 import '../persistence/saved_game.dart';
 import '../persistence/saved_game_store.dart';
 import '../pool/asset_pack_source.dart';
@@ -656,25 +657,9 @@ class _SelectionScreenState extends State<SelectionScreen>
           SizedBox(
             width: double.infinity,
             height: 56,
-            child: OutlinedButton(
-              // ⚠️ OUTLINED, NOT ELEVATED — Splendid's shape (its
-              // main.dart:3132), so Resume reads as the secondary action and
-              // Play stays the primary one.
+            child: _ResumeButton(
+              saved: _savedGame!,
               onPressed: _starting ? null : _onResume,
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: cs.primary, width: 2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(
-                'Resume',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
-                  color: cs.primary,
-                ),
-              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -1092,6 +1077,87 @@ class _SelectionScreenState extends State<SelectionScreen>
       ),
     );
     if (mounted) _reloadSavedGame();
+  }
+}
+
+/// The Resume affordance, labelled with the saved puzzle's geometry and tier.
+///
+/// ⛔ STACKED — `Resume` OVER `9x9 Easy` — AND THAT SHAPE IS A MEASUREMENT, NOT
+/// A PREFERENCE. A single `'Resume 9x9 Easy'` line at the old 21pt does NOT fit:
+/// the button's text slot is **264pt** at a 360pt viewport and **224pt** at 320
+/// (312/272 wide, less M3's 24pt padding each side), against a natural string
+/// width of **316.5pt** for the shortest real label and **358.7pt** for
+/// `Resume 9x9 Medium`. It wrapped to two lines at every font size down to 18pt,
+/// and at 21pt the wrapped text measured exactly 56.0pt — flush to the button's
+/// own height, with nothing left for a larger text scale.
+///
+/// ⛔ `FittedBox` WAS MEASURED AND REJECTED. It holds one line and never clips,
+/// but scales `Resume 9x9 Medium` to **13.1pt at 320** — below this screen's own
+/// 14pt body text, and beside a 21pt Play button. Legible, and a broken
+/// hierarchy.
+///
+/// ⭐ STACKED AT 19/14 FITS EVERYWHERE WITH ROOM: **47pt of the 56pt button** at
+/// 430, 360 and 320 alike, the widest detail string measuring 169.2pt against
+/// 224pt available — so neither line wraps, nothing shrinks, and nothing clips.
+///
+/// ⚠️ IF THIS EVER BECOMES ONE LINE AGAIN, RE-MEASURE RATHER THAN RE-REASON.
+/// The numbers above came from a throwaway widget-test instrument reading real
+/// `RenderParagraph` intrinsics; an estimate is what put a row outside the
+/// built extent in P1's first gate.
+class _ResumeButton extends StatelessWidget {
+  const _ResumeButton({required this.saved, required this.onPressed});
+
+  final SavedGame saved;
+
+  /// Null while a serve is in flight — the enablement rule the old inline
+  /// button carried, unchanged.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    // ⛔ GEOMETRY OFF THE NESTED PUZZLE, NOT A FLAT FIELD. Killer's envelope
+    // nests `KillerPuzzle` whole and has no `gridSize` int (Splendid's does), so
+    // `config.size` IS the geometry — and it is the same value `_onResume`
+    // rebuilds the game from, so the label cannot disagree with what resumes.
+    //
+    // ⚠️ PLAIN `x`, NOT `×`. The multiplication sign is this app's PROSE form;
+    // chips and buttons use the ASCII one, matching `selection_controls.dart`.
+    final size = saved.puzzle.config.size;
+    return OutlinedButton(
+      // ⚠️ OUTLINED, NOT ELEVATED — Splendid's shape (its main.dart:3132), so
+      // Resume reads as the secondary action and Play stays the primary one.
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        side: BorderSide(color: cs.primary, width: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Resume',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              color: cs.primary,
+            ),
+          ),
+          Text(
+            // ⭐ THE TIER THROUGH THE SHARED HELPER — the third call site, and
+            // the one that earned the extraction.
+            '${size}x$size ${saved.difficulty.label}',
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: cs.primary,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
