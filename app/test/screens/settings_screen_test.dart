@@ -36,6 +36,36 @@ Widget host() => MaterialApp(
       home: const SettingsScreen(accountEmail: kTestAccountEmail),
     );
 
+/// The IN-GAME mount: the flag set, and a reset callback supplied.
+///
+/// ⛔ THE TWO ARE PASSED SEPARATELY BECAUSE THE SCREEN TREATS THEM SEPARATELY —
+/// `inGame` locks the budgets, `onResetGame` is what makes the CURRENT GAME
+/// section exist. [onReset] is nullable here precisely so a test can set the
+/// flag WITHOUT the callback and prove the section is gated on the callback
+/// rather than on the flag.
+Widget hostInGame({VoidCallback? onReset}) => MaterialApp(
+      theme: ThemeData(brightness: Brightness.light),
+      home: SettingsScreen(
+        accountEmail: kTestAccountEmail,
+        inGame: true,
+        onResetGame: onReset,
+      ),
+    );
+
+/// Pumps [widget] on the same tall surface [pumpSettings] uses.
+///
+/// ⚠️ IT DUPLICATES `pumpSettings`' VIEW SETUP RATHER THAN PARAMETERISING IT,
+/// because that helper's doc comment carries the measured height and its
+/// reasoning; threading a widget argument through it would put two callers on
+/// one comment that describes one of them.
+Future<void> pumpHost(WidgetTester tester, Widget widget) async {
+  tester.view.physicalSize = const Size(400, 1900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(widget);
+  await tester.pumpAndSettle();
+}
+
 /// Pumps the screen on a surface TALL ENOUGH TO LAY OUT THE WHOLE LIST.
 ///
 /// ⛔ REQUIRED SINCE THE APPEARANCE RUNG, AND NOT A CONVENIENCE. The body is a
@@ -151,12 +181,19 @@ void main() {
       expect(find.text('Delete Account'), findsOneWidget);
       expect(find.text(kTestAccountEmail), findsOneWidget);
 
-      // ⛔ AND THE `inGame` NOTICE, WHICH IS THE ONE OMISSION THAT COULD LOOK
-      // LIKE AN OVERSIGHT: Splendid greys its two budget dropdowns mid-game and
-      // explains why in this string. There is no mid-game entry point here, so
-      // the dropdowns are live and the sentence has nothing to say.
+      // ⛔ THE `inGame` NOTICE IS ABSENT ON THE DEFAULT MOUNT, AND THIS
+      // ASSERTION IS KEPT RATHER THAN FLIPPED. It read as "there is no mid-game
+      // entry point here, so the dropdowns are live and the sentence has
+      // nothing to say"; P4a gave the flag two values, so the sentence is now
+      // conditional rather than absent. **This mount is the `inGame: false`
+      // half** — S8 below asserts the other one, and both are real.
       expect(find.text('Finish or abandon your game to change these.'),
           findsNothing);
+
+      // ⚠️ AND SO IS THE RESET ROW, for the same reason: no callback is passed
+      // here, so there is no game to reset.
+      expect(find.text('CURRENT GAME'), findsNothing);
+      expect(find.text('Reset current game'), findsNothing);
     });
 
     testWidgets('the spinner covers the load, then gives way to the rows',
@@ -685,6 +722,131 @@ void main() {
       // The replacement claim IS asserted, so this is not merely an absence.
       expect(find.textContaining('most puzzles start with an empty'),
           findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S8 — the in-game surface (P4a)
+  //
+  // ⛔ NOTHING PASSES `inGame: true` IN PRODUCTION YET — P4b adds the game
+  // screen's gear. These tests drive the parameters directly, which is what
+  // makes this commit reviewable on its own: the machinery is proven before the
+  // caller exists, rather than landing untested alongside it.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S8 — the in-game surface', () {
+    /// The dropdown belonging to the row labelled [label].
+    ///
+    /// ⚠️ BY ITS ROW, NOT BY INDEX — `switchFor`'s rule, for the same reason:
+    /// two dropdowns render and an index would encode their order a second
+    /// time.
+    DropdownButtonFormField<int> dropdownFor(
+      WidgetTester tester,
+      String label,
+    ) =>
+        tester.widget<DropdownButtonFormField<int>>(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text(label),
+              matching: find.byType(Row),
+            ),
+            matching: find.byType(DropdownButtonFormField<int>),
+          ),
+        );
+
+    testWidgets('⭐ in-game FREEZES both budgets and says why', (tester) async {
+      await pumpHost(tester, hostInGame());
+
+      // ⛔ THE ASSERTION IS `onChanged == null`, WHICH IS THE MECHANISM ITSELF.
+      // Material derives the entire disabled appearance from a null callback,
+      // so this cannot pass while the control still writes — which asserting a
+      // colour would allow.
+      expect(dropdownFor(tester, 'Number of hints').onChanged, isNull,
+          reason: 'the hint budget cannot change mid-game');
+      expect(
+          dropdownFor(tester, 'Number of mistakes allowed').onChanged, isNull,
+          reason: 'the mistake limit cannot change mid-game');
+
+      expect(find.text('Finish or abandon your game to change these.'),
+          findsOneWidget,
+          reason: 'the notice is what makes the grey legible');
+    });
+
+    testWidgets('⛔ and between games they stay live', (tester) async {
+      await pumpSettings(tester);
+
+      expect(dropdownFor(tester, 'Number of hints').onChanged, isNotNull);
+      expect(
+          dropdownFor(tester, 'Number of mistakes allowed').onChanged,
+          isNotNull);
+    });
+
+    testWidgets('⭐ the CURRENT GAME section is gated on the CALLBACK',
+        (tester) async {
+      // The flag WITHOUT the callback: the budgets freeze, and the reset row
+      // must still not appear. A section gated on `inGame` would fail here.
+      await pumpHost(tester, hostInGame());
+
+      expect(find.text('Finish or abandon your game to change these.'),
+          findsOneWidget,
+          reason: 'precondition: this really is the in-game mount');
+      expect(find.text('CURRENT GAME'), findsNothing);
+      expect(find.text('Reset current game'), findsNothing);
+    });
+
+    testWidgets('a callback renders the section', (tester) async {
+      await pumpHost(tester, hostInGame(onReset: () {}));
+
+      expect(find.text('CURRENT GAME'), findsOneWidget);
+      expect(find.text('Reset current game'), findsOneWidget);
+    });
+
+    testWidgets('⭐ the confirm names the best-time consequence',
+        (tester) async {
+      await pumpHost(tester, hostInGame(onReset: () {}));
+      await tester.tap(find.text('Reset current game'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reset this puzzle?'), findsOneWidget);
+      // ⛔ THE PRODUCT DECISION, PINNED. A reset run can never set a record —
+      // Killer diverges from the port source here — so the player must be told
+      // before confirming, not after resetting. Softening this copy back to
+      // Splendid's "your progress will be lost" fails here.
+      expect(find.textContaining('can no longer set a best time'),
+          findsOneWidget);
+    });
+
+    testWidgets('⛔ Cancel does NOT reset', (tester) async {
+      var called = 0;
+      await pumpHost(tester, hostInGame(onReset: () => called++));
+
+      await tester.tap(find.text('Reset current game'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(called, 0, reason: 'cancelling must not touch the board');
+      expect(find.byType(AlertDialog), findsNothing);
+      // Still on settings — the screen is only popped on confirm.
+      expect(find.text('Reset current game'), findsOneWidget);
+    });
+
+    testWidgets('⭐ confirming calls back, and pops settings first',
+        (tester) async {
+      var called = 0;
+      await pumpHost(tester, hostInGame(onReset: () => called++));
+
+      await tester.tap(find.text('Reset current game'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Reset'));
+      await tester.pumpAndSettle();
+
+      expect(called, 1, reason: 'confirm runs the reset exactly once');
+      // ⛔ THE POP IS PART OF THE CONTRACT, NOT INCIDENTAL: the reset acts on
+      // the screen UNDERNEATH, so leaving settings up would strand the player
+      // on a dead page over a board that silently changed. With nothing pushed
+      // beneath this mount the pop empties the route, so the settings content
+      // is gone.
+      expect(find.text('Reset current game'), findsNothing);
     });
   });
 }

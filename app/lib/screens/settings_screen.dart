@@ -34,16 +34,30 @@
 // ⚠️ A tile whose setting has no consumer is exactly the stub `GameSettings`'
 // own header forbids, which is why none of the above is stubbed in early.
 //
-// ⛔ NO `inGame` FLAG, AND THAT IS WHY THE DROPDOWNS ARE ALWAYS LIVE.
-// Splendid's screen is reachable MID-GAME, so it takes an `inGame` flag,
-// disables both budget dropdowns on it, and renders a "Finish or abandon your
-// game to change these." notice underneath. Killer's entry point is the
+// ⭐ THE `inGame` FLAG IS BACK (P4a), AND IT CAME BACK THE WAY THIS BLOCK SAID
+// IT WOULD HAVE TO: the flag, the gate and the notice TOGETHER, in one commit.
+//
+// ⚠️ THIS READ: *"⛔ NO `inGame` FLAG, AND THAT IS WHY THE DROPDOWNS ARE ALWAYS
+// LIVE. Splendid's screen is reachable MID-GAME, so it takes an `inGame` flag,
+// disables both budget dropdowns on it, and renders a 'Finish or abandon your
+// game to change these.' notice underneath. Killer's entry point is the
 // SELECTION screen only — `GameScreen` reads all five settings at CONSTRUCTION
 // (`SelectionScreen._onPlay` threads them in), so a mid-game write could not
 // reach the live board and offering one would be the misleading control that
 // gate exists to prevent. With no game running there is nothing to disable, so
 // the flag, the gate and the notice all go together rather than one of them
-// surviving as dead wiring.
+// surviving as dead wiring."*
+//
+// ⛔ EVERY WORD OF ITS REASONING SURVIVES; ONLY ITS PREMISE CHANGED. The
+// construction-time read is still why a mid-game budget write cannot reach the
+// board — which is now the reason the dropdowns are LOCKED rather than the
+// reason the flag was absent. **The one-commit rule it stated is why this
+// commit carries all four pieces** (flag, `enabled`, notice, CURRENT GAME
+// section) instead of landing them separately.
+//
+// ⚠️ NO CALLER PASSES `inGame: true` YET — P4b adds the game-screen gear. That
+// is the commit boundary, not an oversight: this file is reviewable on its own,
+// and the suite stays green because every existing mount takes the default.
 //
 // ⭐ AND IT WRAPS `AppBackground`, WITH SPLENDID'S FOUR-PART APPBAR MACHINERY
 // INTACT: `extendBodyBehindAppBar: true`, a transparent `AppBar`, an explicit
@@ -73,7 +87,37 @@ import 'rules_screen.dart';
 
 /// The gameplay settings, editable between games.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.accountEmail});
+  const SettingsScreen({
+    super.key,
+    this.accountEmail,
+    this.inGame = false,
+    this.onResetGame,
+  });
+
+  /// True only when this screen was opened from inside a live game.
+  ///
+  /// ⛔ IT LOCKS THE TWO BUDGET DROPDOWNS, AND THAT IS ITS WHOLE JOB. `GameScreen`
+  /// reads `mistakeLimit` and `hintBudget` at CONSTRUCTION, so a mid-game write
+  /// could not reach the running board — offering the control anyway would be a
+  /// setting that silently does nothing until the next game.
+  ///
+  /// ⛔ AN EXPLICIT FLAG, DELIBERATELY NOT DERIVED FROM [onResetGame]. Settings
+  /// never reads game state, and two callers could legitimately want one without
+  /// the other. *(Splendid states the same rule at its own field.)*
+  ///
+  /// ⚠️ THE THREE DISPLAY SETTINGS ARE NOT LOCKED — error highlighting, the
+  /// timer and same-number highlighting stay live mid-game, because P4b makes
+  /// `GameScreen` re-read exactly those three on return. The freeze is about
+  /// what CANNOT take effect, not about what is a setting.
+  final bool inGame;
+
+  /// Resets the live board to its starting position. Non-null ONLY when opened
+  /// from `GameScreen`, which is what makes the CURRENT GAME section appear.
+  ///
+  /// ⚠️ THE CALLBACK IS THE GATE — a null one hides the section entirely rather
+  /// than showing a dead row, which is why the section is expressed as a
+  /// collection-`if` on it rather than on [inGame].
+  final VoidCallback? onResetGame;
 
   /// The signed-in account's email, for the ACCOUNT section's read-only row.
   /// **Tests only** — production passes nothing and it resolves through
@@ -282,6 +326,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
     navigator.popUntil((r) => r.isFirst);
   }
 
+  /// Confirms, closes this screen, and resets the live board.
+  ///
+  /// ⛔ IT POPS SETTINGS BEFORE CALLING BACK, WHICH IS SPLENDID'S ORDER AND NOT
+  /// A DETAIL. The reset acts on the screen UNDERNEATH this one; leaving
+  /// settings up would reset a board the player cannot see and land them on a
+  /// dead settings page over a game that silently changed.
+  ///
+  /// ⛔ THE COPY NAMES THE BEST-TIME CONSEQUENCE, AND THAT IS THE PRODUCT
+  /// DECISION MADE VISIBLE. A reset run can never set a record — Killer diverges
+  /// from Splendid here, whose reset stays eligible — so a player who resets to
+  /// escape a bad start is giving something up. **Copy that said only "your
+  /// progress will be lost" (Splendid's) would hide the half that is
+  /// irreversible.**
+  ///
+  /// ⚠️ THE OPAQUE CARD IS REQUIRED, NOT COSMETIC — the same idiom as
+  /// [_confirmLogout] and the delete dialogs. M3 takes `AlertDialog`'s default
+  /// background from `surfaceContainerHigh`, which is 15% alpha in the wallpaper
+  /// theme.
+  void _confirmReset() {
+    final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
+    showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: wallpaperActive ? const Color(0xFF2A2A2A) : null,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Reset this puzzle?',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        content: const Text(
+          'The board goes back to how it started, and everything you have '
+          'entered is lost. You keep the same puzzle and your mistakes and '
+          'hints start over. A reset puzzle can no longer set a best time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFD32F2F),
+            ),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    ).then((confirmed) {
+      // ⚠️ `mounted` GUARDS THE DIALOG AWAIT, and the callback is read off
+      // `widget` AFTER it — a `!` is safe here only because the row that calls
+      // this is itself gated on the callback being non-null.
+      if (confirmed == true && mounted) {
+        Navigator.of(context).pop();
+        widget.onResetGame!();
+      }
+    });
+  }
+
   /// Persists [updated], THEN reflects it.
   ///
   /// ⛔ THE STORE LEADS AND THE UI FOLLOWS — Splendid's order, and it is the one
@@ -411,13 +514,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _BudgetDropdown(
             label: 'Number of hints',
             value: s.hintBudget,
+            enabled: !widget.inGame,
             onChanged: (v) => _update(s.copyWith(hintBudget: v)),
           ),
           _BudgetDropdown(
             label: 'Number of mistakes allowed',
             value: s.mistakeLimit,
+            enabled: !widget.inGame,
             onChanged: (v) => _update(s.copyWith(mistakeLimit: v)),
           ),
+          // ⚠️ THE NOTICE EXPLAINS THE GREY, AND SHIPS WITH IT RATHER THAN
+          // AFTER IT. A disabled control with no reason beside it reads as a
+          // bug; this is the sentence that makes the freeze legible, and it is
+          // why the flag and the notice were deleted together and return
+          // together.
+          if (widget.inGame)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+              child: Text(
+                'Finish or abandon your game to change these.',
+                style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+              ),
+            ),
           _Divider(),
           _SwitchTile(
             label: 'Error highlighting',
@@ -439,6 +557,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: s.sameNumberHighlight,
             onChanged: (v) => _update(s.copyWith(sameNumberHighlight: v)),
           ),
+          // ── CURRENT GAME (P4a) ────────────────────────────────────────────
+          //
+          // ⛔ GATED ON THE CALLBACK, NOT ON `inGame`, AND THE TWO ARE NOT
+          // INTERCHANGEABLE. `onResetGame` is what makes the row DO anything;
+          // gating on `inGame` would let a caller pass the flag without the
+          // callback and render a row whose tap throws. *(Splendid gates the
+          // same section the same way.)*
+          //
+          // ⚠️ THIS SECTION IS STRUCTURALLY ABSENT FROM THE SELECTION-SCREEN
+          // ENTRY POINT, which passes neither — so between games there is no
+          // game to reset and no row offering to.
+          if (widget.onResetGame != null) ...[
+            const SizedBox(height: 24),
+            const _SectionHeader('CURRENT GAME'),
+            // ⚠️ DESTRUCTIVE-RED, WHICH ALSO SUPPRESSES THE CHEVRON — the same
+            // coupling `_ActionTile` documents and `Log out` / `Delete Account`
+            // already rely on. Reset does not navigate onward; it acts.
+            _ActionTile(
+              label: 'Reset current game',
+              labelColor: const Color(0xFFD32F2F),
+              onTap: _confirmReset,
+            ),
+          ],
           const SizedBox(height: 24),
           // ── ACCOUNT (A6) ──────────────────────────────────────────────────
           //
@@ -610,10 +751,18 @@ class _SwitchTile extends StatelessWidget {
 
 // Label-left / compact-dropdown-right row for the budget settings.
 //
-// ⛔ NO `enabled` FIELD — see the `inGame` note in this file's header. Splendid
-// takes one and greys the control via `onChanged: null`; with no in-game entry
-// point there is nothing to disable, so the parameter goes rather than being
-// passed a constant `true` at every call site.
+// ⭐ THE `enabled` FIELD IS BACK (P4a). ⚠️ THIS READ: *"⛔ NO `enabled` FIELD —
+// see the `inGame` note in this file's header. Splendid takes one and greys the
+// control via `onChanged: null`; with no in-game entry point there is nothing to
+// disable, so the parameter goes rather than being passed a constant `true` at
+// every call site."* There is an in-game entry point now, so the parameter has
+// two real values instead of one.
+//
+// ⛔ THE GREY COMES FROM `onChanged: null`, NEVER FROM A COLOUR OVERRIDE — the
+// mechanism named above, restored as named. Material derives the whole disabled
+// appearance from a null callback, so the look and the behaviour cannot
+// disagree; painting a grey while leaving the callback live would give a
+// control that looks dead and still writes.
 //
 // ⛔ `dropdownColor` IS LIVE, AND WITHOUT IT THE MENU IS SEE-THROUGH. Under an
 // active wallpaper the theme's surfaces are DELIBERATELY TRANSLUCENT —
@@ -632,11 +781,16 @@ class _BudgetDropdown extends StatelessWidget {
   const _BudgetDropdown({
     required this.label,
     required this.value,
+    required this.enabled,
     required this.onChanged,
   });
 
   final String label;
   final int value;
+
+  /// ⚠️ REQUIRED, NOT DEFAULTED — both call sites state their intent. A default
+  /// would let a future third dropdown be live mid-game by omission.
+  final bool enabled;
   final ValueChanged<int> onChanged;
 
   @override
@@ -686,9 +840,11 @@ class _BudgetDropdown extends StatelessWidget {
                 for (final n in options)
                   DropdownMenuItem(value: n, child: Text('$n')),
               ],
-              onChanged: (n) {
-                if (n != null) onChanged(n);
-              },
+              onChanged: enabled
+                  ? (n) {
+                      if (n != null) onChanged(n);
+                    }
+                  : null,
             ),
           ),
         ],
