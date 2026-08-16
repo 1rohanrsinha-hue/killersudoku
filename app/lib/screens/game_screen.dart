@@ -43,10 +43,13 @@ import '../app_background.dart';
 import '../auth/user_scope.dart';
 import '../board/cage_perimeter.dart';
 import '../board/sudoku_grid.dart';
+import '../auth/auth_service.dart';
 import '../persistence/saved_game.dart';
 import '../persistence/saved_game_store.dart';
+import '../settings/game_settings_store.dart';
 import '../stats/stats_store.dart';
 import 'game_controls.dart';
+import 'settings_screen.dart';
 import 'number_pad.dart';
 import 'win_confetti.dart';
 
@@ -94,7 +97,25 @@ class GameScreen extends StatefulWidget {
     this.hintBudget = 3,
     this.resumeFrom,
     this.userScope,
+    this.accountEmail,
   });
+
+  /// The signed-in account's email, forwarded to [SettingsScreen] when the gear
+  /// is tapped. **Tests only** — production passes nothing and it resolves
+  /// through [AuthService] at the tap.
+  ///
+  /// ⛔ IT EXISTS BECAUSE `SettingsScreen.initState` READS
+  /// `FirebaseAuth.instance`, WHICH THROWS WITH NO FIREBASE APP. Same seam,
+  /// same shape and same reason as `SelectionScreen.accountEmail`: supplied
+  /// means test, null means production.
+  ///
+  /// ⚠️ THIS IS THE **SECOND** IDENTITY VALUE ON THIS SCREEN ([userScope] is the
+  /// first), AND IT ARMS A TRIGGER WITHOUT FIRING IT. CLAUDE.md's
+  /// identity-accretion rule collapses these into ONE identity object at the
+  /// THIRD — so **whoever adds a third must do that collapse rather than
+  /// threading another parameter through the same pushes.** Recorded here
+  /// because this is the commit that made the count two.
+  final String? accountEmail;
 
   /// The account whose saved game and statistics this screen writes. **Tests
   /// only** — production reaches this screen through `SelectionScreen`, which
@@ -194,7 +215,31 @@ class _GameScreenState extends State<GameScreen>
   // its `config` from `puzzle.config` for exactly this reason.
   KillerPuzzle get _puzzle => widget.puzzle;
   GridConfig get _config => _puzzle.config;
-  bool get _showErrors => widget.showErrors;
+
+  // ── The THREE display settings: FIELDS, seeded from `widget` and re-read ────
+  //
+  // ⭐ THEY BECAME FIELDS AT P4b, AND `_showErrors` WAS A GETTER UNTIL THEN
+  // (`bool get _showErrors => widget.showErrors;`). A pushed settings route
+  // writes `GameSettingsStore`; `widget.*` cannot change, because the route is
+  // not rebuilt — so a gear over a getter would offer a control that silently
+  // does nothing until the next game, which is exactly the objection that kept
+  // the gear off this screen in the first place. [_openSettings] re-reads these
+  // three on return.
+  //
+  // ⛔ EXACTLY THREE, AND THE OTHER TWO ARE NOT AN OVERSIGHT. `mistakeLimit` and
+  // `hintBudget` stay `widget.` reads because P4a FREEZES them mid-game: this
+  // screen seeds `_hintsRemaining` at construction, so a re-read could not reach
+  // the running board and would only desynchronise the status table from the
+  // budget the game is actually being played at. *(Splendid re-applies exactly
+  // the same set — its four minus the `soundEnabled` Killer does not have.)*
+  //
+  // ⛔ SEEDED IN `initState` BEFORE THE RESTORE FORK, NOT IN [_initFresh], WHICH
+  // ONLY THE FRESH PATH CALLS. A resumed game needs them too, and they are
+  // DISPLAY settings that belong to the session rather than to the save — the
+  // envelope carries none of them.
+  late bool _showErrors;
+  late bool _timerVisible;
+  late bool _sameNumberHighlight;
 
   /// "Easy", "Medium", "Hard" — Splendid's derivation, ported.
   String get _difficultyLabel {
@@ -459,6 +504,11 @@ class _GameScreenState extends State<GameScreen>
     // `unawaited`, path where a swallowed error leaves the suite green. See
     // [_scope].
     _scope = widget.userScope ?? currentUserScope();
+    // ⛔ BEFORE THE FORK, because both branches need them and neither the
+    // snapshot nor `_initFresh` carries them — see the field declarations.
+    _showErrors = widget.showErrors;
+    _timerVisible = widget.timerVisible;
+    _sameNumberHighlight = widget.sameNumberHighlight;
     // ⛔ THE FORK IS SPLENDID'S SHAPE VERBATIM (its main.dart:503-509): a failed
     // restore CLEARS the save and falls back to a fresh game, rather than leaving
     // a corrupt blob to re-fail on every launch. [_restoreFromSnapshot] returns
@@ -1187,6 +1237,52 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
+  /// Opens settings over the live game, then re-applies what can change.
+  ///
+  /// ⛔ THREE FIELDS RE-READ, AND THE TWO BUDGETS DELIBERATELY NOT. `inGame:
+  /// true` greys the budget dropdowns (P4a), so they cannot have changed; and
+  /// re-seeding `_hintsRemaining` from a reloaded `hintBudget` would be worse
+  /// than pointless — the restore path documents that field as coming from the
+  /// SNAPSHOT, never `widget.hintBudget`, so a re-seed would hand a resumed game
+  /// a budget it never had. *(Splendid re-applies exactly this set: its four,
+  /// minus the `soundEnabled` Killer has no field for.)*
+  ///
+  /// ⚠️ `onResetGame` IS NULL UNTIL P4c, WHICH IS WHY NO CURRENT GAME SECTION
+  /// APPEARS YET. P4a gates that section on the CALLBACK rather than on
+  /// [SettingsScreen.inGame] precisely so this intermediate state is coherent
+  /// rather than half-built: the freeze is live, the reset row is not.
+  ///
+  /// ⛔ THE EMAIL RESOLVES HERE, AT THE TAP, NOT AT MOUNT — A6's round-3 lesson
+  /// applied rather than re-learned. A mount-time read would make every
+  /// `GameScreen` pump in the suite depend on Firebase for a value only this
+  /// path uses. `??` short-circuits, so a supplied email never touches
+  /// [AuthService].
+  Future<void> _openSettings() async {
+    if (_completed || _failed) return;
+    final email = widget.accountEmail ?? AuthService().currentUser?.email;
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        // ⚠️ THE SAME ROUTE NAME THE SELECTION SCREEN USES, deliberately: one
+        // screen reached two ways is one screen in the data.
+        settings: const RouteSettings(name: 'settings'),
+        builder: (_) => SettingsScreen(
+          inGame: true,
+          accountEmail: email,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final s = await GameSettingsStore().load();
+    if (!mounted) return;
+    setState(() {
+      _showErrors = s.showErrors;
+      _timerVisible = s.timerVisible;
+      _sameNumberHighlight = s.sameNumberHighlight;
+    });
+  }
+
   /// The loss check — rides the MISTAKE channel and only that channel.
   ///
   /// ⛔ A CAGE-LEVEL CONFLICT IS NOT A MISTAKE and must never reach this counter
@@ -1311,9 +1407,14 @@ class _GameScreenState extends State<GameScreen>
     // THROUGH the card. A transparent barrier would be a departure from the app
     // this is matching, and was considered and declined.
     //
-    // ⚠️ A PLAIN `.value` READ, for the reason `build`'s own `wallpaperActive`
-    // records: settings is reachable only from `SelectionScreen`, so the
-    // wallpaper cannot change while this screen is mounted.
+    // ⚠️ A PLAIN `.value` READ, AND STILL CORRECT AFTER P4b PUT A GEAR ON THIS
+    // SCREEN. ⛔ The old reason — *"settings is reachable only from
+    // `SelectionScreen`, so the wallpaper cannot change while this screen is
+    // mounted"* — IS NOW FALSE and is struck. The read survives on a different
+    // and narrower ground: it happens inside the DIALOG BUILDER, at show time,
+    // so it already reflects any wallpaper chosen earlier in the session — and
+    // settings cannot be opened while a dialog is up, so there is no window in
+    // which this value can go stale behind an open dialog.
     final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
     showDialog<void>(
       context: context,
@@ -1850,7 +1951,7 @@ class _GameScreenState extends State<GameScreen>
     // and `_onCellTap` never reads this — a player with the setting off still
     // selects cells and still sees the selection.
     final highlightedDigit =
-        (!widget.sameNumberHighlight || _selected == null)
+        (!_sameNumberHighlight || _selected == null)
             ? 0
             : _board.valueAt(_selected!.$1, _selected!.$2);
 
@@ -1860,13 +1961,22 @@ class _GameScreenState extends State<GameScreen>
     // derives it (`settings_screen.dart`'s own `wallpaperActive`), against the
     // notifier's value.
     //
-    // ⛔ A PLAIN `.value` READ, NOT A `ValueListenableBuilder`, AND THAT IS
-    // SOUND HERE RATHER THAN LUCKY: settings is reachable only from
-    // `SelectionScreen`, so the wallpaper cannot change while this screen is
-    // mounted; and if it ever could, `main.dart` swaps the MaterialApp theme on
-    // the same notifier and this build reads `Theme.of(context)`, so the
+    // ⛔ A PLAIN `.value` READ, NOT A `ValueListenableBuilder`, AND P4b IS THE
+    // RE-CHECK THIS COMMENT ASKED FOR. It read: *"settings is reachable only
+    // from `SelectionScreen`, so the wallpaper cannot change while this screen
+    // is mounted; and if it ever could, `main.dart` swaps the MaterialApp theme
+    // on the same notifier and this build reads `Theme.of(context)`, so the
     // rebuild arrives through the theme dependency. If a settings route is ever
-    // added to THIS screen, neither reason is load-bearing — re-check then.
+    // added to THIS screen, neither reason is load-bearing — re-check then."*
+    //
+    // ⛔ THE FIRST REASON IS NOW FALSE AND IS STRUCK; THE SECOND SURVIVES AND IS
+    // WHAT THIS READ RESTS ON. A settings route exists on this screen, so the
+    // wallpaper CAN change while it is mounted — but `main.dart` still swaps the
+    // theme on that same notifier, this `build` still reads `Theme.of(context)`,
+    // and the rebuild still arrives through the theme dependency.
+    // ⚠️ Belt and braces: [_openSettings] `setState`s on return anyway.
+    // **So no `ValueListenableBuilder` is needed — that was checked, not
+    // assumed.**
     final wallpaperActive = appWallpaperNotifier.value != AppWallpaper.none;
 
     // ⭐ WRAPPED IN `AppBackground`. It was deferred while no wallpaper JPG
@@ -1988,7 +2098,7 @@ class _GameScreenState extends State<GameScreen>
                     // pause overlay below already uses. The header is a fixed
                     // 40pt `SizedBox`, so removing this child cannot move the
                     // board either way; `kBoardSideAtSE` is the gate on that.
-                    if (widget.timerVisible)
+                    if (_timerVisible)
                       Align(
                       alignment: Alignment.center,
                       child: ValueListenableBuilder<Duration>(
@@ -2025,29 +2135,86 @@ class _GameScreenState extends State<GameScreen>
                     // the next game. The entry point is the SELECTION screen's
                     // gear (`ff8bf27`), which is the surface where a write
                     // takes effect.
+                    // ⭐ A `Row` AS OF P4b — THIS SLOT HELD A BARE `IconButton`
+                    // UNTIL THE GEAR ARRIVED, and the comment that stood here
+                    // said the settings button was "DELIBERATELY ABSENT ...
+                    // because this screen reads all five settings at
+                    // CONSTRUCTION, so a mid-game write could not reach the
+                    // live board". ⛔ **That objection was not waived, it was
+                    // ANSWERED**: the three DISPLAY settings are now `State`
+                    // fields re-read by [_openSettings], and the two budgets
+                    // stay construction-time and are frozen in the settings UI
+                    // itself. The gear only offers what can take effect.
+                    //
+                    // ⛔ ORDER IS [pause, settings], SO THE GEAR IS OUTERMOST
+                    // RIGHT and pause sits immediately left of it. This matches
+                    // Splendid, whose own comment records the same order as a
+                    // deliberate swap ("Pause/Resume now sits BEFORE Settings").
+                    //
+                    // ⚠️ `MainAxisSize.min` IS REQUIRED — a `Row` in a `Stack`
+                    // child would otherwise take the full width and the
+                    // `Align`'s right edge would stop meaning anything.
+                    //
+                    // ⭐ BOTH BUTTONS STAY 40x40 WITH ZERO PADDING, which is
+                    // what keeps the header at its fixed 40pt: the slot grows
+                    // 40pt WIDER, never taller, so the board is untouched.
+                    // `kBoardSideAtSE` is the gate and it was re-measured at
+                    // 320pt for this change.
                     Align(
                       alignment: Alignment.centerRight,
-                      child: IconButton(
-                        icon: Icon(
-                          _paused
-                              ? Icons.play_arrow_rounded
-                              : Icons.pause_rounded,
-                        ),
-                        color: cs.onSurfaceVariant,
-                        iconSize: 24,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 40,
-                          minHeight: 40,
-                        ),
-                        tooltip: _paused ? 'Resume' : 'Pause',
-                        // ⛔ NULL ON A FINISHED GAME, so the control is visibly
-                        // dead rather than a no-op — the same "enabled is
-                        // derived from the callback" rule `ControlButton`
-                        // states. Both handlers re-check it anyway.
-                        onPressed: (_completed || _failed)
-                            ? null
-                            : (_paused ? _onResume : _onPause),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: Icon(
+                              _paused
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.pause_rounded,
+                            ),
+                            color: cs.onSurfaceVariant,
+                            iconSize: 24,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            tooltip: _paused ? 'Resume' : 'Pause',
+                            // ⛔ NULL ON A FINISHED GAME, so the control is
+                            // visibly dead rather than a no-op — the same
+                            // "enabled is derived from the callback" rule
+                            // `ControlButton` states. Both handlers re-check it
+                            // anyway.
+                            onPressed: (_completed || _failed)
+                                ? null
+                                : (_paused ? _onResume : _onPause),
+                          ),
+                          // ⛔ `settings_rounded` AT 24, MATCHING THE SELECTION
+                          // SCREEN'S GEAR RATHER THAN SPLENDID'S GAME-SCREEN
+                          // ONE (`settings_outlined` at 22). One app, one gear:
+                          // the player reaches the same screen from both, and
+                          // two glyph families for one destination is a
+                          // difference that means nothing. It also matches this
+                          // header's own pause button at 24.
+                          IconButton(
+                            icon: const Icon(Icons.settings_rounded),
+                            color: cs.onSurfaceVariant,
+                            iconSize: 24,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            tooltip: 'Settings',
+                            // ⛔ DISABLED ON A FINISHED GAME, NOT REMOVED —
+                            // Killer's idiom, and pause's, where Splendid
+                            // swaps its whole right-hand group for a
+                            // `SizedBox.shrink()`. A control that vanishes at
+                            // the moment the player is reading the board is a
+                            // layout shift; a greyed one is an answer.
+                            onPressed:
+                                (_completed || _failed) ? null : _openSettings,
+                          ),
+                        ],
                       ),
                     ),
                   ],

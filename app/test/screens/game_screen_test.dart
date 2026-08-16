@@ -3285,6 +3285,183 @@ void main() {
       }
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // P4b — THE SETTINGS GEAR, AND WHAT A MID-GAME WRITE CAN AND CANNOT REACH
+  //
+  // ⛔ THE GEAR EXISTS ONLY BECAUSE THE OBJECTION TO IT WAS ANSWERED. This
+  // screen reads five settings at construction; the three DISPLAY ones are now
+  // `State` fields re-read on return, and the two BUDGETS stay construction-time
+  // and are frozen in the settings UI. These tests pin both halves — the half
+  // that goes live, and the half that must not.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('P4b — the settings gear', () {
+    final config = GridConfig.classic9();
+
+    Finder gear() => find.widgetWithIcon(IconButton, Icons.settings_rounded);
+    Finder pause() => find.widgetWithIcon(IconButton, Icons.pause_rounded);
+
+    /// A tall surface: tapping through to settings mounts a long lazy
+    /// `ListView`, and its rows are not built at the default 800pt height —
+    /// the same trap `settings_screen_test.dart`'s `pumpSettings` measures.
+    Future<void> pumpTall(WidgetTester tester, Widget w) async {
+      tester.view.physicalSize = const Size(400, 1900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(w);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('⭐ renders OUTERMOST RIGHT, with pause to its left',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.pumpWidget(hostPlayable(config));
+
+      expect(gear(), findsOneWidget);
+      expect(pause(), findsOneWidget);
+      // ⛔ THE ORDER IS ASSERTED GEOMETRICALLY, NOT BY WIDGET ORDER. A `Row`'s
+      // child list is what the code says; where the ink lands is what the
+      // player sees, and only the second one can catch a stray `Directionality`
+      // or a reversed row.
+      expect(
+        tester.getCenter(gear()).dx,
+        greaterThan(tester.getCenter(pause()).dx),
+        reason: 'settings sits on the far right, pause immediately left of it',
+      );
+    });
+
+    testWidgets('enabled during play', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await tester.pumpWidget(hostPlayable(config));
+
+      expect(tester.widget<IconButton>(gear()).onPressed, isNotNull);
+    });
+
+    testWidgets('⛔ DISABLED on a won game, and not removed', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (0, 0)));
+      await tester.tapAt(cellCentre(tester, config, 0, 0));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(0, 0));
+
+      // ⛔ STILL PRESENT — Killer greys where Splendid swaps its whole
+      // right-hand group for a `SizedBox.shrink()`. A control that vanishes
+      // under the player's thumb is a layout shift; a dead one is an answer.
+      expect(gear(), findsOneWidget);
+      expect(tester.widget<IconButton>(gear()).onPressed, isNull);
+    });
+
+    testWidgets('⛔ DISABLED on a lost game', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2)], mistakeLimit: 1),
+      );
+      final right = f.solution.valueAt(1, 1);
+      await tester.tapAt(cellCentre(tester, config, 1, 1));
+      await tester.pump();
+      await tapDigit(tester, right == 1 ? 2 : 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Play this again'), findsOneWidget,
+          reason: 'precondition: the game is over');
+      expect(tester.widget<IconButton>(gear()).onPressed, isNull);
+    });
+
+    testWidgets('⭐ the tap mounts settings IN-GAME, so the budgets are frozen',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await pumpTall(
+        tester,
+        hostSolved(solvedPuzzleFor(config),
+            blank: const (4, 4), accountEmail: kTestAccountEmail),
+      );
+
+      await tester.tap(gear());
+      await tester.pumpAndSettle();
+
+      expect(find.text('GAMEPLAY'), findsOneWidget,
+          reason: 'the settings screen mounted');
+      // ⛔ THE NOTICE IS THE PROOF THAT `inGame: true` THREADED. Asserting the
+      // screen merely mounted would pass with the flag defaulted to false,
+      // which is the whole thing this push has to get right.
+      expect(find.text('Finish or abandon your game to change these.'),
+          findsOneWidget);
+      // ⚠️ AND NO RESET ROW YET — `onResetGame` is null until P4c, and P4a
+      // gates the section on the CALLBACK. This asserts the intermediate state
+      // is coherent rather than half-built.
+      expect(find.text('Reset current game'), findsNothing);
+    });
+
+    testWidgets('⭐ a display setting changed in settings re-applies on return',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await pumpTall(
+        tester,
+        hostSolved(solvedPuzzleFor(config),
+            blank: const (4, 4),
+            timerVisible: true,
+            accountEmail: kTestAccountEmail),
+      );
+
+      Finder clock() => find.byWidgetPredicate(
+            (w) => w is Text && RegExp(r'^\d+:\d\d$').hasMatch(w.data ?? ''),
+          );
+      expect(clock(), findsOneWidget,
+          reason: 'precondition: the clock is showing');
+
+      await tester.tap(gear());
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(
+        of: find.ancestor(of: find.text('Timer'), matching: find.byType(Row)),
+        matching: find.byType(Switch),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+
+      // ⛔ THE ROUND TRIP, END TO END: the write went to the store, the return
+      // re-read it, and the LIVE board changed. Before P4b this was a
+      // `widget.` read that no settings write could reach.
+      expect(clock(), findsNothing,
+          reason: 'timerVisible went false and the running clock went with it');
+    });
+
+    testWidgets('⛔ and a settings round trip does NOT touch the hint budget',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await pumpTall(
+        tester,
+        // ⛔ TWO BLANKS, NOT ONE, AND THE SECOND IS LOAD-BEARING: with a single
+        // blank the hint below FILLS THE GRID and wins the game, which disables
+        // the gear and makes this test fail for a reason that has nothing to do
+        // with budgets. The spare cell keeps the game live.
+        hostSolved(solvedPuzzleFor(config),
+            blanks: const [(4, 4), (5, 5)],
+            hintBudget: 3,
+            accountEmail: kTestAccountEmail),
+      );
+
+      // Spend one, so the remaining count is distinguishable from any re-seed.
+      await tester.tap(find.widgetWithText(ControlButton, 'Hint'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/3'), findsOneWidget,
+          reason: 'precondition: one hint spent of three');
+
+      await tester.tap(gear());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+      await tester.pumpAndSettle();
+
+      // ⛔ THE FREEZE, ASSERTED AT THE PLACE IT WOULD BREAK. `_openSettings`
+      // re-reads THREE fields; re-seeding `_hintsRemaining` from a reloaded
+      // budget would silently restore the spent hint here, and a resumed game
+      // would get a budget it never had.
+      expect(find.text('2/3'), findsOneWidget,
+          reason: 'the spent hint stays spent across a settings round trip');
+    });
+  });
 }
 
 /// A `SharedPreferences` store that can hold a STATS write open on demand.
@@ -3402,6 +3579,8 @@ Widget hostSolved(
   int mistakeLimit = 3,
   int hintBudget = 3,
   bool showErrors = true,
+  bool timerVisible = true,
+  String? accountEmail,
 }) {
   final board = f.solution.copy();
   for (final (r, c) in [?blank, ...blanks]) {
@@ -3415,8 +3594,14 @@ Widget hostSolved(
       mistakeLimit: mistakeLimit,
       hintBudget: hintBudget,
       showErrors: showErrors,
+      timerVisible: timerVisible,
       // Explicit, never defaulted — see `host`.
       userScope: kTestScope,
+      // ⚠️ NULL BY DEFAULT, AND THAT IS DELIBERATE: only the tests that TAP THE
+      // GEAR need it, because only that path resolves an identity. Defaulting
+      // it here would hide the fact that every other mount in this file reaches
+      // Firebase never.
+      accountEmail: accountEmail,
     ),
   );
 }
