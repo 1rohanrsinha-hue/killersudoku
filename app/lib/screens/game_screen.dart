@@ -1247,10 +1247,11 @@ class _GameScreenState extends State<GameScreen>
   /// a budget it never had. *(Splendid re-applies exactly this set: its four,
   /// minus the `soundEnabled` Killer has no field for.)*
   ///
-  /// ⚠️ `onResetGame` IS NULL UNTIL P4c, WHICH IS WHY NO CURRENT GAME SECTION
-  /// APPEARS YET. P4a gates that section on the CALLBACK rather than on
-  /// [SettingsScreen.inGame] precisely so this intermediate state is coherent
-  /// rather than half-built: the freeze is live, the reset row is not.
+  /// ⭐ `onResetGame` IS WIRED AS OF P4c, SO THE CURRENT GAME SECTION RENDERS.
+  /// ⚠️ This read *"`onResetGame` IS NULL UNTIL P4c, WHICH IS WHY NO CURRENT
+  /// GAME SECTION APPEARS YET"* — P4a gated that section on the CALLBACK rather
+  /// than on [SettingsScreen.inGame] precisely so the intermediate state was
+  /// coherent rather than half-built, and this is the commit that fills it in.
   ///
   /// ⛔ THE EMAIL RESOLVES HERE, AT THE TAP, NOT AT MOUNT — A6's round-3 lesson
   /// applied rather than re-learned. A mount-time read would make every
@@ -1269,6 +1270,7 @@ class _GameScreenState extends State<GameScreen>
         settings: const RouteSettings(name: 'settings'),
         builder: (_) => SettingsScreen(
           inGame: true,
+          onResetGame: _onResetGame,
           accountEmail: email,
         ),
       ),
@@ -1666,7 +1668,38 @@ class _GameScreenState extends State<GameScreen>
   /// `eligibleForBestTime: !isReplay`. Killer now has stats to bar a replay
   /// from. **The parameter half above still holds — only the field half went
   /// false.**
-  void _onPlayAgain() {
+  void _onPlayAgain() => _restartAttempt(rearmStarted: true);
+
+  /// Resets the live board to its starting position, for BOTH the game-over
+  /// dialog's replay and the settings screen's reset.
+  ///
+  /// ⛔ ONE LINE DIFFERS BETWEEN THE TWO CALLERS, AND IT IS [rearmStarted].
+  /// Everything else — the board re-copy, the notes, both stacks, the counters,
+  /// the flags, the clock and the save clear — is identical, which is why this
+  /// is an extraction of [_onPlayAgain] rather than a second reset path written
+  /// beside it.
+  ///
+  /// ⛔ THE PARAMETER NAMES THE *STARTED GATE*, NOT "IS THIS A REPLAY", AND THAT
+  /// IS DELIBERATE. Splendid's `_onResetGame({bool asReplay})` fuses two effects
+  /// into one flag; Killer's decision SPLITS them, because a reset is ineligible
+  /// for a best time (like a replay) AND already counted as started (unlike
+  /// one). A parameter called `asReplay` would make the reset call read
+  /// `asReplay: false` while the body sets `_isReplay = true` — a lie at the
+  /// call site.
+  ///
+  ///   `rearmStarted: true`  — REPLAY. `_gameStarted` goes false, so the next
+  ///                           digit re-fires `recordGameStarted`: a replay is a
+  ///                           NEW attempt and counts as its own game.
+  ///   `rearmStarted: false` — RESET. `_gameStarted` is UNTOUCHED. The game was
+  ///                           already counted when its first digit landed;
+  ///                           re-arming would record a SECOND start for one
+  ///                           game and silently deflate success %.
+  ///
+  /// ⭐ `_isReplay` IS SET UNCONDITIONALLY, BY BOTH. It is the ineligibility
+  /// flag, and both paths hand the player a board they have already worked on.
+  /// *(This is the divergence from Splendid, whose settings reset stays eligible
+  /// for a record.)*
+  void _restartAttempt({required bool rearmStarted}) {
     // ⛔ OUTSIDE THE `setState`, AND BEFORE IT — [_onPause]'s shape. It drives the
     // stopwatch, the ticker and a notifier; none of those is widget state.
     _restartClock();
@@ -1696,22 +1729,29 @@ class _GameScreenState extends State<GameScreen>
       _paused = false;
       _selected = null;
       _shakingCell = null;
-      // ⭐ OBSERVABLE AS OF COMMIT 3, AND THIS READ "UNOBSERVABLE TODAY, AND SET
-      // ANYWAY". [didChangeAppLifecycleState] is `_gameStarted`'s first RUNTIME
-      // consumer — the stats "started" event and the abandon-confirm dialog are
-      // still unbuilt — so this line now has a visible consequence: a replayed
-      // board that has not been played into is unstarted again, and backgrounding
-      // it neither saves nor pauses until its first digit re-arms the gate. It is
-      // set because `false` is the CORRECT value for a new attempt: a replay's
-      // first digit should re-arm the once-per-game gate, which is Splendid's
-      // semantics. Leaving it `true` would hand whoever wires stats a wrong
-      // default that looks deliberate.
-      _gameStarted = false;
-      // ⛔ THE FIRST OF THE FIELD'S TWO WRITE SITES, AND IT IS UNCONDITIONALLY
-      // `true` BECAUSE THIS METHOD HAS ONE CALLER — the game-over dialog's
-      // "Play this again". Splendid parameterises the same assignment only
-      // because its reset ALSO serves Settings; a parameter here would take one
-      // value at one site.
+      // ⛔ THE ONE PARAMETERISED LINE, AND THE ONLY DIFFERENCE BETWEEN A REPLAY
+      // AND A RESET. A replay is a NEW attempt, so its first digit must re-fire
+      // the once-per-game `started` event — which is `CLAUDE.md`'s stats rule
+      // (a game counts as started on the first DIGIT, not on a button) and
+      // Splendid's semantics. ⚠️ A RESET MUST NOT COME THROUGH HERE: the game
+      // it resets was already counted, and re-arming would record a SECOND
+      // start for one game, deflating success % by a number nothing would ever
+      // reconcile.
+      if (rearmStarted) _gameStarted = false;
+      // ⛔ UNCONDITIONAL — SET BY BOTH CALLERS, BECAUSE BOTH PRODUCE A BOARD
+      // THAT MAY NOT SET A RECORD. ⚠️ THIS READ *"THE FIRST OF THE FIELD'S TWO
+      // WRITE SITES, AND IT IS UNCONDITIONALLY `true` BECAUSE THIS METHOD HAS
+      // ONE CALLER — the game-over dialog's 'Play this again'. Splendid
+      // parameterises the same assignment only because its reset ALSO serves
+      // Settings; a parameter here would take one value at one site."* **Both
+      // halves went false at P4c**: there are two callers and there IS a
+      // parameter — it just does not govern this line.
+      //
+      // ⛔ SO THE FIELD NOW MEANS "THIS RUN MAY NOT SET A BEST TIME", WHICH IS
+      // WIDER THAN ITS NAME. Its single reader ([_checkWin]'s
+      // `eligibleForBestTime: !isReplay`) is unchanged and correct under either
+      // reading; what changed is that a reset also trips it, which is the
+      // product decision this rung carries and Splendid does not.
       _isReplay = true;
       // ⚠️ CLEARED WITH THE ATTEMPT, MATCHING SPLENDID'S OWN RESET. A replay can
       // never take a best time, so the next completion assigns `false` here
@@ -1720,17 +1760,48 @@ class _GameScreenState extends State<GameScreen>
       _isNewBestTime = false;
       _boardVersion++;
     });
-    // ⛔ THE ONE SITE THAT CLEARS INSTEAD OF SAVING — six mutating paths call
-    // [_persist], and this one does not. The open question recorded here ("should
-    // a replay SAVE the fresh position or CLEAR the save?") is RESOLVED TO CLEAR,
-    // matching Splendid (its app/lib/main.dart:1405).
+    // ⛔ THIS PATH CLEARS INSTEAD OF SAVING, AND IT IS THE ONLY ONE THAT DOES.
+    // ⚠️ THIS READ *"six mutating paths call [_persist]"* — A STALE COUNT,
+    // CORRECTED BY MEASUREMENT RATHER THAN BY GUESS: there are **SEVEN**
+    // `_persist()` call sites — `_stopClock`'s lifecycle `inactive` leg,
+    // `_onDigit` TWICE (the note branch and the digit branch), `_onErase`,
+    // `_undo`, `_redo` and `_onHint`. *(`_persist`'s own doc comment still says
+    // "five"; that one is owed to the docs sweep, not fixed here.)*
+    //
+    // The open question recorded here ("should a replay SAVE the fresh position
+    // or CLEAR the save?") is RESOLVED TO CLEAR, matching Splendid (its
+    // app/lib/main.dart:1405).
     //
     // ⭐ THE REASON IS RE-DERIVABILITY, NOT CONVENTION. Every field the `setState`
     // above writes is a constant, a zero, or read straight off `widget.puzzle` /
     // `widget.hintBudget` — immutable widget data. So a saved replay carries no
     // information the fresh screen could not rebuild, and its only distinct
     // effect would be to offer Resume on a board the player has not begun.
+    //
+    // ⭐ AND THE CLEAR IS LOAD-BEARING AGAIN ON THE RESET PATH, WHICH IT WAS NOT
+    // ON THE REPLAY ONE. P1.5 recorded that `_onPlayAgain`'s clear had become
+    // unreachable-as-a-real-clear once the terminal paths cleared first — a
+    // MID-GAME reset happens with a live save on disk, so this line removes
+    // something real again.
     unawaited(SavedGameStore(_scope).clear());
+  }
+
+  /// The settings screen's "Reset current game", threaded in by [_openSettings].
+  ///
+  /// ⛔ IT DOES NOT POP, AND THAT IS THE SHARPEST TRAP IN THIS PATH.
+  /// `SettingsScreen._confirmReset` ALREADY popped the settings route before
+  /// invoking this — Splendid's order, ported at P4a — so the game screen is
+  /// already the visible route by the time this runs. **A `Navigator.pop()`
+  /// here would pop the GAME screen**, dumping the player onto the selection
+  /// screen holding a board they had just chosen to keep playing.
+  ///
+  /// ⚠️ `mounted`-GUARDED BECAUSE THIS IS THE ONE ENTRY POINT INVOKED BY A
+  /// FOREIGN WIDGET'S CALLBACK after an async dialog. Every reachable case has
+  /// this screen alive underneath the popped route; the guard costs one line and
+  /// [_restartAttempt] calls `setState`, which throws on a disposed `State`.
+  void _onResetGame() {
+    if (!mounted) return;
+    _restartAttempt(rearmStarted: false);
   }
 
   /// ⛔ THIS SCREEN DOES NOT PERSIST ANYTHING, AND RESUME DOES NOT WORK. The body

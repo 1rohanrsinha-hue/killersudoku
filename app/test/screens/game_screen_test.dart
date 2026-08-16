@@ -3388,10 +3388,14 @@ void main() {
       // which is the whole thing this push has to get right.
       expect(find.text('Finish or abandon your game to change these.'),
           findsOneWidget);
-      // ⚠️ AND NO RESET ROW YET — `onResetGame` is null until P4c, and P4a
-      // gates the section on the CALLBACK. This asserts the intermediate state
-      // is coherent rather than half-built.
-      expect(find.text('Reset current game'), findsNothing);
+      // ⭐ AND THE RESET ROW IS PRESENT AS OF P4c. This asserted `findsNothing`
+      // under "`onResetGame` is null until P4c, and P4a gates the section on the
+      // CALLBACK" — the callback is wired now, so the assertion INVERTS rather
+      // than being deleted. **It is the same property either way: the section
+      // tracks the callback**, which is what P4a's gating test proved and what
+      // this one now confirms from the production push.
+      expect(find.text('CURRENT GAME'), findsOneWidget);
+      expect(find.text('Reset current game'), findsOneWidget);
     });
 
     testWidgets('⭐ a display setting changed in settings re-applies on return',
@@ -3460,6 +3464,198 @@ void main() {
       // would get a budget it never had.
       expect(find.text('2/3'), findsOneWidget,
           reason: 'the spent hint stays spent across a settings round trip');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // P4c — RESET, AND THE TWO WAYS IT IS NOT A REPLAY
+  //
+  // ⛔ RESET AND REPLAY SHARE ONE HELPER AND DIFFER IN ONE LINE, so the tests
+  // that matter are the ones pinning that line from both sides: a reset must be
+  // INELIGIBLE (like a replay) and must NOT re-arm the started gate (unlike
+  // one). Either half getting silently swapped is invisible in the UI and shows
+  // up only as a corrupted statistic weeks later.
+  //
+  // ⭐ EVERY RESET HERE GOES THROUGH THE REAL UI — gear, row, confirm — rather
+  // than reaching into `State`. The reset is only reachable that way in
+  // production, and a test that called the private helper would not notice if
+  // the callback were never threaded.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('P4c — reset', () {
+    final config = GridConfig.classic9();
+    const tier = Difficulty.medium;
+
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+    Future<StatsRecord> record() =>
+        StatsStore(kTestScope).read(config.size, tier);
+
+    Future<void> pumpTall(WidgetTester tester, Widget w) async {
+      tester.view.physicalSize = const Size(400, 1900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(w);
+      await tester.pumpAndSettle();
+    }
+
+    /// Gear -> Reset current game -> confirm. The production path, end to end.
+    Future<void> resetThroughUi(WidgetTester tester) async {
+      await tester.tap(
+          find.widgetWithIcon(IconButton, Icons.settings_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset current game'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Reset'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> place(WidgetTester tester, SolvedFixture f, int r, int c,
+        {bool wrong = false}) async {
+      await tester.tapAt(cellCentre(tester, config, r, c));
+      await tester.pump();
+      final right = f.solution.valueAt(r, c);
+      await tapDigit(tester, wrong ? (right == 1 ? 2 : 1) : right);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('⭐ clears the board to its givens and zeroes the attempt',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await pumpTall(
+        tester,
+        hostSolved(f,
+            blanks: const [(4, 4), (5, 5)],
+            hintBudget: 3,
+            mistakeLimit: 5,
+            accountEmail: kTestAccountEmail),
+      );
+
+      // A wrong digit (a mistake), a note, and a spent hint — three kinds of
+      // state, so the assertion below is about the ATTEMPT, not one field.
+      await place(tester, f, 4, 4, wrong: true);
+      await tester.tap(find.widgetWithText(ControlButton, 'Hint'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/5'), findsOneWidget,
+          reason: 'precondition: one mistake recorded');
+      expect(find.text('2/3'), findsOneWidget,
+          reason: 'precondition: one hint spent');
+      expect(await SavedGameStore(kTestScope).load(), isNotNull,
+          reason: 'precondition: a live save exists to be cleared');
+
+      await resetThroughUi(tester);
+
+      expect(find.text('0/5'), findsOneWidget, reason: 'mistakes zeroed');
+      expect(find.text('3/3'), findsOneWidget,
+          reason: 'the hint budget is re-seeded from the widget');
+      // ⛔ THE SAVE IS CLEARED, WHICH IS LOAD-BEARING AGAIN HERE: a mid-game
+      // reset happens with a live save on disk, unlike the replay path after
+      // P1 (see P1.5).
+      expect(await SavedGameStore(kTestScope).load(), isNull,
+          reason: 'a reset leaves nothing to resume');
+      // ⛔ THE BOARD ITSELF, READ OFF THE PAINTER — the digits are painted on a
+      // `CustomPaint` and are not `Text` widgets, so there is nothing to `find`.
+      // This asserts BOTH directions: the cell the player filled is empty
+      // again, and a given is untouched. An assertion on only the first would
+      // pass against a reset that wiped the whole grid, givens included.
+      final board = painterOf(tester).board;
+      expect(board.isEmpty(4, 4), isTrue,
+          reason: 'the entered digit is gone');
+      expect(board.valueAt(0, 0), f.solution.valueAt(0, 0),
+          reason: 'a given survives the reset — the board went back to its '
+              'starting position, not to empty');
+    });
+
+    testWidgets(
+        '⭐ a reset game cannot take the best time, EVEN WHEN FASTER',
+        (tester) async {
+      // A slow record to beat. Any eligible completion below would take it.
+      await StatsStore(kTestScope).recordGameCompleted(
+          config.size, tier, const Duration(seconds: 500));
+
+      final f = solvedPuzzleFor(config);
+      await pumpTall(
+        tester,
+        hostSolved(f,
+            blanks: const [(4, 4), (5, 5)],
+            accountEmail: kTestAccountEmail),
+      );
+
+      await place(tester, f, 4, 4);
+      await resetThroughUi(tester);
+
+      // Complete it. In a widget test this takes milliseconds, so the run is
+      // enormously faster than the seeded 500 s.
+      await place(tester, f, 4, 4);
+      await place(tester, f, 5, 5);
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'precondition: the reset game was completed');
+
+      final r = await record();
+      expect(r.gamesCompleted, 2,
+          reason: 'the completion still counts, exactly as a replay does');
+      // ⭐ THE BAR. A suppression that only held for SLOWER runs would be
+      // indistinguishable from no suppression at all, which is why the seeded
+      // record is deliberately unbeatable-slow.
+      expect(r.bestTimeSecs, 500,
+          reason: 'a reset run cannot take the record even though it was '
+              'faster — the product decision, and the divergence from '
+              'Splendid, whose reset stays eligible');
+      expect(find.text('New best time!'), findsNothing);
+    });
+
+    testWidgets('⭐ reset does NOT re-count the game as started',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await pumpTall(
+        tester,
+        hostSolved(f,
+            blanks: const [(4, 4), (5, 5)],
+            accountEmail: kTestAccountEmail),
+      );
+
+      await place(tester, f, 4, 4);
+      expect((await record()).gamesStarted, 1,
+          reason: 'precondition: the first digit counted one started game');
+
+      await resetThroughUi(tester);
+      await place(tester, f, 4, 4);
+      await place(tester, f, 5, 5);
+      expect(find.text('Puzzle solved'), findsOneWidget);
+
+      final r = await record();
+      // ⛔ THE OTHER HALF OF THE DECISION, AND THE ONE THAT WOULD ROT SILENTLY.
+      // Re-arming here would record a SECOND start for ONE game, so success %
+      // would read 1 of 2 forever after — a number nothing in the app would
+      // ever reconcile back.
+      expect(r.gamesStarted, 1,
+          reason: 'the game was already counted; a reset must not re-count it');
+      expect(r.gamesCompleted, 1);
+    });
+
+    testWidgets('⛔ but a REPLAY does re-arm, which is the contrast',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(1, 1), (2, 2)], mistakeLimit: 1),
+      );
+
+      await place(tester, f, 1, 1);
+      expect((await record()).gamesStarted, 1,
+          reason: 'precondition: one started');
+
+      // Lose, to reach the replay action.
+      await place(tester, f, 2, 2, wrong: true);
+      expect(find.text('Play this again'), findsOneWidget);
+      await tester.tap(find.text('Play this again'));
+      await tester.pumpAndSettle();
+
+      await place(tester, f, 1, 1);
+      // ⭐ TWO, NOT ONE — a replay is a NEW attempt and counts as its own game.
+      // This is the line `rearmStarted` controls, asserted from the other side:
+      // if the parameter were inverted, this reads 1 and the reset test above
+      // reads 2.
+      expect((await record()).gamesStarted, 2,
+          reason: 'a replay re-arms the started gate; a reset does not');
     });
   });
 }
