@@ -76,6 +76,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../analytics/analytics_service.dart';
 import '../app_background.dart';
 import '../app_theme.dart';
 import '../auth/auth_service.dart';
@@ -406,6 +407,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _settings = updated);
   }
 
+  /// The telemetry-consent flip: persist FIRST, then apply to the live session.
+  ///
+  /// ⛔ THAT ORDER IS THE DECISION. The stored value is the durable one and is
+  /// what H4 reads before `runApp`; the live call is a convenience so a revoke
+  /// takes effect THIS session rather than at the next launch. Applying first
+  /// would risk a session whose telemetry state disagrees with what is on disk.
+  ///
+  /// ⛔ THE CATCH IS REQUIRED AND IS NOT DEFENSIVE PADDING.
+  /// [applyTelemetryConsent] reads `FirebaseCrashlytics.instance` and
+  /// `FirebaseAnalytics.instance`, both of which throw when Firebase never
+  /// initialized — and this screen stays reachable in exactly that case, since
+  /// `main()` treats a failed init as non-fatal. Without the catch, a player
+  /// whose Firebase init failed would get a thrown exception out of a switch.
+  /// ⚠️ The write above has already landed by then, so the preference survives
+  /// a telemetry failure and the next launch applies it.
+  ///
+  /// ⚠️ IT IS ALSO WHAT LETS THE WIDGET TESTS TAP THIS ROW AT ALL — no Firebase
+  /// app exists under `flutter_test`. That is a consequence of the guard, never
+  /// its justification: the production reason above stands on its own.
+  Future<void> _onTelemetryConsentChanged(GameSettings s, bool granted) async {
+    await _update(s.copyWith(telemetryConsent: granted));
+    try {
+      await applyTelemetryConsent(granted);
+    } catch (error, stackTrace) {
+      debugPrint('Telemetry consent apply failed (non-fatal): '
+          '$error\n$stackTrace');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -585,9 +615,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           //
           // ⛔ NARROWER THAN THE PORT SOURCE'S, AND EVERY OMISSION IS A LATER
           // CHUNK RATHER THAN AN OVERSIGHT. Splendid's ACCOUNT section also
-          // carries `Remove Ads` and `Restore Purchases` (both stub dialogs),
-          // and a PRIVACY section holding `Manage consent`. All three are
-          // monetisation and land with that chunk.
+          // carries `Remove Ads` and `Restore Purchases` (both stub dialogs);
+          // both are monetisation and land with that chunk.
+          //
+          // ⚠️ THIS CLAUSE ALSO ASSIGNED THE WHOLE PRIVACY SECTION TO THAT
+          // CHUNK, AND H3 TOOK PART OF THE SLOT. It read: *"and a PRIVACY
+          // section holding `Manage consent`. All three are monetisation and
+          // land with that chunk."* ⭐ A PRIVACY section now exists below,
+          // holding the telemetry-consent row. What is still monetisation is
+          // Splendid's UMP `Manage consent` row specifically — it opens
+          // `ConsentForm.showPrivacyOptionsForm`, which ships inside
+          // `google_mobile_ads`, so there is nothing here for it to open yet.
           //
           // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
           // INAPPLICABLE HERE, not merely skipped: that row is gated on
@@ -627,6 +665,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Delete Account',
             labelColor: const Color(0xFFD32F2F),
             onTap: _deleteAccount,
+          ),
+          const SizedBox(height: 24),
+          // ── PRIVACY (H3) ──────────────────────────────────────────────────
+          //
+          // ⛔ THIS IS AN APP-OWNED TELEMETRY OPT-IN, NOT A GDPR CONSENT FORM,
+          // AND THE DISTINCTION IS NOT A TECHNICALITY. A self-declared switch
+          // does not satisfy EEA consent requirements; UMP does, and UMP ships
+          // inside `google_mobile_ads` with the monetisation chunk. ⚠️ SO THIS
+          // ROW IS NOT THE COMPLIANCE STORY AND MUST NOT BE MISTAKEN FOR IT —
+          // shipping to the EEA still needs UMP before submission.
+          //
+          // ⭐ WHAT IT IS: the one surface that decides whether telemetry
+          // collects at all, using only what Killer has today. When UMP lands
+          // it becomes the AUTHORITY feeding this same value, and the gate
+          // (`applyTelemetryConsent`) does not move.
+          //
+          // ⛔ UNGATED ON SIGN-IN STATE, matching `Log out` and `Delete Account`
+          // directly above. The preference is device-global, so an identity
+          // read here would buy nothing and would put one back into `build` —
+          // A6's round-3 lesson.
+          const _SectionHeader('PRIVACY'),
+          _SwitchTile(
+            label: 'Share usage data',
+            subtitle: 'Send anonymous gameplay stats and crash reports',
+            value: s.telemetryConsent,
+            // ⚠️ NOT `_update` DIRECTLY, UNLIKE EVERY OTHER SWITCH ON THIS
+            // SCREEN. This one has a second effect — applying the change to the
+            // live session — and that effect can throw; see the handler.
+            onChanged: (v) => _onTelemetryConsentChanged(s, v),
           ),
         ],
       );

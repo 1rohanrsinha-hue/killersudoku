@@ -259,4 +259,72 @@ void main() {
       expect(unchanged.hintBudget, 5);
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // H3 — the telemetry-consent field
+  // ══════════════════════════════════════════════════════════════════════════
+  group('telemetry consent (H3)', () {
+    test('⛔ defaults to FALSE, both as a constructor default and as the '
+        'fallback a device with no stored key gets', () async {
+      // Both halves matter and they are two independent declarations of one
+      // rule: the constructor default is what a caller building a GameSettings
+      // by hand receives, the load fallback is what every device that installed
+      // before H3 receives. Asserting only one would let the other drift.
+      expect(const GameSettings().telemetryConsent, isFalse);
+
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      expect((await GameSettingsStore().load()).telemetryConsent, isFalse);
+    });
+
+    test('⭐ a stored TRUE is read back as TRUE — the precondition that makes '
+        'the default-false assertion mean anything', () async {
+      // ⛔ THE TRUE BRANCH, ASSERTED FIRST AND ON PURPOSE. Without it, "absent
+      // reads false" would pass exactly as well if the field were hardcoded
+      // false and the decode never consulted storage at all. This is the
+      // non-vacuity check for the test above, not a separate feature.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyTelemetryConsent: true,
+      });
+      expect((await GameSettingsStore().load()).telemetryConsent, isTrue);
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyTelemetryConsent: false,
+      });
+      expect((await GameSettingsStore().load()).telemetryConsent, isFalse);
+    });
+
+    test('round-trips through save, under its own key', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await GameSettingsStore().save(
+        const GameSettings(telemetryConsent: true),
+      );
+
+      expect((await GameSettingsStore().load()).telemetryConsent, isTrue);
+
+      // The key is asserted directly as well, so a rename that moved BOTH sides
+      // together — invisible to the round trip above — still fails. Same
+      // reasoning as the persistence group's own key assertions.
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool(GameSettingsStore.keyTelemetryConsent), isTrue);
+    });
+
+    test('⛔ a wrong-typed stored value costs the default and never throws — '
+        'and it fails CLOSED', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyTelemetryConsent: 'yes',
+        GameSettingsStore.keyShowErrors: false,
+      });
+
+      final loaded = await GameSettingsStore().load();
+      // ⭐ THE DIRECTION MATTERS HERE IN A WAY IT DOES NOT FOR THE OTHER FIELDS.
+      // A corrupt wallpaper costs a plain background; a corrupt consent value
+      // resolving to TRUE would start collecting telemetry nobody agreed to.
+      // The default being false is what makes the tolerant decode safe for this
+      // field specifically.
+      expect(loaded.telemetryConsent, isFalse);
+      // And it costs exactly ONE field: the sibling survives the corrupt entry,
+      // which is the whole point of the untyped read plus an `is` test.
+      expect(loaded.showErrors, isFalse);
+    });
+  });
 }

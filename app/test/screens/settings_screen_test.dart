@@ -59,7 +59,7 @@ Widget hostInGame({VoidCallback? onReset}) => MaterialApp(
 /// reasoning; threading a widget argument through it would put two callers on
 /// one comment that describes one of them.
 Future<void> pumpHost(WidgetTester tester, Widget widget) async {
-  tester.view.physicalSize = const Size(400, 1900);
+  tester.view.physicalSize = const Size(400, 2300);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(widget);
@@ -89,11 +89,29 @@ Future<void> pumpHost(WidgetTester tester, Widget widget) async {
 /// nothing while `Log out` still passed: the cut fell between two adjacent rows,
 /// which reads as a missing tile rather than an unbuilt one.
 ///
-/// ⚠️ 1900 IS DELIBERATELY OVER-PROVISIONED — ~204px of headroom over the
-/// measured 1696. **Re-measure rather than nudge** if a section is ever added:
-/// the failure mode is a green-looking suite for a row that is simply not there.
+/// ⭐ AND IT WAS RAISED AGAIN AT H3, WHICH IS THIS COMMENT'S OWN INSTRUCTION
+/// BEING FOLLOWED RATHER THAN A NEW POLICY. The PRIVACY section put the consent
+/// `Switch` at **1881.7 → 1929.7**, so content ends at ~1938 — past 1900. ⛔ AND
+/// THE SYMPTOM WAS NOT AN UNBUILT ROW THIS TIME: the row was CONSTRUCTED (the
+/// 250px `cacheExtent` reaches past the viewport), `find.text` matched it, and
+/// the render assertions passed — but the switch's CENTRE sat at ~1905.7,
+/// outside the view, so `tester.tap` hit nothing and the two tap tests failed on
+/// a value that had never changed. **Found is not tappable**, and a render-only
+/// assertion cannot tell the difference.
+///
+/// ⚠️ THE IN-GAME MOUNT IS THE BINDING ONE, NOT THIS DEFAULT MOUNT. With
+/// CURRENT GAME present the same switch sits at **2041.7 → 2089.7**, so that
+/// content ends at ~2098; `pumpHost` shares this surface and is what mounts it.
+/// Both numbers are measured, on an over-tall surface, not estimated — an
+/// estimate has now been wrong here TWICE (by ~420px at D1, by ~124px at H3).
+///
+/// ⚠️ 2300 IS DELIBERATELY OVER-PROVISIONED — ~200px of headroom over the
+/// measured 2098, the same posture 1900 took over 1696. **Re-measure rather than
+/// nudge** if a section is ever added: the failure modes are a row that is never
+/// constructed, and a row that is constructed but sits outside the tappable
+/// viewport.
 Future<void> pumpSettings(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(400, 1900);
+  tester.view.physicalSize = const Size(400, 2300);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(host());
@@ -102,10 +120,13 @@ Future<void> pumpSettings(WidgetTester tester) async {
 
 /// The `Switch` belonging to the row labelled [label].
 ///
-/// ⚠️ BY ITS ROW, NOT BY INDEX. Three switches render and an index would encode
-/// their order a second time — silently selecting the wrong one the day a row
-/// is inserted above. Every `_SwitchTile` is one `Row` holding the label and
-/// the `Switch`, so the label's own row is the unambiguous handle.
+/// ⚠️ BY ITS ROW, NOT BY INDEX. FOUR switches render as of H3 — this read
+/// "Three", and the PRIVACY row is the fourth — and an index would encode their
+/// order a second time, silently selecting the wrong one the day a row is
+/// inserted above. ⭐ THAT HAZARD IS NOT HYPOTHETICAL: H3 inserted a row and
+/// this helper needed no change at all, which is the property the by-row lookup
+/// was chosen for. Every `_SwitchTile` is one `Row` holding the label and the
+/// `Switch`, so the label's own row is the unambiguous handle.
 Finder switchFor(String label) => find.descendant(
       of: find.ancestor(of: find.text(label), matching: find.byType(Row)),
       matching: find.byType(Switch),
@@ -130,7 +151,7 @@ void main() {
   // S1 — what renders
   // ══════════════════════════════════════════════════════════════════════════
   group('S1 — the gameplay rows', () {
-    testWidgets('all seven render, and nothing from the excluded sections',
+    testWidgets('all eight render, and nothing from the excluded sections',
         (tester) async {
       await pumpSettings(tester);
 
@@ -180,6 +201,14 @@ void main() {
       expect(find.text('Log out'), findsOneWidget);
       expect(find.text('Delete Account'), findsOneWidget);
       expect(find.text(kTestAccountEmail), findsOneWidget);
+
+      // ⭐ THE PRIVACY SECTION, LIVE AS OF H3 — and it is what took this test's
+      // count from seven rows to eight. The slot was previously assigned whole
+      // to the monetisation chunk; H3 took the telemetry half of it, and this
+      // inventory is where that has to show up or the count above is a claim
+      // about a list that no longer matches.
+      expect(find.text('PRIVACY'), findsOneWidget);
+      expect(find.text('Share usage data'), findsOneWidget);
 
       // ⛔ THE `inGame` NOTICE IS ABSENT ON THE DEFAULT MOUNT, AND THIS
       // ASSERTION IS KEPT RATHER THAN FLIPPED. It read as "there is no mid-game
@@ -847,6 +876,82 @@ void main() {
       // beneath this mount the pop empties the route, so the settings content
       // is gone.
       expect(find.text('Reset current game'), findsNothing);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S-H3 — the PRIVACY section and the telemetry-consent row
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S-H3 — the telemetry-consent row', () {
+    testWidgets('⭐ the PRIVACY section renders, and the switch is OFF',
+        (tester) async {
+      await pumpSettings(tester);
+
+      // ⚠️ THIS IS ALSO THE SURFACE-HEIGHT CHECK `pumpSettings` DEMANDS. Its
+      // doc says to RE-MEASURE rather than nudge when a section is added,
+      // because the failure mode is a row that is simply never constructed
+      // while the suite stays green. A row that is found here was built; if
+      // this ever fails, the 1900 surface is what to re-measure, not this test.
+      expect(find.text('PRIVACY'), findsOneWidget);
+      expect(find.text('Share usage data'), findsOneWidget);
+
+      final toggle = tester.widget<Switch>(switchFor('Share usage data'));
+      expect(toggle.value, isFalse,
+          reason: 'fail-closed: nothing collects until the player opts in');
+    });
+
+    testWidgets('⭐ turning it ON persists TRUE, and the tap raises nothing',
+        (tester) async {
+      await pumpSettings(tester);
+
+      // ⛔ THE PRECONDITION, ASSERTED BEFORE THE ACTION. Without it, the
+      // post-tap assertion could pass on a store that was already true, and the
+      // test would be pinning nothing. Same non-vacuity discipline the
+      // suppression bars in the polish rung adopted.
+      expect((await GameSettingsStore().load()).telemetryConsent, isFalse);
+
+      await tester.tap(switchFor('Share usage data'));
+      await tester.pumpAndSettle();
+
+      // The durable effect: the preference is what H4 reads before `runApp`.
+      expect((await GameSettingsStore().load()).telemetryConsent, isTrue);
+      expect(
+        tester.widget<Switch>(switchFor('Share usage data')).value,
+        isTrue,
+      );
+
+      // ⛔ AND NOTHING ESCAPED THE TAP. `_onTelemetryConsentChanged` calls
+      // `applyTelemetryConsent`, which reads `FirebaseCrashlytics.instance` and
+      // `FirebaseAnalytics.instance` — and no Firebase app exists here, nor on
+      // a device whose init failed, which `main()` treats as non-fatal. The
+      // catch in that handler is what keeps a switch from throwing.
+      //
+      // ⚠️ HONEST SCOPE: this cannot distinguish "the live call threw and was
+      // swallowed" from "it returned harmlessly". What it pins is the contract
+      // that actually matters — the write lands and the UI survives, whichever
+      // happened. The levers inside `applyTelemetryConsent` are unreachable
+      // without a Firebase app and stay owed to H4 plus a device run.
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('⛔ and turning it back OFF persists FALSE', (tester) async {
+      await pumpSettings(tester);
+
+      await tester.tap(switchFor('Share usage data'));
+      await tester.pumpAndSettle();
+      // Precondition again: the revoke below is only meaningful from a granted
+      // state, so the grant is asserted before it is undone.
+      expect((await GameSettingsStore().load()).telemetryConsent, isTrue);
+
+      await tester.tap(switchFor('Share usage data'));
+      await tester.pumpAndSettle();
+
+      expect((await GameSettingsStore().load()).telemetryConsent, isFalse);
+      expect(
+        tester.widget<Switch>(switchFor('Share usage data')).value,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 }

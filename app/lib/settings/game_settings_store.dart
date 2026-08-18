@@ -32,17 +32,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// The settings a served game is started with, plus the two the app is
 /// restored with before its first frame.
 ///
-/// ⛔ SEVEN FIELDS. The one still out is `soundEnabled` — Splendid's
-/// `SettingsData` carries eight and Killer has no sound. ⚠️ Adding a field here
-/// is cheap; adding one WITHOUT its consumer is what leaves a stub nobody can
-/// see.
+/// ⛔ EIGHT FIELDS AS OF H3 — this read SEVEN, and [telemetryConsent] is the
+/// eighth. The one still out is `soundEnabled`, which Splendid's `SettingsData`
+/// carries and Killer has no sound for. ⚠️ Adding a field here is cheap; adding
+/// one WITHOUT its consumer is what leaves a stub nobody can see.
 ///
-/// ⛔ THE SEVEN SPLIT INTO TWO READ PATHS. The five gameplay fields are read
+/// ⛔ THE EIGHT SPLIT INTO THREE READ PATHS. The five gameplay fields are read
 /// PER TAP by `SelectionScreen._onPlay`, on a path that has a screen and a
 /// `context`. [darkMode] and [wallpaper] are read ONCE, before `runApp`, by
-/// `main.dart`'s `restoreAppearance`, on a path that has neither. One `load()`
-/// still returns all seven; what differs is who calls it and what a slow
-/// answer costs.
+/// `main.dart`'s `restoreAppearance`, on a path that has neither.
+/// [telemetryConsent] is read by the settings screen, and from H4 once before
+/// `runApp` as well. One `load()` still returns all eight; what differs is who
+/// calls it and what a slow answer costs.
 class GameSettings {
   /// ⛔ THESE DEFAULTS MUST EQUAL `GameScreen`'s CONSTRUCTOR DEFAULTS — the
   /// split-brain rule Splendid's `SettingsRepository` states in prose
@@ -57,6 +58,20 @@ class GameSettings {
 
   /// Matches Splendid's `darkMode` default.
   static const bool defaultDarkMode = false;
+
+  /// ⛔ FALSE IS LOAD-BEARING, NOT A PLACEHOLDER, AND IT IS THE FAIL-CLOSED
+  /// POSTURE ITSELF. Telemetry collects NOTHING until this flips: the
+  /// `analytics` global is seeded to the no-op and lever (b) keeps the native
+  /// SDK's own auto-collected events off too. ⚠️ THE GA4 PROPERTY IS SHARED
+  /// WITH SPLENDID AND GA4 HAS NO DELETE — a property polluted by a
+  /// default-on ship cannot be cleaned up afterwards, so defaulting off is the
+  /// only reversible choice.
+  ///
+  /// ⚠️ AND IT IS NOT PERMANENT SHAPE: when the AdMob/UMP rung lands, UMP
+  /// becomes the AUTHORITY that writes this field, and the gate it feeds
+  /// (`applyTelemetryConsent`) does not move. That is the whole reason the gate
+  /// is one surface rather than a check at each event site.
+  static const bool defaultTelemetryConsent = false;
 
   /// ⭐ `'charcoal_ribbon'` AS OF P6 — A FRESH INSTALL OPENS IN WALLPAPER MODE.
   ///
@@ -123,6 +138,7 @@ class GameSettings {
     this.hintBudget = defaultBudget,
     this.darkMode = defaultDarkMode,
     this.wallpaper = defaultWallpaper,
+    this.telemetryConsent = defaultTelemetryConsent,
   });
 
   /// Whether conflicting digits and cage borders redden.
@@ -168,6 +184,21 @@ class GameSettings {
   /// throw — and this field needs no validation of its own.
   final String wallpaper;
 
+  /// Whether the player has opted in to analytics and crash reporting.
+  ///
+  /// ⛔ THIS IS AN APP-OWNED TELEMETRY OPT-IN AND NOT A GDPR CONSENT RECORD.
+  /// A self-declared in-app switch is not a UMP form, and EEA compliance still
+  /// requires UMP before submission — the row that writes this says so at its
+  /// own site. Naming it `telemetryConsent` rather than `consent` is deliberate
+  /// for that reason: it consents to telemetry, not to advertising.
+  ///
+  /// ⚠️ DEVICE-GLOBAL, LIKE EVERY FIELD HERE, AND THAT IS A CHOICE RATHER THAN
+  /// AN INHERITANCE. `StatsStore` and `SavedGameStore` are uid-keyed; settings
+  /// are not, so a shared device carries one telemetry answer across accounts.
+  /// Making it per-uid would put an identity read in front of the consent gate
+  /// and leave a signed-out player with no answer at all.
+  final bool telemetryConsent;
+
   GameSettings copyWith({
     bool? showErrors,
     bool? timerVisible,
@@ -176,6 +207,7 @@ class GameSettings {
     int? hintBudget,
     bool? darkMode,
     String? wallpaper,
+    bool? telemetryConsent,
   }) =>
       GameSettings(
         showErrors: showErrors ?? this.showErrors,
@@ -185,6 +217,7 @@ class GameSettings {
         hintBudget: hintBudget ?? this.hintBudget,
         darkMode: darkMode ?? this.darkMode,
         wallpaper: wallpaper ?? this.wallpaper,
+        telemetryConsent: telemetryConsent ?? this.telemetryConsent,
       );
 
   // ⚠️ NO `==` / `hashCode`, matching Splendid's `SettingsData`. Nothing keys a
@@ -231,6 +264,13 @@ class GameSettingsStore {
   static const String keyDarkMode = 'killer_setting_dark_mode';
   static const String keyWallpaper = 'killer_setting_wallpaper';
 
+  /// ⚠️ ABSENT MEANS FALSE, WHICH IS WHY NO MIGRATION IS OWED. Every device
+  /// that installed before H3 has no such key, and `_bool`'s fallback resolves
+  /// that to [GameSettings.defaultTelemetryConsent] — false. An existing player
+  /// therefore lands opted OUT rather than being silently opted in, which is the
+  /// only defensible reading of a key that was never written.
+  static const String keyTelemetryConsent = 'killer_setting_telemetry_consent';
+
   /// Reads the persisted settings, falling back PER FIELD.
   ///
   /// ⛔ A BAD STORED VALUE COSTS ONE DEFAULT AND NEVER THROWS — A DELIBERATE
@@ -254,10 +294,15 @@ class GameSettingsStore {
       darkMode: _bool(prefs, keyDarkMode, GameSettings.defaultDarkMode),
       wallpaper:
           _string(prefs, keyWallpaper, GameSettings.defaultWallpaper),
+      telemetryConsent: _bool(
+        prefs,
+        keyTelemetryConsent,
+        GameSettings.defaultTelemetryConsent,
+      ),
     );
   }
 
-  /// Writes all seven.
+  /// Writes all eight.
   ///
   /// ⛔ NOT CLAMPED ON WRITE, AND THAT IS SAFE BECAUSE THE CLAMP IS TOTAL ON
   /// READ. The range has ONE definition, at the read boundary, so whatever
@@ -274,6 +319,7 @@ class GameSettingsStore {
     await prefs.setInt(keyHintBudget, settings.hintBudget);
     await prefs.setBool(keyDarkMode, settings.darkMode);
     await prefs.setString(keyWallpaper, settings.wallpaper);
+    await prefs.setBool(keyTelemetryConsent, settings.telemetryConsent);
   }
 
   /// ⛔ `prefs.get`, NEVER `prefs.getBool` — see [load]. The untyped read plus an
@@ -285,7 +331,7 @@ class GameSettingsStore {
 
   /// ⛔ `prefs.get`, NEVER `prefs.getString` — [_bool]'s rule, one type over.
   /// The typed getter is `_preferenceCache[key] as T?` and throws when the
-  /// stored value is not that type, which would cost ALL SEVEN settings for one
+  /// stored value is not that type, which would cost ALL EIGHT settings for one
   /// corrupt entry; the untyped read plus an `is` test costs exactly one.
   ///
   /// ⚠️ NO VALIDATION BEYOND THE TYPE, DELIBERATELY. An unrecognised wallpaper
