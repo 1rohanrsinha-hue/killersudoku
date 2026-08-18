@@ -193,3 +193,97 @@ section is the authority on where things stand now.**
 six commits because none of this work caused them: `_update`'s *"ALL FIVE KEYS"*, the ACCOUNT
 comment's *"reachable only from `SelectionScreen`"* (P4b's game-header gear falsified it), and a test
 comment's *"save writes all five keys"*.
+
+---
+
+## 3. The shared privacy page (sub-feature 3)
+
+*Written after deploy and push. ⛔ **NARRATIVE ONLY** — the live page is at
+`sudoku-b934f.web.app/privacy.html` and the commit is Splendid `7ab7758`; those are the
+authorities on what shipped, not this section.*
+
+⚠️ **THE HEADING JUMPS 1 → 3 ON PURPOSE.** Sections are keyed to the sub-feature number, not to
+sequence — sub-feature 2 (AdMob) has not run, so it has no section yet, exactly as the preamble
+prescribes. This is not a missing section.
+
+### 3.1 What recon overturned — the handoff was wrong twice, and grep caught both
+
+⭐ **THE PAGE DOES NOT LIVE IN KILLER'S REPO.** The handoff scoped this as "a static page like
+Killer's deletion page, one `firebase deploy`." Recon found Killer has **no hosting at all** — no
+`.firebaserc`, no root `firebase.json`, no public dir. The deployed site lives entirely in the
+**Splendid** repo at `sudoku-app/web-deletion/`, single-site, serving `sudoku-b934f.web.app`. So
+this sub-feature's page commit landed in `sudoku-app` (`7ab7758`), not `sudoku-killer` — the only
+Phase-H work to date that commits outside Killer's repo.
+
+⛔ **AND `privacy.html` ALREADY EXISTED, ALREADY DEPLOYED, AND WAS FALSE ABOUT BOTH APPS.** Not a
+new page — a rewrite. The deletion page one directory over had already been co-branded for both
+apps (Splendid `17ac1d3`); the privacy page beside it was still Splendid-only and stale. The gap
+was an asymmetry that already half-existed.
+
+### 3.2 The finding that made this more than a copy-and-fix
+
+⛔ **SPLENDID'S LIVE PRIVACY PAGE WAS FALSE ABOUT SPLENDID, NOT JUST ABOUT KILLER.** The handoff
+flagged one line — `privacy.html:98`'s "we do not maintain user accounts" — as false for Killer.
+Recon of **both** codebases found the falsehood ran through the summary, section 1a and section 6,
+and was false for **Splendid too**: both apps gate on `AuthGate` (`requireAuth = true`), and both
+write first name, last name, email and region to the shared Firestore `users/{uid}`. This is the
+analytics-rung "seven counted claims falsified by the eighth field" pattern, on a published legal
+page: fixing only line 98 would have shipped nine other falsehoods.
+
+⚠️ **The full correction set, all code-verified against both repos:**
+- **Accounts required / names collected** — inverted in summary, 1a, 6. True for both apps.
+- **The Remove-Ads IAP text described a stub** — `adsRemoved` is a hardcoded `false` in both apps,
+  the buttons open "coming soon" dialogs. Rewritten to "neither App currently offers any in-app
+  purchase" rather than deleted, so the absence is stated.
+- **The analytics list overstated both** — named `undo` and daily-challenge engagement, logged by
+  neither app. Trimmed to the four real events. `screen_view` is Splendid-only (Killer deferred it
+  at H5b) and fenced as such.
+
+### 3.3 Why "leave Splendid's page alone" was rejected
+
+⚠️ **THE CHEAP OPTION WAS NOT NEUTRAL.** Scoping strictly to Killer and leaving Splendid's page
+untouched would have shipped a Killer page whose Splendid-branded sibling, on the same domain,
+contradicted it — and left a live compliance page asserting no-accounts for an app that gates on
+login. Recon established the two apps are the **same app for privacy purposes minus one row** (the
+ad stack), so the honest shape was one co-branded page, shared body plus fenced divergences,
+mirroring what `index.html` already did.
+
+⛔ **THE SPLENDID-FACING CORRECTIONS WERE NOT OURS TO MAKE UNILATERALLY.** They are compliance copy
+on The Golden Girl, LLC's live policy. The corrected page was drafted with every change marked
+inline in a `<!-- CORRECTED -->` comment quoting the prior wording, and **deployed only after
+Amit's sign-off** — not pushed as a rider on Killer work.
+
+### 3.4 The divergences, fenced per app
+
+⭐ **THREE FENCES, because a merged claim would be false for one app.** The consent model is the
+load-bearing one: Killer owns a persisted opt-in switch (`defaultTelemetryConsent = false`,
+"Share usage data" in Settings, always visible), while Splendid delegates to UMP, re-asked each
+launch, with a "Manage consent" link hidden outside regulated regions. ⚠️ **A runtime question
+stays open and the page is written to survive it either way:** whether Splendid's
+`getConsentStatus()` returns `obtained` or `notRequired` in a non-regulated region is undocumented
+in either repo and answerable only on a device or in GA4. So Splendid's fence says "governed by the
+consent prompt shown where required by law" — asserting neither that collection is off everywhere
+nor that it happens everywhere. The other two fences: `screen_view` (Splendid only), and the
+device-local seen-state that deletion does not remove (Killer only — Splendid has no seen-state
+store, and its puzzle cache **is** cleared on deletion, so the §7a example was fenced after Code
+caught it applying a Killer-only fact to both).
+
+⚠️ **THE ADVERTISING SECTION IS BUILT FOR AN EXTENSION IT DOES NOT YET MAKE.** Killer ships no ad
+SDK; Splendid ships `google_mobile_ads` + UMP + ATT for real. The section names Splendid in a
+single "Applies to" line and writes every generic ad/consent/identifier definition app-neutrally,
+so **sub-feature 2 adds Killer with a one-line edit, not a rewrite** — and the disclosure ships in
+the same commit as Killer's SDK, never ahead of it. Writing Killer's ad claims now would have been
+the "claim ahead of its fact" defect the discipline forbids.
+
+### 3.5 The through-line, and what this unblocks
+
+Deploy-first, then commit: the page was live and md5-verified
+(`8abd4237...` local == served) before `7ab7758` was written, so the commit describes a page that
+already shipped rather than one intended to. Full-40 SHA verified local == remote; `project.pbxproj`
+stayed unstaged throughout, in a repo where it was already dirty at session start.
+
+⛔ **THIS RUNG UNBLOCKS SUB-FEATURE 2.** AdMob's UMP consent flow references the live privacy URL,
+which now exists. And it clears the store-submission blocker of a blank privacy field. What it does
+**not** do: nothing here touches Killer's own code — the page is HTML in another repo. Killer's
+`CLAUDE.md` face-4 item (the `privacy.html` "no accounts" citation) is closed by this rung, in the
+paired commit that carries this section.
