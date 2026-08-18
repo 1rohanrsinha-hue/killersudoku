@@ -45,6 +45,20 @@ header was replaced, and this is where it is recorded.**
 where these rows used to live.** They are left as written rather than rewritten, per the
 quote-old-state convention — the pool-exhaustion block is in `CLAUDE.md`'s pre-generation section.
 
+### 1.1 PG0, check 8, the T-gate discharge and the wave loop
+
+*Moved from `CLAUDE.md` §15 in the regrowth pass (RG2), verbatim. ⛔ **What stayed there** — that brute-force own-generation cannot fill the 9×9 pool and its tail is budget-resistant, CP-SAT being never shipped and never touching tier, the checks-6/7 hazard, the `bucket → arm` finding, the carry-forward measured rates, the LRS-corruption path on a re-tier, and the "do not write baked into every id" prohibition. ⚠️ **The stale heading this material sat under — "The current front — how the pool gets built" — is recorded at its own site in `CLAUDE.md`, which RG2 retitled.***
+
+**PG0's measured tail:** the abandonment tail is budget-resistant (30/22/28% of solver calls across three seeds, unchanged 250k→1M nodes). Not the accept count (1 of 3 seeds), not the multiplier (27, a lucky outlier). Grading is free; the entire cost is the uniqueness search. 5M was deliberately not taken — a bigger ceiling cannot make Hard less rare or clear a budget-resistant tail. — `08b777c`.
+
+**CP-SAT's verification record:** the spike validated it on the proxy corpus and the Hard-yield run confirmed it on the real fresh-grid population: **zero cap hits across 12,000+ adjudications.** CP-SAT was never the binding constraint; it does its job flawlessly.
+
+**What PG4's check 8 was, and what the order probe was not:** ✅ **PG4 IS CLOSED — ALL EIGHT GREEN, NO BAR MOVED. `docs/pg4_result.md` IS AUTHORITATIVE.** ⚠️ **The CLAUDE.md entry tracked an ABSENCE through three states — *"the build is 5 of 6, check 8 has no comparator"*, then *"tools built, nothing scored"*, then *"5 of 8"* — and the absence closed rather than moved.** ⭐ **Check 8 is rung correctness: a fresh phase-C re-grade of the 600-record sample compared against each record's stored `r`, joined on `id`** (which `pack_dump` sets to the record id and phases B and C both carry forward). ⚠️ **`pg4_order_probe.dart` (`399f1f8`) IS NOT CHECK 8** — 188 records drawn from the ORIGINAL build's grades files, a throwaway instrument committed precisely so its result could not be mistaken for the check. ⭐ **AND IT NEVER CAN BE SUPERSEDED BY ONE: check 8 STRUCTURALLY CANNOT MEASURE ORDER-DIFFERING COVERAGE**, because construction order is not recoverable from shipped bytes — KPZ1 stores canonical order only. The probe measured an axis the standing check can never re-measure, which is why the zero bar rests on its 188/188 and not on any check-8 run.
+
+**The T gate, discharged by locking:** ✅ **T HAS SETTLED, AND IT SETTLED BY LOCKING — the requirement "T MUST SETTLE BEFORE THE POOL IS PROMOTED TO `app/` AND SHIPPED" is DISCHARGED, not waived.** The built manifest ships nothing — it is a gitignored `pool/out/` artifact, not an `app/` promotion — so **the BUILD was never gated on T and did not wait for it.** The promotion's four landed steps were assets `e628b2e`, `AssetPackSource` `73ddcae`, `PrefsSeenStateStore` `507ef34` and manifest-held-once `cfb2a78`; step 4 was cloud sync and is CUT by decision 6 (2026-08-10), so `docs/phase3_promote.md`'s step-4 reference is superseded, not outstanding.
+
+**The wave loop, validated live:** ⭐ **the wave loop absorbed the 27% 6×6-hard yield miss WITHOUT A RE-RUN**, self-correcting against actual yield rather than trusting the projection. A fixed shard count would have under-filled that bucket by a fifth.
+
 ---
 
 ## 2. The Hard-yield run — the run record

@@ -22,9 +22,26 @@ a specific rung's history is needed — see `docs/UPLOAD_GUIDE.md`.
 
 ## 1. The shell scaffold and the engine wiring
 
-*Moved from `CLAUDE.md` in commit 3a. The scaffold's four commits, the settings-store narrative,
-and the four `41449cf` observations — the last of which `CLAUDE.md` had already marked "HISTORICAL,
-NOT CURRENT STATE" in place.*
+*Moved from `CLAUDE.md` in commit 3a and extended in the regrowth pass (RG2). ⚠️ **This note read
+that it holds "the scaffold's four commits", and it did not** — the four scaffold bullets stayed in
+`CLAUDE.md` because each carries a live rule, and only their build record came here at RG2. What
+§1 actually holds: the commit pairing (§1.1), the settings-store narrative (§1.2), the four
+`41449cf` observations (§1.3), the `widget_test` post-mortem (§1.4), and the scaffold-era build
+record below.*
+
+**THE SCAFFOLD'S BUILD RECORD** — *moved from `CLAUDE.md` §22 in the regrowth pass (RG2), verbatim.*
+
+⭐ **PHASE 4 IS UNDERWAY. ITS FIRST STEP — THE SHELL SCAFFOLD — IS DONE, AND A PLAYABLE GAME SCREEN NOW SITS ON TOP OF IT (recorded below).** `flutter create` output, iOS+Android only (linux/macos/windows/web pruned to match Splendid), with the counter app now replaced. Four reviewed commits, `flutter analyze` 0 and `flutter test` 25/25 at each ⚠️ **— 25 is the SUITE SIZE AT SCAFFOLD TIME, a historical gate for those four commits and NOT a current number.**
+
+**The ten `ColorScheme` roles, and the miscount that rode in from the recon** (`app_theme.dart`, `9b74fed`): `primary`, `onPrimary`, `surface`, `onSurface`, `onSurfaceVariant`, `outline`, `outlineVariant`, `surfaceContainerHigh`, `surfaceContainerHighest`, `surfaceTint`. ⚠️ **COUNTED BY HAND AND IT CAME BACK TEN, NOT THE "ELEVEN" THE RECON AND THIS COMMIT'S OWN MESSAGE BOTH CLAIMED** — the miscount rode in from the recon and was propagated unchecked into `9b74fed`'s commit message, where it stands uncorrectable. The enumeration there is right and only the number is wrong (`surfaceContainerHigh/Highest` reads as one slash-form and is two).
+
+**The wallpaper trap, as it stood before `6f8a600`** (`app_background.dart`, `263116d`): the bullet read *"THE WALLPAPER JPGs ARE NOT SHIPPED AND THE PUBSPEC DECLARES NO `assets/wallpapers/` ENTRY"*, and called the missing-asset throw a *"latent trap, not a live bug"* on the ground that nothing could reach it. ⛔ **ITS THREE PREMISES ARE ALL FALSE NOW:** the images ship under `app/assets/wallpapers/`, `app/pubspec.yaml` declares the directory, and `SettingsScreen`'s wallpaper picker writes `appWallpaperNotifier` directly — so the GAMEPLAY-ONLY clause about `ff8bf27` is superseded too. **The placeholder screen was a throwaway** (`bec9c6e`).
+
+**The pre-`runApp` omissions, as first written** (`main.dart`, `e7904c7`): ⚠️ **THE AUDIO-SESSION OMISSION IS NOW BY DESIGN RATHER THAN BY DEFERRAL, AND THAT CHANGED AT COMMIT 4** — Splendid's own session config IS an unbounded await and was deliberately not ported. ⭐ **THE FIREBASE HALF OF THAT LIST LANDED AT A1, AND `home:` IS NOW `AuthGate`.** The line read *"`home:` is **NOT** `AuthGate` (still true — it is now `SelectionScreen`)"*; A4 made it the gate, and there was then no rules screen. ⛔ **THE SETTINGS SURFACE IS NO LONGER GAMEPLAY-ONLY — `6f8a600` ADDED THE APPEARANCE AND WALLPAPER SECTIONS**, so `ff8bf27`'s gameplay-only shape is history, not current state.
+
+**The appearance deferral, and how it discharged itself:** ⭐ **THE DEFERRAL'S OWN STATED REASON IS WHAT DISCHARGED IT — THE AWAIT IS BOUNDED, NOT ACCEPTED.** Appearance was excluded because restoring it means an await before `runApp`, the black-screen-before-first-frame hazard. ⭐ **AND THE CONSTRAINT IS NO LONGER ONLY INHERITED — IT HAS BEEN EXERCISED:** `restoreAppearance` (`6f8a600`) is this app's first pre-`runApp` await. **Splendid's pre-`runApp` sequence itself is still unported; what landed first is the discipline.** The degraded path's seeds are byte-for-byte the configuration verified on a physical iPhone at `d9c05be`.
+
+**What `main_restore_test.dart`'s R1 group pins, and what it does not:** ✅ a stored appearance reaching both notifiers through the REAL store — no injected loader, the real keys, the real `fromStorageKey` conversion — plus the TOTALITY claim, an unrecognised key resolving to `none` rather than throwing while the sibling `darkMode` survives it. ⚠️ **AND `fromStorageKey` IS EXERCISED FOR EXACTLY TWO OF THE TWELVE MEMBERS** — `starryLake` via the literal `'starry_lake'`, and `none` twice over (nothing stored, and an unrecognised key).
 
 ### 1.1 The commit pairing
 
@@ -49,6 +66,14 @@ not read any bullet here as a claim about the app today.**
 - ⚠️ **THE WIRING PROOF IS GONE (`e7904c7`), AND ITS RECORDED TRIGGER HAD NOT FIRED — SAID PLAINLY RATHER THAN QUIETLY DROPPED.** This bullet read *"a THROWAWAY — removed when the real board screen lands"*, and at that point no board had landed yet — the removal ran AHEAD of its own trigger. ⭐ **The trigger has since fired: `GameScreen` is built (below).** **The removal was FORCED, not chosen:** the proof lived inside `_MyHomePageState`, so there is no way to keep it without keeping the entire counter app the shell skeleton replaces. ✅ **AND IT COST NOTHING, because the claim it carried was superseded two commits earlier:** `AssetPackSource` implements `PackSource` and `PrefsSeenStateStore` implements `SeenStateStore`, both from `package:killer_engine/engine.dart`, both under passing tests — **two tested implementations are a strictly stronger link proof than a `debugPrint`.** ⚠️ **The counter smoke test it refers to no longer exists either**; `widget_test` now pumps `SudokuApp` and asserts theme selection.
 - **The iOS build ran, per the pubspec rule — and produced NO `Podfile.lock`.** At `41449cf` the app had zero plugins, and a pure-Dart path dependency adds nothing for CocoaPods, so the build skipped the pod step entirely; `project.pbxproj` was not dirtied. **Observed, not assumed** — which is the whole point of the rule, and the rule earned its keep by showing the mechanism was genuinely unreachable rather than merely untriggered. ⚠️ **NO LONGER TRUE OF THE APP: `shared_preferences` arrived at Phase 3 step 3 (`507ef34`), carries native iOS code, and generated `app/ios/Podfile.lock` for the first time** — see the engine block, where that gate is recorded as passing. ⭐ **AND COMMIT 4 STEP 1 (`b56acbe`) IS THE SECOND DATA POINT, AND THE CONTRASTING ONE — RECORDED BESIDE THE OBSERVATION ABOVE RATHER THAN OVER IT, because that observation was correctly SCORED at `41449cf` and stays the record of what a pure-Dart path dependency costs CocoaPods (nothing).** `audioplayers` is FEDERATED: the package itself carries no `ios/` or `android/` directory, so "does the package have native code" is the wrong question — it declares a `flutter: plugin:` block naming `audioplayers_darwin`, and THAT carries the native code. The build moved `Podfile.lock` by exactly one pod, `audioplayers_darwin`, with `path_provider` (a transitive dep) producing **no pod and no registrant line** — predicted from Splendid's artifacts and then observed here, pods 2 → 3. ⚠️ **`PODFILE CHECKSUM` did NOT move, and that is correct**: it checksums the `Podfile` text, which was never edited, not the resolved pod set.
 - ✅ **PG1 decision D3 CONFIRMED AGAINST THE RESOLVED LOCK:** `app/pubspec.lock` gained exactly one entry (`killer_engine`, `source: path`) and **no transitive additions — `crypto` did not cross over.** `app/` depends on the engine by path and does not inherit its dev-deps, so at `41449cf` the shipped app's dependency footprint was unchanged. ⚠️ **It has changed SINCE, and not by inheritance:** `shared_preferences` was added directly at Phase 3 step 3. **D3's claim was about what crossing the path boundary costs, and that still holds** — the engine's dev-deps have never come with it.
+
+### 1.4 The `widget_test` post-mortem, and the prediction it falsified
+
+*Moved from `CLAUDE.md` §22 in the regrowth pass (RG2), verbatim. ⛔ **What stayed there** is the signedIn leg being the one branch the suite structurally cannot exercise, and the `tearDown` trap.*
+
+⭐ **`widget_test` STILL PUMPS `SudokuApp` DIRECTLY AFTER `AuthGate` LANDED — THIS FILE PREDICTED OTHERWISE AND THE PREDICTION WAS TOO PESSIMISTIC.** It read: *"Killer has no auth root yet, so the honest launch test is available **today**. ⚠️ **It stops being available the moment `AuthGate` lands** — expect this file to need Splendid's workaround then. **Known future cost, not a regression.**"* ⛔ **A4 did not collect that cost, and the reason is specific rather than lucky:** `authStatusNotifier` seeds at `AuthStatus.unknown` and only `initAuthState()` moves it — which `main()` calls and no test does — so at `unknown` the gate renders `_AuthSplash`, a bare `AppBackground` that touches **no Firebase at all**. `SudokuApp` therefore mounts with nothing faked, and the five theme tests are **byte-unchanged**. The "boot reaches a working chooser" assertion moved to a DIRECT `SelectionScreen` pump — Splendid's workaround, applied to **one test** rather than the whole file.
+
+**The file is now NINE tests, not six** (the pre-A4 six, with one split into four). ⚠️ **A PROFILE DOCUMENT — IDENTITY, NOT GAME STATE.** Killer ports the account system and reads a profile the same way; it does **not** follow that anything the player plays leaves the device (decision 6). The pre-A4 six tests were: the skeleton builds; light/dark occupy their own slots; `themeMode` follows the notifier while the slots stay put; an active wallpaper fills BOTH slots and pins dark; the override beats an explicit contrary choice; and **clearing the wallpaper RESTORES light/dark — a one-way transition would pass every other test and strand the player in wallpaper mode.**
 
 ---
 
@@ -110,6 +135,12 @@ moved is the commit story, the quoted old state, and the scored bars.*
 zeroing the offset — STAYED IN `CLAUDE.md` as live invariants.** This section is the record of how
 they were found, not the statement of the rules.
 
+### 3.5 The rung's gate number, and the stats-store row it also owed
+
+*Moved from `CLAUDE.md` §25 in the regrowth pass (RG2), verbatim.*
+
+The rung's own gate read **305 passing, 1 skipped**, `flutter analyze` 0, across commits 1–5 — a number measured AT that rung, which does not track forward. Alongside the iOS-simulator check it owed a second item, since closed: ✅ **A STATS STORE — CLOSED BY THE STATS RUNG.** That row read *"`elapsedMs` now survives a backgrounding and a resume, but nothing writes a STAT, so 'best completion time per level+size' is still unreachable."* `StatsStore` exists (ST1, `6959f9f`) and `_checkWin` writes through it (ST2, `98bd3ea`), so a best time per (grid size, tier) is recorded, and the statistics screen renders it. ⛔ **It was kept as a closed row rather than deleted** — it is the reason the persistence rung stopped where it did.
+
 ---
 
 ## 4. The applause rung
@@ -146,6 +177,14 @@ two new fields and its relaxed version gate, and the win-path coupling flagged t
 ### 5.2 The locked bar the async conversion cost
 
 ⚠️ **AND IT COST A LOCKED BAR: C8 IS FALSIFIED AS WRITTEN, WITH THE PROPERTY PRESERVED.** `_playApplause()` is still `unawaited` at its one call site — but C8's named audio-dead test asserted the win COMPLETING as its proof, and that went red for a reason with nothing to do with audio. **Mocking prefs to green it was available and was DECLINED**; the test was re-isolated onto the audio property alone and **can no longer catch an `await` on `_playApplause()`**, because that stall and the stats stall park the same method identically. **The coverage was lost to the conversion, not to the rewrite.**
+
+### 5.3 The uid conversion, and the rung's gate number
+
+*Moved from `CLAUDE.md` §25 in the regrowth pass (RG2), verbatim.*
+
+The `StatsStore` entry read *"`StatsStore` is STATIC with a DEVICE-GLOBAL key … because Killer has no auth; at auth it becomes a uid-carrying instance as Splendid's is"* — auth landed, and A5 is that conversion.
+
+The rung's gate read `flutter analyze` 0 and **349 passing, 1 skipped** at ST5. ⚠️ **349 was ST5's GATE NUMBER, NOT a running total — the suite stood at 353 passing, 1 skipped as of `593a8fe`** (the polish-phase dialog-card fix, +4). ⛔ **The RULE that distinction established stayed in `CLAUDE.md`.**
 
 ---
 
@@ -314,3 +353,43 @@ A hint on a one-blank board **wins the game**, which disabled the gear and faile
 ### 8.7 P5/P6 — what the suite structurally cannot prove
 
 `wordmark_font_test.dart` pins that each display string ASKS for Fraunces. **It cannot prove the TTF is bundled**: a mis-declared asset falls back silently and leaves the whole suite green. Likewise P6's default is invisible on any device that has already stored a wallpaper. ⭐ **The on-device look (Rohan, iOS) covered both plus the rules screen's prose over a wallpaper, and read cleanly — observation, not coverage.** ⚠️ **A `fonts:` block moves no pod**, so `Podfile.lock` was verified unchanged rather than assumed: the pubspec-touch rule's mechanism cannot fire on an asset-only change.
+
+---
+
+## 9. The cage board and the game screen — the build record
+
+*Moved from `CLAUDE.md` §22 in the regrowth pass (RG2), verbatim. ⛔ **What stayed there** — the board-step numbering being PROSE-ANCHORED with no document to check it against, invariant #7's constants being validated on iOS and NOT unqualified, monetisation as the only undesigned item, cloud sync being out of scope rather than undesigned, the confetti's reduce-motion absence, and the no-monolith leaf-widget rule.*
+
+### 9.1 The board renderer, step by step
+
+⭐ **THE CAGE BOARD IS DESIGNED AND ITS BUILD HAS STARTED.** `docs/CAGE_BOARD_DESIGN.md` (`ea1700e`) is the paper design, grounded on the spike `spike/cage_perimeter/` (`49fa783`). ⭐ **The board renderer is built through step 2b:** perimeter geometry (step 1, `a1c0583`), the ported render substrate (step 2a, `e641e2e`), and the cage layer — borders, sum labels, two-channel conflict (step 2b, `707cf9c`). **The cage board widget is built and under test, and the suite is green at every commit — a standing gate, not a number that rots.** ⭐ **A SCREEN NOW MOUNTS IT: `GameScreen` is built**, so the cage board has a real surface and *"the `GameScreen` that hosts the widget is shell work"* is retired as done.
+
+**What board step 3 verifiably landed:** cage-aware input and the channel-A shake came with the mutation path, and channel B (the cage-total border) landed in step 2b.
+
+**The on-device prototype:** a served cage board was inspected on one physical iPhone (iOS 26.6, release build): cage outlines, dashed borders and sum-label placement all rendered correctly at real pixel density.
+
+### 9.2 The items that came off the not-yet-designed list
+
+⭐ **THE RULES/HOW-TO-PLAY SURFACE IS BUILT (P3, `7cced62`) — this read *"the rest is still NOT designed and must not be read as a settled plan: the rules/how-to-play surface, and monetisation."*** ⭐ **AUTH HAS COME OFF THIS LIST — it read "auth (accounts + email verification)" and is now BUILT (A1 to A6, `af7a96e`…`9af7afe`), ⭐ WITH THE DELETE FLOW LANDED AT D1 (`9261e7f`).** ⚠️ **A clause here read *"with the delete flow HELD"* — a SECOND site carrying that claim, found by sweeping for it rather than by reading the rung block alone.** ⭐ **THE SELECTION SCREEN HAS COME OFF THAT LIST — designed (`docs/SELECTION_SCREEN_DESIGN.md`) and BUILT (S1a through S3, `d9c05be`), and it is the consumer `PoolLoader.availableBuckets()` (`a8ae856`) previously lacked.**
+
+### 9.3 The settings-screen design doc, as a prediction fulfilled
+
+⚠️ **THE SETTINGS SCREEN SHIPPED WITHOUT A DESIGN DOC — `ff8bf27`, GAMEPLAY SECTION ONLY — AND THE DOC THIS BLOCK PREDICTED HAS SINCE LANDED.** It read *"THERE IS NO `docs/SETTINGS_SCREEN_DESIGN.md`"*. ⭐ **THE FORECAST WAS EXACT, AND THE DOC QUOTES IT BACK IN ITS OWN HEADER** — *"it is where the APPEARANCE section would land when that rung is picked up, because that half is the one carrying real decisions."* **This is a prediction FULFILLED, not a claim that drifted.**
+
+### 9.4 The game screen's feature inventory, as built
+
+`app/lib/screens/game_screen.dart` mounts `SudokuGrid` on a served puzzle and owns the whole input path. ⭐ **The GAME-OVER dialog carries an in-place REPLAY action (`5f82d37`)** that restarts the served puzzle from its starting position without generating, serving or navigating, while the **COMPLETION dialog LEADS OUT — "New Game" pops to `SelectionScreen` via `popUntil(isFirst)` — and shows the final elapsed time; it STAYED DISMISS-ONLY until `c850ae5`**. ⭐ **SINCE `d48f3fb`, A WIN CONFETTI BURST** — mounted as the last child of a page-level `Stack` wrapping the `Scaffold` body, above the page content and outside the board's `ClipRRect`. ⭐ **SINCE COMMIT 4 (`b56acbe` + `f2a1019`), APPLAUSE ON THE WIN** — a ~3 s clip fired `unawaited` beside the confetti, from a player built lazily at the first win.
+
+### 9.5 The drift incident, the `e641e2e` message, and two measurements
+
+*Moved from `CLAUDE.md` §25 in the regrowth pass (RG2), verbatim. ⛔ **What stayed there** — the paired-`docs(claude):` rule the drift sharpened, the comment-aware §6.7 grep property (relocated inside CLAUDE.md to the classic-solver-containment section, where it belongs), the `availableBuckets` listed-not-readable contract, and the settled one-loader shape.*
+
+⛔ **AND THIS BLOCK HAD DRIFTED NINE COMMITS BEHIND THE WORK BEFORE `0f27c4a` — every app commit from the leaf widgets through G4 landed with its own reviewed `feat(app):` message, and not one of them reached CLAUDE.md, which went on saying *"no screen mounts it yet"* while the screen was built, playing and ending.**
+
+⚠️ **NOTE ON `e641e2e`'s MESSAGE: it said §6.7's containment grep comes back clean.** ✅ **The CODE was clean then and now** — `_repeatsInUnit` calls `unitPeersOf` only, never `Board.isValidPlacement`, from port time. ⛔ **But the LITERAL grep flags `grid_painter.dart`'s doc comment, which NAMES `Board.isValidPlacement` to explain why the seam excludes it** — so the message's literal-grep claim was false when written (immutable now).
+
+**The `availableBuckets` entry's superseded framing:** it read *"the selection screen's difficulty list is the ONLY guard"* and *"an open design question, not a copy"* — both were falsified by `a8ae856`.
+
+**The `PoolLoader` lifetime measurement:** §1.1's closure is that **holding a loader across taps saves M3 − M5 ≈ 28–48 ms** and that the whole serve is under 50 ms — clearing any threshold a player perceives either way.
+
+**The device-verification caveat the boot path outgrew,** verbatim as it stood: *"⛔ THE DEVICE VERIFICATION PREDATES AUTH AND IS NOT RE-EARNED BY IT: 'boots to the selection screen and plays a served puzzle — verified on one physical iPhone, iOS 26.6, release build; Android untested' was measured at `d9c05be`, before `AuthGate` sat in front of it. Nothing in the A1 to A6 rung has run on a device, so the boot path as it ships TODAY — Firebase init, gate, login screen — is untested on hardware."* ⛔ **The re-earning it demanded is what happened: the gate was verified WITH auth in front of it, not by inheriting `d9c05be`'s result.** `main_g3_debug.dart`'s removal was gated on that device verification rather than on the screen merely landing.
