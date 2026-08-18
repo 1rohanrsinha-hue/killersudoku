@@ -131,8 +131,10 @@ the standing "never been heard on a device" open item.*
 
 ## 5. The stats rung
 
-*Moved from `CLAUDE.md` in commit 4. ⛔ **Every live stats rule stayed there** — the static
-device-global key, the corrupt-read-as-zero behaviour, `recordGameCompleted` deciding the stored
+*Moved from `CLAUDE.md` in commit 4. ⛔ **Every live stats rule stayed there** — the store's key
+scheme (this note read *"the static device-global key"*, which **A5 superseded**: `StatsStore` and
+`SavedGameStore` are uid-carrying instances, while `GameSettingsStore` and `PrefsSeenStateStore`
+stay device-global), the corrupt-read-as-zero behaviour, `recordGameCompleted` deciding the stored
 best and `isNewBest` in one expression, the rows derived from `availableBuckets()`, the envelope's
 two new fields and its relaxed version gate, and the win-path coupling flagged to
 `SELECTION_SCREEN_DESIGN.md` §12 item 10.*
@@ -181,7 +183,7 @@ the stats rung landed, and a best time per (grid size, tier) is recorded.
 
 ## 7. The auth rung (A1 to A6)
 
-*(CLAUDE.md carries the live rules and the current state, including what is still HELD. This section is the narrative: the commits, and the three findings the rung produced about its own process.)*
+*(CLAUDE.md carries the live rules and the current state. This note read *"including what is still HELD"*, which **D1 (`9261e7f`) superseded** — account deletion shipped, and the only thing still open in that rung is face 4, `privacy.html:98`, which is Amit's and not held work. This section is the narrative: the commits, the findings the rung produced about its own process, and — from §7.8 — the discharged and superseded framings moved out of CLAUDE.md in the regrowth pass.)*
 
 ### 7.1 The commits
 
@@ -237,6 +239,24 @@ The page was rewritten IN PLACE (option (a) of face 3) rather than forked to a K
 What the true render did show was a bad break: `KILLER SUDOKU + SPLENDID / SUDOKU`, orphaning a word out of a product name. **`&nbsp;` inside each app name** leaves the `+` as the only break opportunity, giving `KILLER SUDOKU + / SPLENDID SUDOKU` — same characters on screen, neither name split.
 
 **The publisher was confirmed mid-flight, and the order matters:** the in-app dialog shipped at D1 naming **no** company, with a comment and two `findsNothing` guards forbidding one, because CLAUDE.md then recorded an unresolved contradiction. The confirmation — *The Golden Girl, LLC*, both store accounts created under it, witnessed — arrived after the page edit was drafted, so the name landed on the web page first and in the app one commit later. **The `Golden Girl` guard was inverted rather than deleted; the `Sarus` guard stands.** Each surface names the entity exactly once, in its lede.
+
+### 7.8 The discharged and superseded framings
+
+*Moved from `CLAUDE.md` §26 in the regrowth pass (RG1), verbatim. ⛔ **Every live auth rule stayed there** — `requireAuth` as a single named const, the gate swapping its child rather than pushing, email verification detected by `reload()` and never a listener, `firebase_options.dart` being generated, the uid-keyed stores against device-global settings and seen-state, the prohibition on `profile_service.dart` growing a game-state field, the `signupApp` undercount, both delete-ordering rules, two-clears-not-three, the one-manual-iOS-run scope, face 4 still being Amit's, and the fact that Killer needs its in-app flow regardless. What moved is the quote-and-retract narration around them.*
+
+⚠️ **THE HEADER'S SUPERSEDED FRAMING.** The section header read *"⛔ ACCOUNT DELETION IS HELD"*, with the body: *"⛔ READ THOSE TWO CLAUSES TOGETHER. THIS IS NOT 'AUTH COMPLETE'. … In-app account deletion does NOT [ship], and it is store-mandatory. The rung is auth live, deletion held."* **D1 (`9261e7f`) built it**, so the store-mandatory gap that clause existed to flag is closed.
+
+⚠️ **THE DISCHARGED DEVICE-VERIFICATION CAVEAT, VERBATIM AS IT STOOD AT `155e60d`, WHERE IT WAS TRUE:** *"⛔ WHAT IS STILL TRUE, AND IS NOT A FORMALITY: NOTHING IN D1 HAS RUN ON A DEVICE. `flutter analyze` 0 and the suite green at 368 passing / 1 skipped, and the orchestrator past `AuthService().currentUser` is unreachable under `flutter_test` — the uid capture, the doc-before-Auth order, the two local clears, the SnackBar branch and the `popUntil` are verified BY INSPECTION ONLY. ⚠️ A green suite does not cover the deletion. ⏸ OWED: one end-to-end run against a THROWAWAY account on a device, confirming in the Firebase console that both the `users/{uid}` doc and the Auth user are gone — a success screen is not by itself proof."* ⭐ **THAT OWED RUN HAPPENED. It was performed exactly as specified, console-confirmed rather than screen-confirmed, and the caveat is DISCHARGED rather than waived.** ⛔ **What did NOT move is the honest scope of that run** — one manual run, one iOS device, one throwaway account, Android untested, failure branches unexercised — which stayed in `CLAUDE.md` because it bounds a claim rather than recording one.
+
+⚠️ **THE FOUR-FACE BUNDLE'S ORIGINAL FRAMING.** The bundle was introduced as *"⏸ HELD — IN-APP ACCOUNT DELETION, PENDING AMIT. ONE DECISION WITH FOUR FACES; answering it answers all four"*. ⛔ **The lesson that framing produced — that "answering one answers all four" did not hold, because faces 1–3 shipped together while face 4 stayed exactly where it was — stayed in `CLAUDE.md`**, since it governs how a future bundle is written.
+
+**Face 1, the parenthetical it carried:** *(Was: "Correct for one shared account, but a product call.")*
+
+**Face 2, the shipping detail:** the in-app dialog copy shipped at D1 (`9261e7f`); the entity sentence landed with the reconcile that followed.
+
+**Face 3, the rewrite mechanics and the declined alternative:** the alternative (d), a Killer-branded page at a new path, was declined in favour of rewriting in place. ⚠️ **Editing content cost one `firebase deploy --only hosting` and NO re-registration, exactly as the recon predicted** — and the deploy ships `public/` whole, so `privacy.html` re-published byte-identical (SHA-verified against the local file, untouched).
+
+⚠️ **THE ORDERING RULES' FORECAST FRAMING.** The two delete-ordering rules were written before the flow existed, as *"AND WHEN THE DELETE FLOW IS BUILT:"* — D1 built it, and the rules were satisfied in code rather than rewritten. A second clause there read *"Both hold in `_deleteAccount` today BY INSPECTION, not by test."* ⭐ **The iOS device run made that evidence mixed rather than inspection-only**, and the standing-check sentence it qualified stayed in `CLAUDE.md`.
 
 ---
 

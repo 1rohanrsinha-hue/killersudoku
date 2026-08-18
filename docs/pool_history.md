@@ -103,6 +103,18 @@ candidates and 1,364 uniques** across all three cage-size profiles; **nothing so
 so both tiers were structurally empty rather than merely rare (`spike/results/hard_yield.md`,
 `b5c83b5`).
 
+**The 6×6 measurement and the A/B it produced** — *moved from `CLAUDE.md`'s Open-items Beginner row
+in the regrowth pass (RG1), verbatim. ⛔ **What stayed in `CLAUDE.md`** is the decision (v1 ships no
+Beginner), the instruction to spend no engine time on either resolution, and the rule that the
+documented-gap test's flip trigger is a `TierTable._byRung` recalibration.*
+
+**Evidence** (6×6, seed 7, full budget of 5 solved grids × 200 partitions): **345 puzzles were unique AND deduction-solvable, and ZERO graded Beginner** — 185 Medium, 152 Easy, 8 Hard. Easy, Medium and Hard all generate fine; only Beginner is empty. Two resolutions, and the choice is **Amit's** because it decides the difficulty floor the app ships:
+
+- **(A) Beginner gets a few givens.** CLAUDE.md already anticipates this ("no givens, or few, Beginner-only"). Keeps technique-based tiering honest and matches what real Killer apps do, but adds a givens code path nothing else in the engine has.
+- **(B) Recalibrate — rung 2 → Beginner, everything shifts up.** Cheaper (a `TierTable._byRung` edit, squarely T's territory) and the histogram supports it, since rung-2 puzzles are plentiful. But it redefines every tier, and it arguably papers over "make easy puzzles easy" as "redefine easy."
+
+⚠️ **The row also carried this, written before the tier work landed:** *"**Commit R2 lands WITHOUT Beginner working**: its Beginner tests become a documented-gap test asserting today's real behaviour (`GenerationFailure`), which flips when this decision lands. Sits alongside the rung-6 / 9×9-Expert scope item as the second launch-scope difficulty question."* ⛔ **That `R2` is the ENGINE commit R2 and has nothing to do with the regrowth pass's RG-numbered commits** — the collision is why this pass is numbered RG1/RG2/RG3.
+
 ### 3.2 Bar 2 — affordability
 
 ✅ **BAR 2 AFFORDABILITY — HELD; no PG0-shaped surprise this time.** The dig terminates, cost inverts toward low N (median dig 10.9 ms at N=16 → 265.7 ms at N=4 → 1,367 ms at N=0), and there is **no budget-resistant tail**: DigExhausted was 0% at N=8/12/16 and **~1.2% at N=4**, itself a **single-pass upper bound** (`--dig-max-passes 1`, chosen so the four streams stay nested). N=4's one censored dig-removal **decided clean under CP-SAT** — `SearchAbandoned` keeps the given, so the worst case is one extra given, never an ambiguous puzzle. **Cross-solver evidence: 2,030 adjudications 100% unique, 0 cap hits, 1,940 solved rows cell-identical, 0 rung-agreement disagreements.**
