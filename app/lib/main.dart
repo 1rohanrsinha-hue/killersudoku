@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 // ⚠️ `show kDebugMode` IS REQUIRED AND IS NOT REDUNDANT WITH material.dart.
@@ -8,9 +9,14 @@ import 'package:firebase_core/firebase_core.dart';
 // `kDebugMode` does NOT, so the two Firebase gates below fail to compile
 // without this line while the debugPrint calls beside them are fine.
 // firebase_options_dev.dart imports it the same way.
-import 'package:flutter/foundation.dart' show kDebugMode;
+//
+// ⚠️ `kProfileMode` JOINED IT AT H4 for the same reason — it is the gate on the
+// `traffic_type` marker, and it does not come through material.dart either.
+import 'package:flutter/foundation.dart' show kDebugMode, kProfileMode;
 import 'package:flutter/material.dart';
 
+import 'analytics/analytics_service.dart';
+import 'analytics/crash_reporting.dart';
 import 'app_background.dart';
 import 'app_theme.dart';
 import 'auth/auth_gate.dart';
@@ -151,6 +157,20 @@ Future<void> main() async {
   // firebaseReady since authStateChanges() throws if Firebase never initialized.
   if (firebaseReady) initAuthState();
 
+  // ── TELEMETRY (H4) ─────────────────────────────────────────────────────────
+  //
+  // ⛔ GUARDED ON `firebaseReady` FOR THE SAME REASON `initAuthState` IS.
+  // `initTelemetry` reaches `FirebaseCrashlytics.instance` and
+  // `FirebaseAnalytics.instance`, both of which throw when Firebase never
+  // initialized. Its own catch would swallow that, but running it at all in
+  // that state would be asking a question whose answer we already know.
+  //
+  // ⚠️ AFTER `initAuthState` AND BEFORE `restoreAppearance`, which is the port
+  // source's own position for this block, and it is not arbitrary: nothing
+  // above reads telemetry, and `restoreAppearance` stays the LAST thing before
+  // first frame.
+  if (firebaseReady) await initTelemetry();
+
   // The one await before first frame. See restoreAppearance for why it is
   // BOUNDED here and is not in the port source.
   //
@@ -175,8 +195,15 @@ Future<void> main() async {
 /// 5 s for the same reason.
 const kEmulatorAttachTimeout = Duration(seconds: 5);
 
-/// How long [restoreAppearance] waits for the stored appearance before opening
-/// on defaults.
+/// How long a pre-`runApp` `shared_preferences` read is allowed to take.
+///
+/// ⚠️ TWO CALLERS AS OF H4, AND THE NAME IS NOW NARROWER THAN THE ROLE:
+/// [restoreAppearance] waits on the stored appearance, and [initTelemetry]
+/// waits on the stored consent flag. Both are the SAME KIND of call, which is
+/// the only thing that decides the bound here, so they share the constant
+/// rather than growing a second one with identical reasoning. **Renaming it is
+/// deliberately not done in this commit** — it would touch a third file's tests
+/// for no behavioural gain.
 ///
 /// ⚠️ 2 s, NOT SPLENDID'S 5 s, AND THE DIFFERENCE IS THE KIND OF CALL BEING
 /// BOUNDED. Splendid's two pre-`runApp` timeouts guard NETWORK round-trips (its
@@ -190,6 +217,31 @@ const kEmulatorAttachTimeout = Duration(seconds: 5);
 /// for one launch, so the bound wants to be loose enough that only a genuine
 /// wedge reaches it.
 const kAppearanceRestoreTimeout = Duration(seconds: 2);
+
+/// How long a single in-process native Firebase SDK call may take before
+/// [initTelemetry] gives up on it.
+///
+/// ⛔ A THIRD KIND, AND IT IS ITS OWN CONSTANT RATHER THAN A REUSE OF EITHER
+/// NEIGHBOUR — the rule this file already follows is that the KIND OF CALL
+/// decides the bound, so a new kind gets a new constant even at the same
+/// duration. [kEmulatorAttachTimeout] crosses a SOCKET to another process;
+/// [kAppearanceRestoreTimeout] is a local `shared_preferences` read. This one
+/// is a METHOD-CHANNEL HOP INTO ALREADY-LOADED NATIVE CODE: no network, no
+/// disk, no other process. Collapsing it into the prefs constant would attach
+/// that constant's measured-prefs-read reasoning to a call it never measured.
+///
+/// ⚠️ 2 s IS A CEILING, NOT A MEASUREMENT, AND SAYING SO IS THE POINT. Unlike
+/// [kAppearanceRestoreTimeout]'s 2.4-6.0 ms figure, nothing here has been timed
+/// on a device — these calls have never run on one (H4 proves no runtime). It
+/// is sized to be far above any plausible in-process hop while still bounding a
+/// wedged channel. **Re-visit it with a real number after the post-H5 device
+/// session**, rather than treating it as already calibrated.
+///
+/// ⛔ IT BOUNDS THE NATIVE CALLS ONLY. `initCrashReporting` is NOT bounded by
+/// it and must not be: that function contains no `await` at all — an early
+/// return plus two field assignments — so it cannot hang, and wrapping it would
+/// suggest a hazard that does not exist.
+const kTelemetryInitTimeout = Duration(seconds: 2);
 
 /// Seeds [themeModeNotifier] and `appWallpaperNotifier` from the stored
 /// appearance, or leaves both at their defaults if the store does not answer.
@@ -245,6 +297,77 @@ Future<void> restoreAppearance({
     // ⛔ SEED-ONLY. Do not add a save() here — see the doc comment above.
     // Splendid's own audio-session catch takes this shape: report, carry on.
     debugPrint('Appearance restore failed (non-fatal): $error\n$stackTrace');
+  }
+}
+
+/// Installs the crash handlers and applies the stored telemetry consent.
+///
+/// ⛔ EXTRACTED RATHER THAN INLINED IN `main()`, FOR THE REASON
+/// [restoreAppearance] STATES AND NOT AS A MATTER OF TASTE: `widget_test.dart`
+/// pumps `SudokuApp` and never calls `main()`, so anything living inside
+/// `main()` is unreachable from the suite. Inlined, the whole telemetry block
+/// would ship with no test able to touch it.
+///
+/// ⛔ FAIL-CLOSED, AND THE SEED IS WHAT MAKES IT SO. Every failure path leaves
+/// the `analytics` global at the `NoopAnalyticsService` H2 seeded it to, and
+/// leaves both collection flags wherever they were — which, on a first launch,
+/// is off. There is no branch here that turns telemetry ON by accident.
+///
+/// ⚠️ ONE catch FOR THE WHOLE BLOCK, WITH ITS OWN MESSAGE. The distinct wording
+/// is deliberate: this file already logs an emulator-attach failure and an
+/// appearance-restore failure, and three indistinguishable "non-fatal" lines in
+/// one launch log would be worse than none.
+///
+/// ⛔ THE BOUNDS ARE PER-KIND, NOT ONE BOUND ROUND THE WHOLE BLOCK.
+/// [kAppearanceRestoreTimeout] guards the prefs read, [kTelemetryInitTimeout]
+/// guards each native call, and `initCrashReporting` is guarded by NEITHER
+/// because it contains no `await` and cannot hang. A single outer timeout would
+/// have been simpler and would have hidden which kind of call actually stalled.
+///
+/// ⚠️ AND IT ADDS NO UNBOUNDED AWAIT to the pre-`runApp` sequence, which is the
+/// §22 rule this block had to meet rather than merely inherit. (`main()`'s
+/// `Firebase.initializeApp` is still unbounded and is deliberately untouched
+/// here — pre-existing, and its own decision.)
+///
+/// [load] exists ONLY so the failure paths are testable — a wedged prefs read
+/// and a throwing one are not otherwise reachable on demand. Production passes
+/// nothing and gets the real store.
+Future<void> initTelemetry({
+  Future<GameSettings> Function()? load,
+}) async {
+  try {
+    // Handler wiring. No `await` inside it, so no bound: see its own header,
+    // and [kTelemetryInitTimeout]'s closing note.
+    await initCrashReporting();
+
+    // ⛔ BEFORE THE CONSENT CALL, NEVER AFTER, AND THE ORDER IS THE PORT
+    // SOURCE'S RULE: nothing may collect UNLABELLED. Marking profile builds as
+    // internal is what lets a GA4 filter exclude dev traffic from the real
+    // property — and that property is SHARED WITH SPLENDID, where an
+    // already-active, irreversible filter reads exactly this parameter.
+    //
+    // ⚠️ `kProfileMode`, NOT A HAND-FLIPPED CONST: debug collects nothing,
+    // release must never set this, and profile is both collecting AND how this
+    // app is device-verified. A manual flag would rot; this one cannot.
+    //
+    // ⏸ OWED, RECORDED NOT BUILT: nothing ever UNSETS this. A profile build
+    // that later ran as release within one install would keep the marker. That
+    // is a real gap and it is deferred deliberately, not overlooked.
+    if (kProfileMode) {
+      await FirebaseAnalytics.instance
+          .setDefaultEventParameters(const {'traffic_type': 'internal'})
+          .timeout(kTelemetryInitTimeout);
+    }
+
+    final settings =
+        await (load ?? GameSettingsStore().load)().timeout(
+      kAppearanceRestoreTimeout,
+    );
+
+    await applyTelemetryConsent(settings.telemetryConsent)
+        .timeout(kTelemetryInitTimeout);
+  } catch (error, stackTrace) {
+    debugPrint('Telemetry init failed (non-fatal): $error\n$stackTrace');
   }
 }
 
