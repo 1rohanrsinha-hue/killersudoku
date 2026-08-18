@@ -2,6 +2,9 @@ plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
     id("com.google.gms.google-services")
+    // Version declared once in settings.gradle.kts (see the note there for why
+    // 3.0.7 is read from firebase_core's own `firebase:` block).
+    id("com.google.firebase.crashlytics")
     // END: FlutterFire Configuration
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.

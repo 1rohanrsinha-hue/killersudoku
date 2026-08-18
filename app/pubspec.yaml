@@ -92,9 +92,10 @@ dependencies:
   #
   # Constraints are Splendid's exactly, so these are the versions already
   # running in production there rather than newer ones picked blind.
-  # ⚠️ firebase_analytics and firebase_crashlytics are deliberately NOT here:
-  # they are monetisation-chunk work, and Splendid carries them under a hard
-  # version PIN against a real breakage, which is its own decision to re-take.
+  # ⭐ THE TELEMETRY PAIR IS NOT COVERED BY THE SENTENCE ABOVE —
+  # firebase_analytics and firebase_crashlytics land in their OWN block below
+  # `cloud_firestore` (H1), and their constraints deliberately DIVERGE from
+  # Splendid's. See that block for why copying its pin would break this tree.
   firebase_core: ^4.11.0
   firebase_auth: ^6.5.4
   # ⚠️ IN THIS COMMIT IT IS USED ONLY BY THE DEBUG EMULATOR ATTACH
@@ -102,6 +103,32 @@ dependencies:
   # writes the users/{uid} identity document. ⛔ THAT IS IDENTITY, NOT SYNC —
   # decision 6 removed cloud sync from scope; game data stays on-device.
   cloud_firestore: ^6.6.0
+
+  # ── TELEMETRY (Phase H sub-feature 1, commit H1) ───────────────────────────
+  #
+  # ⛔ PLAIN CARETS — SPLENDID'S EXACT-RANGE PIN IS DELIBERATELY NOT COPIED, AND
+  # COPYING IT WOULD REPRODUCE THE BREAKAGE IT WAS WRITTEN TO AVOID. Splendid
+  # pins '>=12.4.3 <12.4.4' / '>=5.2.4 <5.2.5' because the newer plugins take
+  # `FirebasePlugin` from firebase_core_platform_interface, and ITS tree
+  # (firebase_core 4.12.0 -> platform-interface 7.1.0) defines only the older
+  # name `FirebasePluginPlatform`. ⭐ THAT INVERTS HERE: firebase_core 4.13.0
+  # pulls platform-interface 8.1.0, where the class IS `FirebasePlugin` and
+  # `FirebasePluginPlatform` is gone — so Splendid's PINNED versions are the
+  # ones that would fail in this tree, and the versions below (which declare
+  # firebase_core_platform_interface: ^8.1.0) are the correct ones.
+  #
+  # ⚠️ THE FAILURE IS AT LINK TIME, NOT ANALYZE TIME — Splendid's own diagnosis:
+  # `flutter analyze` is CLEAN and `flutter test` dies with "Type
+  # 'FirebasePlugin' not found". ⛔ AND H1 CANNOT SEE IT EITHER: nothing imports
+  # these packages yet, so the CFE never links them. H1 proves RESOLUTION plus
+  # both native builds; H2 is what proves the LINK.
+  #
+  # ⚠️ ANDROID ALSO NEEDS THE CRASHLYTICS GRADLE PLUGIN — 3.0.7, read from
+  # firebase_core 4.13.0's own `firebase:` block, in android/settings.gradle.kts
+  # and android/app/build.gradle.kts. It is invisible to `flutter test` and to
+  # an iOS build; ONLY an APK build exercises it.
+  firebase_analytics: ^12.4.6
+  firebase_crashlytics: ^5.2.7
 
 dev_dependencies:
   flutter_test:
