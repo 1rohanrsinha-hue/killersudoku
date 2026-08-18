@@ -39,6 +39,11 @@ import 'package:confetti/confetti.dart';
 import 'package:flutter/material.dart';
 import 'package:killer_engine/engine.dart';
 
+// ⛔ THE SEAM, NOT THE SDK. This screen imports the `analytics` GLOBAL and must
+// NEVER import firebase_analytics — the indirection exists so gameplay code has
+// exactly one thing to talk to, and so consent can be revoked in one place
+// rather than at four call sites (analytics_service.dart's header).
+import '../analytics/analytics_service.dart';
 import '../app_background.dart';
 import '../auth/user_scope.dart';
 import '../board/cage_perimeter.dart';
@@ -949,6 +954,19 @@ class _GameScreenState extends State<GameScreen>
       unawaited(
         StatsStore(_scope).recordGameStarted(_config.size, widget.difficulty),
       );
+      // ⛔ THE SAME BOUNDARY AS THE STAT, AND THAT IS THE POINT: a game counts
+      // as STARTED on the first digit, never on opening the puzzle
+      // (CLAUDE.md's stats rule). `SelectionScreen._onPlay` is the
+      // puzzle-SERVED boundary — it stamps seen-state to record that the player
+      // SAW the puzzle — and it is a different event, deliberately not logged.
+      // ⚠️ A replay re-arms `_gameStarted`, so a replay abandoned without a
+      // digit logs nothing, which is correct rather than a gap.
+      unawaited(
+        analytics.logGameStarted(
+          difficulty: widget.difficulty,
+          gridSize: _config.size,
+        ),
+      );
     }
 
     _pushUndo();
@@ -1164,6 +1182,28 @@ class _GameScreenState extends State<GameScreen>
     final gridSize = _config.size;
     final difficulty = widget.difficulty;
     final isReplay = _isReplay;
+    // ⚠️ CAPTURED WITH THE OTHERS AND FOR THE SAME REASON, even though only the
+    // analytics call reads it: a field read after the gap describes whatever
+    // the screen is doing THEN, not the game that was won.
+    final hintsUsed = widget.hintBudget - _hintsRemaining;
+
+    // ⛔ LOGGED IN THE SYNCHRONOUS PREFIX, BEFORE THE AWAIT, off the captured
+    // locals. Putting it after would make the event depend on state the gap can
+    // change, which is the hazard the capture above exists to remove.
+    //
+    // ⚠️ `isReplay` CROSSES AS A bool AND THAT IS CORRECT HERE. GA4 drops a bool
+    // parameter silently, so it is converted to an int 1/0 — but that happens
+    // inside `FirebaseAnalyticsService`, the one place that talks to GA4.
+    // Converting at this call site would put the rule in a second home.
+    unawaited(
+      analytics.logGameCompleted(
+        difficulty: difficulty,
+        gridSize: gridSize,
+        elapsedSeconds: elapsed.inSeconds,
+        hintsUsed: hintsUsed,
+        isReplay: isReplay,
+      ),
+    );
 
     // ── THE AWAIT. Everything above ran synchronously, so `_completed` is
     // already true and nothing can re-enter while this is in flight ───────────
@@ -1306,6 +1346,16 @@ class _GameScreenState extends State<GameScreen>
     // ⚠️ IT MUST NOT BE FOLDED INTO [_stopClock], which pause also calls — that
     // would delete a live game's save every time the player paused.
     unawaited(SavedGameStore(_scope).clear());
+    // ⛔ A LOSS IS A REAL ANALYTICS EVENT EVEN THOUGH IT IS NOT A STAT. Nothing
+    // in this method writes to `StatsStore` — a loss records no completion and
+    // no best time (P1 E8) — so this is the one event site with no stat call
+    // beside it, and its absence is not evidence the event does not belong.
+    unawaited(
+      analytics.logGameFailed(
+        difficulty: widget.difficulty,
+        gridSize: _config.size,
+      ),
+    );
     _showGameOverDialog();
   }
 
@@ -1360,6 +1410,17 @@ class _GameScreenState extends State<GameScreen>
       _selected = (r, c);
       _boardVersion++;
     });
+    // ⛔ AFTER THE `setState`, SO `hintsRemaining` IS THE POST-SPEND VALUE — the
+    // question the dimension answers is "how many were left once this one was
+    // used", and reading it before the decrement would be off by one on every
+    // event.
+    unawaited(
+      analytics.logHintUsed(
+        difficulty: widget.difficulty,
+        gridSize: _config.size,
+        hintsRemaining: _hintsRemaining,
+      ),
+    );
     // ⛔ NO `_checkLoss()` HERE — a hint places the CORRECT digit, so it cannot
     // move the mistake counter, and calling the check would be dead code that
     // reads as if it might fire.

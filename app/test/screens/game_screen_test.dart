@@ -23,6 +23,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show StringCodec;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/analytics/analytics_service.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/board/grid_colors.dart';
 import 'package:killer_app/board/grid_painter.dart';
@@ -3658,6 +3659,222 @@ void main() {
           reason: 'a replay re-arms the started gate; a reset does not');
     });
   });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // H5 — the four gameplay events
+  //
+  // ⭐ THESE ARE THE FIRST TELEMETRY TESTS IN THE RUNG THAT ASSERT A POSITIVE.
+  // H2's witness pinned a link, H4's pinned fail-closed-because-it-threw;
+  // neither could observe telemetry DOING anything, because the levers need a
+  // Firebase app. The event CALLS are a different surface: they go through the
+  // `analytics` global, which a test can simply replace. So every test below
+  // drives the real production path to a real event site and asserts the event
+  // FIRED with the right dimensions.
+  //
+  // ⛔ NO SUPPRESSION TEST HERE, DELIBERATELY. "The no-op swallows it" is what
+  // the other four hundred tests in this suite already do on every run, and a
+  // test asserting it could pass on a call site that was never wired at all.
+  // The fire path is the only one worth an assertion.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('H5 — the gameplay events', () {
+    final config = GridConfig.classic9();
+    late RecordingAnalytics recorder;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      recorder = RecordingAnalytics();
+      // ⛔ MODULE-LEVEL GLOBAL, so it MUST be restored — a test that left the
+      // recorder installed would have every later test in the suite writing
+      // into it, and `analytics` is read by production code everywhere.
+      analytics = recorder;
+    });
+
+    tearDown(() => analytics = const NoopAnalyticsService());
+
+    Future<void> place(WidgetTester tester, SolvedFixture f, int r, int c,
+        {bool wrong = false}) async {
+      await tester.tapAt(cellCentre(tester, config, r, c));
+      await tester.pump();
+      final right = f.solution.valueAt(r, c);
+      await tapDigit(tester, wrong ? (right == 1 ? 2 : 1) : right);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('⭐ game_started fires on the FIRST DIGIT, exactly once',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4), (5, 5)]),
+      );
+
+      expect(recorder.namesOf('game_started'), isEmpty,
+          reason: 'precondition: opening the puzzle is not starting it');
+
+      await place(tester, f, 4, 4);
+
+      final started = recorder.eventsNamed('game_started');
+      expect(started, hasLength(1));
+      expect(started.single['difficulty'], Difficulty.medium);
+      expect(started.single['grid_size'], 9);
+
+      // ⛔ THE SECOND DIGIT MUST NOT FIRE A SECOND ONE — the event hangs off the
+      // `_gameStarted` gate, not off every keystroke. This mirrors the stats
+      // rung's E7, and without it a call site placed outside the `if` block
+      // would pass every other assertion here.
+      await place(tester, f, 5, 5);
+      expect(recorder.eventsNamed('game_started'), hasLength(1));
+    });
+
+    testWidgets('⭐ game_completed fires on the win, with its dimensions',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+      await place(tester, f, 4, 4);
+      expect(find.text('Puzzle solved'), findsOneWidget,
+          reason: 'precondition: the game actually completed');
+
+      final done = recorder.eventsNamed('game_completed');
+      expect(done, hasLength(1));
+      expect(done.single['difficulty'], Difficulty.medium);
+      expect(done.single['grid_size'], 9);
+      expect(done.single['hints_used'], 0, reason: 'no hint was taken');
+      // ⚠️ A bool AT THE INTERFACE, deliberately: the GA4 int 1/0 conversion
+      // lives in `FirebaseAnalyticsService`, the one place that talks to GA4.
+      expect(done.single['is_replay'], isFalse);
+      expect(done.single['elapsed_seconds'], isA<int>());
+    });
+
+    testWidgets('⭐ game_failed fires on the loss, which writes no stat',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        mistakeLimit: 1,
+      ));
+
+      await place(tester, f, 4, 4, wrong: true);
+      expect(find.text('Game over'), findsOneWidget, reason: 'precondition');
+
+      final failed = recorder.eventsNamed('game_failed');
+      expect(failed, hasLength(1));
+      expect(failed.single['difficulty'], Difficulty.medium);
+      expect(failed.single['grid_size'], 9);
+      // ⛔ AND NO COMPLETION RODE ALONG WITH IT. The two terminal paths are
+      // separate and a loss must never look like a win in the property.
+      expect(recorder.eventsNamed('game_completed'), isEmpty);
+    });
+
+    testWidgets('⭐ hint_used fires with the POST-SPEND remaining count',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(hostSolved(
+        f,
+        blanks: const [(4, 4), (5, 5)],
+        hintBudget: 3,
+      ));
+
+      await tapControl(tester, 'Hint');
+      await tester.pumpAndSettle();
+
+      final hint = recorder.eventsNamed('hint_used');
+      expect(hint, hasLength(1));
+      expect(hint.single['difficulty'], Difficulty.medium);
+      expect(hint.single['grid_size'], 9);
+      // ⛔ 2, NOT 3. The dimension answers "how many were left once this one was
+      // spent", so reading it before the decrement would be off by one on every
+      // event — and 3 is exactly what a pre-`setState` call site would report.
+      expect(hint.single['hints_remaining'], 2);
+    });
+  });
+}
+
+/// An [AnalyticsService] that records every call instead of emitting one.
+///
+/// ⛔ IT IMPLEMENTS THE INTERFACE RATHER THAN SUBCLASSING THE NO-OP, so adding a
+/// method to `AnalyticsService` breaks this file loudly instead of silently
+/// inheriting a no-op that records nothing. A recorder that quietly stopped
+/// recording is the exact failure the H5 tests exist to rule out.
+///
+/// ⚠️ THE PARAMETER KEYS MIRROR THE GA4 NAMES `FirebaseAnalyticsService` USES
+/// (`grid_size`, `is_replay`, ...), NOT the Dart parameter names, so a test
+/// reading `is_replay` is reading the thing that would reach GA4. ⚠️ The VALUES
+/// are the Dart ones though — `difficulty` is a `Difficulty` and `is_replay` a
+/// `bool`, because the conversion to a GA4-legal String or num happens inside
+/// `FirebaseAnalyticsService`, which this class deliberately does not
+/// re-implement.
+class RecordingAnalytics implements AnalyticsService {
+  final List<({String name, Map<String, Object?> params})> events = [];
+
+  List<Map<String, Object?>> eventsNamed(String name) =>
+      events.where((e) => e.name == name).map((e) => e.params).toList();
+
+  List<String> namesOf(String name) =>
+      events.where((e) => e.name == name).map((e) => e.name).toList();
+
+  @override
+  Future<void> logGameStarted({
+    required Difficulty difficulty,
+    required int gridSize,
+  }) async {
+    events.add((
+      name: 'game_started',
+      params: {'difficulty': difficulty, 'grid_size': gridSize},
+    ));
+  }
+
+  @override
+  Future<void> logGameCompleted({
+    required Difficulty difficulty,
+    required int gridSize,
+    required int elapsedSeconds,
+    required int hintsUsed,
+    required bool isReplay,
+  }) async {
+    events.add((
+      name: 'game_completed',
+      params: {
+        'difficulty': difficulty,
+        'grid_size': gridSize,
+        'elapsed_seconds': elapsedSeconds,
+        'hints_used': hintsUsed,
+        'is_replay': isReplay,
+      },
+    ));
+  }
+
+  @override
+  Future<void> logGameFailed({
+    required Difficulty difficulty,
+    required int gridSize,
+  }) async {
+    events.add((
+      name: 'game_failed',
+      params: {'difficulty': difficulty, 'grid_size': gridSize},
+    ));
+  }
+
+  @override
+  Future<void> logHintUsed({
+    required Difficulty difficulty,
+    required int gridSize,
+    required int hintsRemaining,
+  }) async {
+    events.add((
+      name: 'hint_used',
+      params: {
+        'difficulty': difficulty,
+        'grid_size': gridSize,
+        'hints_remaining': hintsRemaining,
+      },
+    ));
+  }
+
+  @override
+  Future<void> logScreenView(String screenName) async {
+    events.add((name: 'screen_view', params: {'screen_name': screenName}));
+  }
 }
 
 /// A `SharedPreferences` store that can hold a STATS write open on demand.
