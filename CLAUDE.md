@@ -536,6 +536,23 @@ App-shell work (ad seam, persistence, settings, stats, board renderer, number pa
 
 ---
 
+## Phase H — the live rules
+
+⚠️ **NARRATIVE LIVES ELSEWHERE: `docs/phase_h_history.md` (NOT auto-loaded)** holds Phase-H's per-rung decisions and run records. This section is the SINGLE HOME for the live rules, so a session is primed without opening that file.
+
+**Sub-feature 1 (analytics + Crashlytics):**
+
+- ⛔ **Events fire through the `analytics` GLOBAL; a call site NEVER imports `firebase_analytics`** — that is what keeps consent revocable in ONE place. **All calls `unawaited`** (`_onDigit`/`_onHint` must stay synchronous, the C7 constraint).
+- ⛔ **GA4 PARAMS ARE `String` OR `num` ONLY — A `bool` IS SILENTLY DROPPED.** `is_replay` → int 1/0, `difficulty` → `.name`; **both conversions live in `FirebaseAnalyticsService`**, never at a call site.
+- ⛔ **CONSENT IS AN APP-OWNED `GameSettings` FLAG, DEFAULT FALSE.** The GA4 property is SHARED WITH SPLENDID and **GA4 has no delete**, so nothing collects until it flips. UMP later becomes the authority writing it; the gate does not move. ⚠️ **NOT a GDPR-equivalent mechanism — UMP is still required before submission.**
+- ⛔ **PLAIN CARETS `^12.4.6` / `^5.2.7`, NOT Splendid's exact-range pin** — that pin INVERTS at Killer's `firebase_core` 4.13.0 / platform-interface 8.1.0. ⚠️ It fails at LINK time, invisible to `flutter analyze`.
+- ⛔ **iOS NATIVE CRASH FRAMES ARE UNSYMBOLICATED — dSYM option (1), chosen not defaulted.** Dart frames unaffected. **Decide (2) local pbxproj phase or (3) manual upload BEFORE submission.**
+- ⏸ **`traffic_type=internal` is set under `kProfileMode` and NOTHING UN-SETS IT** — a profile build later run as release keeps the marker. **Owed, not built.**
+
+⛔ **TEST-VERIFIED, NOT DEVICE-VERIFIED: no Firebase app has run on any executed path, no event has reached GA4, and the Crashlytics handlers have never been installed (`!kDebugMode`-gated).** The post-H5 device session closes that, and `kTelemetryInitTimeout`'s 2 s is a CEILING awaiting a real number from it.
+
+---
+
 ## ⚠️ Open items for Amit (track — do not assume resolved)
 
 - ✅ **RESOLVED — PRE-GENERATED BUNDLED POOL (Amit).** Six buckets at 4,000 each, Expert omitted, all six settled by Rohan. **Kept as a row because it CAUSES S-c3c's deferral, step 8 shrinking, and S-d/T dropping in value.** Full detail: the pre-generation decision block in Engine build status.
