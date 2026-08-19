@@ -182,62 +182,159 @@ class FirebaseAnalyticsService implements AnalyticsService {
 /// this codebase has never had.
 AnalyticsService analytics = const NoopAnalyticsService();
 
-/// Applies [granted] to every telemetry lever — the ONE consent surface.
+/// Whether personalized ads may be requested — the UMP ad consent AND (on iOS)
+/// ATT, from the same expression lever (d) applies.
 ///
-/// ⛔ THREE LEVERS THIS RUNG, AND (b) IS NOT REDUNDANT WITH (a). The global swap
-/// silences OUR call sites and nothing else; the native SDK auto-collects
-/// `first_open`, `session_start` and `app_update` with no Dart involvement, and
-/// only `setAnalyticsCollectionEnabled` stops those. Fail-closed therefore needs
-/// (a) AND (b) — dropping either leaves a hole that the other cannot cover.
+/// Read by the ad layer to set `AdRequest.nonPersonalizedAds`. Written ONLY by
+/// [applyConsent], so every entry point moves it in lockstep with the levers and
+/// there is no second source of truth.
 ///
-/// ⛔ LEVER (d) IS DEFERRED TO THE AdMob/UMP RUNG, and its INSERTION POINT is
-/// marked in the body rather than left to be guessed. It is `setConsent` (Google
-/// Consent Mode) plus the `adPersonalizationAllowed` value the ad layer reads,
-/// and it needs `attGranted` from ATT — `app_tracking_transparency`, which is
-/// not a Killer dependency. ⚠️ WHEN IT LANDS IT INSERTS **BEFORE** THE
-/// COLLECTION TOGGLES, NEVER APPENDED: the port source's ordering rule is
-/// setConsent -> collection toggles -> global assign, and appending it would
-/// invert that silently.
+/// ⛔ DEFAULTS FALSE, AND THAT DEFAULT IS LOAD-BEARING. [applyConsent] runs only
+/// from inside `main()`'s `firebaseReady` guards, so a Firebase init failure
+/// means consent never resolves at all. Ads still serve in that case — they do
+/// not need Firebase — and this default is what makes them serve
+/// NON-personalized rather than optimistically personalized.
+bool _adPersonalizationAllowed = false;
+bool get adPersonalizationAllowed => _adPersonalizationAllowed;
+
+/// The three inputs the last [applyConsent] call was given.
 ///
-/// ⛔ AND IT GROWS THIS FUNCTION RATHER THAN ADDING A SECOND ONE. When UMP
-/// lands it becomes the AUTHORITY feeding [granted] and this gains `attGranted`;
-/// a UMP-specific consent path beside this one is exactly the split brain the
-/// single surface exists to prevent.
+/// ⭐ THEY EXIST SO A SURFACE THAT CHANGES **ONE** CONSENT CAN RE-APPLY WITHOUT
+/// RE-RESOLVING THE OTHERS, which is what keeps the single gate single. The
+/// settings switch changes only the telemetry answer and must not run a UMP
+/// round-trip to do it; the post-frame ATT callback changes only [attGranted]
+/// and must not re-read the stored settings. Each passes the values it is not
+/// changing straight back in.
 ///
-/// ⚠️ POLICY, UNRESOLVED AND INHERITED: gating Crashlytics (lever c) on the same
-/// consent may be over-tight — crash telemetry can often stand on legitimate
-/// interest, independently of analytics consent. Held FAIL-CLOSED, matching the
-/// port source. To flip it, change the ONE crashlytics gate below to
-/// `!kDebugMode` alone; because launch and revoke both route through here, that
-/// single edit moves both together.
+/// ⛔ ALL THREE SEED FALSE, SO A RE-APPLY BEFORE [applyConsent] HAS EVER RUN
+/// CANNOT GRANT ANYTHING by reading a stale `true`. `_lastAttGranted` seeds
+/// false rather than `defaultTargetPlatform != TargetPlatform.iOS` on purpose:
+/// `main()` always supplies the real value before any re-apply can happen, and
+/// seeding the permissive one here would be a grant this file invented.
+bool _lastTelemetryConsent = false;
+bool _lastAdConsentGranted = false;
+bool _lastAttGranted = false;
+bool get lastTelemetryConsent => _lastTelemetryConsent;
+bool get lastAdConsentGranted => _lastAdConsentGranted;
+bool get lastAttGranted => _lastAttGranted;
+
+/// Applies the two independent consents to every lever — the ONE consent
+/// surface.
+///
+/// ⛔ TWO CONSENTS, AND NEITHER EVER WRITES THE OTHER. [telemetryConsent] is the
+/// player's own *Share usage data* answer, whose SOLE writer is the settings
+/// switch; it drives analytics STORAGE, both collection toggles and the
+/// [analytics] global. [adConsentGranted] is what UMP resolved at launch; it
+/// drives the three AD signals and nothing else. [attGranted] is Apple's
+/// tracking permission and narrows the ad signals further on iOS.
+///
+/// ⛔ UMP MUST NEVER WRITE THE TELEMETRY FIELD, AND THAT IS A PUBLISHED
+/// COMMITMENT RATHER THAN A PREFERENCE. The live policy at
+/// `sudoku-b934f.web.app` states, in its Killer Sudoku fence, that analytics and
+/// crash reporting are off by default, that nothing is collected unless the
+/// player turns on *Share usage data* under Settings > Privacy, and that
+/// "turning it off again stops collection". A UMP form asks about ADVERTISING,
+/// so completing one is not a request for analytics.
+///
+/// ⚠️ AND THE COUPLING WOULD BREAK IN BOTH DIRECTIONS, NOT ONE. Outside the EEA
+/// the UMP status is `ConsentStatus.notRequired`, NOT `obtained` — so a
+/// UMP-written telemetry field would flip an opted-IN non-EEA player OFF on
+/// every launch, while an EEA player who completed the ad form would be flipped
+/// ON after explicitly declining. `docs/consent_layer_prediction.md`'s D6
+/// predicted the coupled shape and is recorded FALSIFIED for exactly this
+/// reason; it was not coded around.
+///
+/// ⛔ THE PORT SOURCE IS NOT A GUIDE ON THIS POINT. Splendid has no app-owned
+/// telemetry switch at all — UMP is its only consent source, so one bool is
+/// coherent there and is not coherent here.
+///
+/// ⛔ FOUR LEVERS, AND (b) IS NOT REDUNDANT WITH (a). The global swap silences
+/// OUR call sites and nothing else; the native SDK auto-collects `first_open`,
+/// `session_start` and `app_update` with no Dart involvement, and only
+/// `setAnalyticsCollectionEnabled` stops those. Fail-closed needs (a) AND (b) —
+/// dropping either leaves a hole the other cannot cover.
+///
+/// ⛔ LEVER (d) IS `setConsent`, AND IT RUNS **FIRST** — BEFORE BOTH COLLECTION
+/// TOGGLES, NEVER APPENDED AFTER THEM. That ordering is the port source's rule
+/// (setConsent -> collection toggles -> global assign) and appending would
+/// invert it silently. `consent_layer_test.dart` asserts it by captured call
+/// SEQUENCE, not by the lines appearing in order.
+///
+/// ⚠️ POLICY, UNRESOLVED AND INHERITED: gating Crashlytics (lever c) on
+/// telemetry consent may be over-tight — crash telemetry can often stand on
+/// legitimate interest, independently of analytics consent. Held FAIL-CLOSED,
+/// matching the port source. To flip it, change the ONE crashlytics gate below
+/// to `!kDebugMode` alone; because launch, the ATT upgrade and the settings
+/// revoke all route through here, that single edit moves them together.
 ///
 /// ⛔ CALL ONLY WITH FIREBASE INITIALIZED. Both `.instance` reads below throw if
-/// `Firebase.initializeApp` has not completed — which is why H4 calls this from
-/// inside main()'s `if (firebaseReady)` block and nowhere above it.
-Future<void> applyTelemetryConsent(bool granted) async {
-  final fa = FirebaseAnalytics.instance;
+/// `Firebase.initializeApp` has not completed — which is why `main()` calls this
+/// only from inside its `firebaseReady` guards.
+///
+/// [analyticsOverride] and [crashlyticsOverride] exist ONLY so the lever
+/// ORDERING is testable — no Firebase app exists under `flutter_test`, so the
+/// `.instance` reads throw there and the sequence would otherwise be
+/// unobservable. Production passes neither and gets the real SDKs. Same idiom,
+/// and same reason, as `restoreAppearance`'s and `initTelemetry`'s `load`.
+Future<void> applyConsent({
+  required bool telemetryConsent,
+  required bool adConsentGranted,
+  required bool attGranted,
+  FirebaseAnalytics? analyticsOverride,
+  FirebaseCrashlytics? crashlyticsOverride,
+}) async {
+  final fa = analyticsOverride ?? FirebaseAnalytics.instance;
+  final fc = crashlyticsOverride ?? FirebaseCrashlytics.instance;
 
-  // ── LEVER (d) GOES HERE ────────────────────────────────────────────────────
-  // `await fa.setConsent(...)` plus the ad-personalization value, when the
-  // AdMob/UMP rung lands. BEFORE the two toggles below, not after — see the doc
-  // comment. Nothing is stubbed here on purpose: an empty call with invented
-  // arguments would look wired while signalling the wrong thing.
+  // Hoisted so lever (d) and [adPersonalizationAllowed] are fed by ONE
+  // expression and cannot drift apart.
+  final adPersonalization = adConsentGranted && attGranted;
+
+  // Lever (d) — Google Consent Mode. FIRST, before the toggles; see the doc
+  // comment. Always called, granted OR denied: a denied state sends cookieless
+  // pings, which is the point. The three Web-only params
+  // (functionality/personalization/security storage) are omitted — no-ops on
+  // iOS and Android.
+  //
+  // ⛔ NOTE WHICH BOOL FEEDS WHICH KEY. `analyticsStorage` follows the TELEMETRY
+  // consent; the three ad keys follow the AD consent. That split IS model (A),
+  // and collapsing it back to one bool is the coupling the doc comment above
+  // rules out.
+  await fa.setConsent(
+    analyticsStorageConsentGranted: telemetryConsent,
+    adStorageConsentGranted: adConsentGranted,
+    adUserDataConsentGranted: adPersonalization,
+    adPersonalizationSignalsConsentGranted: adPersonalization,
+  );
 
   // Lever (c) — Crashlytics collection. See the POLICY note above.
-  await FirebaseCrashlytics.instance
-      .setCrashlyticsCollectionEnabled(!kDebugMode && granted);
+  await fc.setCrashlyticsCollectionEnabled(!kDebugMode && telemetryConsent);
 
   // Lever (b) — analytics collection. This is the one that reaches the SDK's
   // own auto-collected events; (a) below cannot.
-  await fa.setAnalyticsCollectionEnabled(!kDebugMode && granted);
+  await fa.setAnalyticsCollectionEnabled(!kDebugMode && telemetryConsent);
 
   // Lever (a) — the global the event sites read.
   //
-  // ⚠️ ASSIGNED LAST, AND THE RESULTING ASYMMETRY IS DELIBERATE RATHER THAN AN
-  // OVERSIGHT: at LAUNCH a throw above leaves the global at its fail-closed
-  // seed, which is correct; on a REVOKE a throw above leaves it STALE at the
-  // previous value. The port source carries the identical asymmetry, and
-  // reordering to fix the revoke case would break the launch case instead.
-  analytics =
-      granted ? FirebaseAnalyticsService(fa) : const NoopAnalyticsService();
+  // ⚠️ ASSIGNED AFTER THE AWAITS, AND THE RESULTING ASYMMETRY IS DELIBERATE
+  // RATHER THAN AN OVERSIGHT: at LAUNCH a throw above leaves the global at its
+  // fail-closed seed, which is correct; on a REVOKE a throw above leaves it
+  // STALE at the previous value. The port source carries the identical
+  // asymmetry, and reordering to fix the revoke case would break the launch
+  // case instead.
+  analytics = telemetryConsent
+      ? FirebaseAnalyticsService(fa)
+      : const NoopAnalyticsService();
+
+  // The retained inputs — see their declarations. Written here so a throw above
+  // leaves them at the PREVIOUS applied values rather than at inputs that never
+  // took effect.
+  _lastTelemetryConsent = telemetryConsent;
+  _lastAdConsentGranted = adConsentGranted;
+  _lastAttGranted = attGranted;
+
+  // ⛔ LAST, AFTER THE GLOBAL — the ordering rule's closing clause. The ad layer
+  // reads [adPersonalizationAllowed], and it inherits lever (a)'s last-write
+  // property exactly: fail-closed at launch, stale on a revoke that throws.
+  _adPersonalizationAllowed = adPersonalization;
 }

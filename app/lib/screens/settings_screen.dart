@@ -426,10 +426,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// ⚠️ IT IS ALSO WHAT LETS THE WIDGET TESTS TAP THIS ROW AT ALL — no Firebase
   /// app exists under `flutter_test`. That is a consequence of the guard, never
   /// its justification: the production reason above stands on its own.
+  ///
+  /// ⛔ THIS SWITCH IS THE SOLE WRITER OF THE TELEMETRY CONSENT, AND IT RESOLVES
+  /// NO AD CONSENT OF ITS OWN. The two ad values are read back from the gate's
+  /// retained inputs, so changing the telemetry answer PRESERVES whatever UMP
+  /// and ATT resolved at launch instead of re-running a UMP round trip from a
+  /// settings tap. Re-resolving here would put a network fetch behind a toggle
+  /// and would let a settings action silently change the AD consent too.
   Future<void> _onTelemetryConsentChanged(GameSettings s, bool granted) async {
     await _update(s.copyWith(telemetryConsent: granted));
     try {
-      await applyTelemetryConsent(granted);
+      await applyConsent(
+        telemetryConsent: granted,
+        adConsentGranted: lastAdConsentGranted,
+        attGranted: lastAttGranted,
+      );
     } catch (error, stackTrace) {
       debugPrint('Telemetry consent apply failed (non-fatal): '
           '$error\n$stackTrace');
@@ -677,9 +688,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // shipping to the EEA still needs UMP before submission.
           //
           // ⭐ WHAT IT IS: the one surface that decides whether telemetry
-          // collects at all, using only what Killer has today. When UMP lands
-          // it becomes the AUTHORITY feeding this same value, and the gate
-          // (`applyTelemetryConsent`) does not move.
+          // collects at all, and the SOLE writer of the stored flag.
+          //
+          // ⚠️ THIS CLAUSE READ "When UMP lands it becomes the AUTHORITY
+          // feeding this same value", AND UMP LANDING FALSIFIED IT. UMP resolves
+          // the AD consent and never writes this field: outside the EEA its
+          // status is `notRequired` rather than `obtained`, so letting it write
+          // here would switch an opted-in player off on every launch, and an EEA
+          // player who completed the ad form on. The gate did move — it is
+          // `applyConsent` now — but it takes the two consents SEPARATELY.
           //
           // ⛔ UNGATED ON SIGN-IN STATE, matching `Log out` and `Delete Account`
           // directly above. The preference is device-global, so an identity

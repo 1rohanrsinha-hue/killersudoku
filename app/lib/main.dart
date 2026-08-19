@@ -12,8 +12,20 @@ import 'package:firebase_core/firebase_core.dart';
 //
 // ⚠️ `kProfileMode` JOINED IT AT H4 for the same reason — it is the gate on the
 // `traffic_type` marker, and it does not come through material.dart either.
-import 'package:flutter/foundation.dart' show kDebugMode, kProfileMode;
+//
+// ⚠️ `defaultTargetPlatform` and `TargetPlatform` JOINED AT H2 COMMIT 2, for the
+// third time for the same reason: ATT is iOS-only and the ad-consent default is
+// platform-dependent, and neither name comes through material.dart.
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kDebugMode, kProfileMode, TargetPlatform;
 import 'package:flutter/material.dart';
+// ⛔ UMP LIVES INSIDE `google_mobile_ads`, WHICH IS WHY A CONSENT COMMIT IMPORTS
+// AN ADS PACKAGE AND CONSTRUCTS NO AD. `ConsentInformation`, `ConsentForm` and
+// `ConsentStatus` ship in it; the `Google-Mobile-Ads-SDK` pod carries
+// `GoogleUserMessagingPlatform` as its own dependency. Nothing in this commit
+// builds a banner, an interstitial or an ad service — that is commit 3.
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 
 import 'analytics/analytics_service.dart';
 import 'analytics/crash_reporting.dart';
@@ -38,9 +50,13 @@ import 'settings/game_settings_store.dart';
 //
 // ✅ HERE NOW (the auth rung, A1): the Firebase init, the debug-only emulator
 // attach, and initAuthState() — each ported with its guards intact.
-// ⛔ STILL NOT HERE: UMP consent, Crashlytics/Analytics, the ATT prompt and
-// AdMob init. All four are monetisation, all one later chunk, each with its own
-// decisions.
+// ✅ AND SINCE H4/H5: Crashlytics/Analytics, via initTelemetry().
+// ✅ AND SINCE H2 COMMIT 2: UMP consent resolution and the post-first-frame ATT
+// prompt.
+// ⛔ STILL NOT HERE: AdMob SDK init and the `ads` global — commit 3. ⚠️ THIS
+// BULLET READ "STILL NOT HERE: UMP consent, Crashlytics/Analytics, the ATT
+// prompt and AdMob init. All four are monetisation": three of those four have
+// since landed, so only the ad init remains.
 // ⛔ AND THE AUDIO SESSION IS NOT A PENDING ITEM AT ALL — it is CUT. The audio
 // context rides on the play() call (game_screen.dart), so no pre-runApp session
 // step is owed; adding one would be the unbounded-await hazard below, which is
@@ -157,6 +173,76 @@ Future<void> main() async {
   // firebaseReady since authStateChanges() throws if Firebase never initialized.
   if (firebaseReady) initAuthState();
 
+  // ── AD CONSENT (UMP) — H2 commit 2 ─────────────────────────────────────────
+  //
+  // ⛔ THESE TWO RESOLVE THE **AD** CONSENT AND NOTHING ELSE. They never touch
+  // the stored `telemetryConsent` field, whose sole writer is the settings
+  // switch — see `applyConsent`'s doc comment for why coupling them would break
+  // in both directions and would contradict the published privacy policy.
+  //
+  // ⛔ DECLARED OUTSIDE AND BEFORE THE TRY, so a throw or a timeout inside
+  // resolution leaves the FAIL-CLOSED value standing rather than an unassigned
+  // variable. `attGranted` starts true off iOS because ATT does not exist
+  // there; only iOS narrows ad personalization on it.
+  var adConsentGranted = false;
+  var attGranted = defaultTargetPlatform != TargetPlatform.iOS;
+
+  // ⛔ A FOURTH `firebaseReady`-GUARDED STATEMENT, NOT A BRACE WRAPPED ROUND THE
+  // OTHER THREE. This file's shape is separate guarded statements — the init
+  // above, `initAuthState`, `initTelemetry` below — and the port source's single
+  // `if (firebaseReady) { ... }` block is not copied, because doing so would
+  // re-indent and re-scope three working blocks to add one.
+  //
+  // ⚠️ BEFORE `initTelemetry`, WHICH IS FORCED RATHER THAN STYLISTIC: the
+  // resolved bool is an INPUT to it.
+  if (firebaseReady) {
+    try {
+      final params = ConsentRequestParameters(
+        // Debug-only: force the EEA form so the flow can be exercised at all. It
+        // applies only to a REGISTERED test device — UMP prints the device's
+        // hashed id to the log on first run, and it goes in `testIdentifiers`.
+        // Empty until then; an invented id does nothing.
+        consentDebugSettings: kDebugMode
+            ? ConsentDebugSettings(
+                debugGeography: DebugGeography.debugGeographyEea,
+                testIdentifiers: const [],
+              )
+            : null,
+      );
+      // `requestConsentInfoUpdate` is callback-based; bridge it to a Future so
+      // it can be bounded. Both listeners are guarded against double-completion.
+      final completer = Completer<void>();
+      ConsentInformation.instance.requestConsentInfoUpdate(
+        params,
+        () {
+          if (!completer.isCompleted) completer.complete();
+        },
+        (FormError error) {
+          if (!completer.isCompleted) completer.completeError(error);
+        },
+      );
+      await completer.future.timeout(kConsentTimeout);
+      await ConsentForm.loadAndShowConsentFormIfRequired((FormError? error) {
+        if (error != null) {
+          debugPrint('UMP consent form dismissed with error: ${error.message}');
+        }
+      });
+      final status = await ConsentInformation.instance.getConsentStatus();
+      // ⚠️ `obtained` ONLY. `notRequired` is the normal state outside the EEA and
+      // is deliberately NOT read as a grant here — this bool gates ad
+      // personalization, where fail-closed is the safe direction. It is also
+      // exactly why this value must not be written into `telemetryConsent`,
+      // which would then read false for most of the world.
+      adConsentGranted = status == ConsentStatus.obtained;
+    } catch (error, stackTrace) {
+      // Fail closed: `adConsentGranted` stays false. Its own message, distinct
+      // from the telemetry catch below, so a UMP failure and a telemetry-init
+      // failure are never confused in one launch log.
+      debugPrint('UMP consent resolution failed (non-fatal, fail-closed): '
+          '$error\n$stackTrace');
+    }
+  }
+
   // ── TELEMETRY (H4) ─────────────────────────────────────────────────────────
   //
   // ⛔ GUARDED ON `firebaseReady` FOR THE SAME REASON `initAuthState` IS.
@@ -169,7 +255,52 @@ Future<void> main() async {
   // source's own position for this block, and it is not arbitrary: nothing
   // above reads telemetry, and `restoreAppearance` stays the LAST thing before
   // first frame.
-  if (firebaseReady) await initTelemetry();
+  //
+  // ⚠️ IT STILL READS THE STORED TELEMETRY FLAG ITSELF. The two values threaded
+  // in are the AD consent, which it does not store and does not decide.
+  if (firebaseReady) {
+    await initTelemetry(
+      adConsentGranted: adConsentGranted,
+      attGranted: attGranted,
+    );
+  }
+
+  // ── ATT — PHASE 2, iOS ONLY, AFTER THE FIRST FRAME ─────────────────────────
+  //
+  // ⛔ IT CANNOT RUN INLINE HERE, AND THAT IS AN OS CONSTRAINT RATHER THAN A
+  // PREFERENCE: ATT no-ops if the app is not yet active, so a request issued
+  // before `runApp` silently returns without ever showing a prompt. Registering
+  // a post-frame callback is what makes it reachable at all.
+  //
+  // ⚠️ ATT ALSO NO-OPS SILENTLY UNTIL `NSUserTrackingUsageDescription` IS IN
+  // Info.plist, AND APPLE REJECTS THE BUILD WITHOUT IT. That key is a separate
+  // follow-up, so device ATT verification is pending it — nothing here proves a
+  // real prompt appears.
+  //
+  // On a grant, re-apply so ad personalization upgrades this session rather than
+  // at the next launch. The telemetry answer is read back from the gate's own
+  // retained value: this callback changes ATT and must not re-read settings.
+  if (firebaseReady && defaultTargetPlatform == TargetPlatform.iOS) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final status =
+            await AppTrackingTransparency.requestTrackingAuthorization();
+        if (status != TrackingStatus.authorized) return;
+        attGranted = true;
+        await applyConsent(
+          telemetryConsent: lastTelemetryConsent,
+          adConsentGranted: adConsentGranted,
+          attGranted: attGranted,
+        );
+      } catch (error, stackTrace) {
+        // Non-fatal and its own message, matching every other step of this
+        // sequence. A failed ATT read leaves `attGranted` false, which is the
+        // fail-closed direction for ad personalization.
+        debugPrint('ATT request failed (non-fatal, fail-closed): '
+            '$error\n$stackTrace');
+      }
+    });
+  }
 
   // The one await before first frame. See restoreAppearance for why it is
   // BOUNDED here and is not in the port source.
@@ -194,6 +325,22 @@ Future<void> main() async {
 /// one is a local `shared_preferences` read. Splendid bounds its own at the same
 /// 5 s for the same reason.
 const kEmulatorAttachTimeout = Duration(seconds: 5);
+
+/// How long the UMP consent-info round trip may take before `main()` gives up
+/// on it and proceeds fail-closed.
+///
+/// ⛔ IT MUST BOUND THAT await. `requestConsentInfoUpdate` fetches over the
+/// NETWORK and can HANG rather than throw when unreachable — and this runs
+/// before `runApp`, so an unbounded await here is the documented
+/// black-screen-before-first-frame hazard, the same shape as the emulator
+/// attach. On timeout the consent stays false and the app launches, which also
+/// honours "ads must never block or degrade play" when offline.
+///
+/// ⚠️ 5 s, MATCHING [kEmulatorAttachTimeout] AND NOT [kAppearanceRestoreTimeout]
+/// — this file's rule is that the KIND of call decides the bound, and this one
+/// crosses a network round trip. Splendid bounds its own UMP fetch at the same
+/// 5 s for the same reason.
+const kConsentTimeout = Duration(seconds: 5);
 
 /// How long a pre-`runApp` `shared_preferences` read is allowed to take.
 ///
@@ -329,10 +476,19 @@ Future<void> restoreAppearance({
 /// `Firebase.initializeApp` is still unbounded and is deliberately untouched
 /// here — pre-existing, and its own decision.)
 ///
+/// ⛔ IT READS THE TELEMETRY CONSENT AND IS **HANDED** THE AD CONSENT, AND THAT
+/// ASYMMETRY IS THE WHOLE CONSENT MODEL IN ONE SIGNATURE. The telemetry answer
+/// is durable and lives in `shared_preferences`, so this function loads it.
+/// [adConsentGranted] and [attGranted] are resolved per launch by UMP and ATT in
+/// `main()`, are not persisted here, and are never written into the stored
+/// telemetry field. See `applyConsent`'s doc comment.
+///
 /// [load] exists ONLY so the failure paths are testable — a wedged prefs read
 /// and a throwing one are not otherwise reachable on demand. Production passes
 /// nothing and gets the real store.
 Future<void> initTelemetry({
+  required bool adConsentGranted,
+  required bool attGranted,
   Future<GameSettings> Function()? load,
 }) async {
   try {
@@ -364,8 +520,11 @@ Future<void> initTelemetry({
       kAppearanceRestoreTimeout,
     );
 
-    await applyTelemetryConsent(settings.telemetryConsent)
-        .timeout(kTelemetryInitTimeout);
+    await applyConsent(
+      telemetryConsent: settings.telemetryConsent,
+      adConsentGranted: adConsentGranted,
+      attGranted: attGranted,
+    ).timeout(kTelemetryInitTimeout);
   } catch (error, stackTrace) {
     debugPrint('Telemetry init failed (non-fatal): $error\n$stackTrace');
   }

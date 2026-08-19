@@ -6,8 +6,10 @@
 // a `main()` body. That is why the block is an extracted top-level function.
 //
 // ⛔ WHAT THIS FILE CAN AND CANNOT ESTABLISH, STATED UP FRONT SO A GREEN RUN IS
-// NOT OVER-READ. No Firebase app exists under `flutter_test`, so
-// `applyTelemetryConsent` ALWAYS throws here, at its first `.instance` read.
+// NOT OVER-READ. No Firebase app exists under `flutter_test`, so `applyConsent`
+// ALWAYS throws here, at its first `.instance` read — `initTelemetry` passes no
+// override, unlike `consent_layer_test.dart`, which is what makes THAT file able
+// to observe the levers and this one not.
 // Every test below therefore exercises a FAILING telemetry path. What they pin
 // is the property that actually matters at launch: **the block is reached, it
 // never propagates, and it never turns telemetry on.** They pin NOTHING about
@@ -49,6 +51,8 @@ void main() {
 
       var loadCalled = false;
       await initTelemetry(
+        adConsentGranted: false,
+        attGranted: false,
         load: () async {
           loadCalled = true;
           return const GameSettings(telemetryConsent: true);
@@ -74,6 +78,8 @@ void main() {
     test('⛔ it does not propagate, and telemetry stays off', () async {
       var loadCalled = false;
       await initTelemetry(
+        adConsentGranted: false,
+        attGranted: false,
         load: () async {
           loadCalled = true;
           throw StateError('the store is broken');
@@ -99,10 +105,14 @@ void main() {
       final never = Completer<GameSettings>();
       var loadCalled = false;
 
-      final pending = initTelemetry(load: () {
-        loadCalled = true;
-        return never.future;
-      });
+      final pending = initTelemetry(
+        adConsentGranted: false,
+        attGranted: false,
+        load: () {
+          loadCalled = true;
+          return never.future;
+        },
+      );
 
       // ⛔ A ZERO PUMP IS REQUIRED BEFORE THIS ASSERTION, AND THE REASON IS
       // WORTH KEEPING: `initTelemetry` suspends at its FIRST `await`
