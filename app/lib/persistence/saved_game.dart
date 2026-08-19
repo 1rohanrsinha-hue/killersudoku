@@ -62,10 +62,25 @@ class SavedGame {
     required this.hintsRemaining,
     required this.isReplay,
     required this.gameStarted,
+    // ⚠️ DEFAULTED, NOT `required`, AND THAT IS A DELIBERATE ASYMMETRY WITH
+    // EVERY OTHER FIELD HERE. The envelope gained this field BEFORE the
+    // gameplay that writes it: `GameScreen._persist` does not pass it yet, and
+    // making it required would have forced that screen into this commit. 0 is
+    // also exactly the decode default for a pre-v3 save, so an omitted argument
+    // and an old save reconstruct the same value rather than two different ones.
+    //
+    // ⏸ TIGHTEN TO `required` WHEN THE GRANT LANDS — once `_persist` passes it,
+    // the default stops protecting anything and starts hiding an omission.
+    this.hintsGranted = 0,
     required this.elapsedMs,
   });
 
   /// Version of THIS envelope's shape. Independent of the nested puzzle's.
+  ///
+  /// ⭐ 3 SINCE THE REWARDED-HINT RUNG — [hintsGranted] joined the envelope, so
+  /// the per-game cap on ad-granted hints survives a resume. Without persisting
+  /// it the cap would reset on every relaunch and a player could refill it by
+  /// backgrounding, which is the hole the cap exists to close.
   ///
   /// ⭐ 2 SINCE THE STATS RUNG — [isReplay] and [gameStarted] joined the
   /// envelope. ⛔ AND THE GATE IN [_decode] WAS RELAXED IN THE SAME CHANGE,
@@ -73,7 +88,11 @@ class SavedGame {
   /// so raising this number ALONE would have rejected every existing save
   /// before a single field was read, and `SavedGameStore.load` would then have
   /// removed the key. See [_decode].
-  static const int schemaVersion = 2;
+  ///
+  /// ⚠️ THE v3 BUMP NEEDED NO SUCH RELAXATION — it inherits the range gate the
+  /// stats rung installed, so a v1 or v2 save still decodes. What it adds is one
+  /// more version-branched default in [_decode], following that rung's shape.
+  static const int schemaVersion = 3;
 
   /// The pristine served puzzle: geometry, cages, the givens board, the
   /// solution. Never mutated by play — [board] carries what the player did.
@@ -100,6 +119,25 @@ class SavedGame {
   final bool paused;
   final int mistakeCount;
   final int hintsRemaining;
+
+  /// Rewarded-ad hints GRANTED this game — the anti-farm counter, not a budget.
+  ///
+  /// ⛔ IT COUNTS UP AND IS NEVER SPENT, WHICH IS WHAT MAKES IT DIFFERENT FROM
+  /// [hintsRemaining]. That field is a balance the player draws down; this one
+  /// is a tally of how many the ad path has added, and it only ever rises. The
+  /// per-game ceiling is checked against THIS value, so spending a granted hint
+  /// does not buy another grant.
+  ///
+  /// ⛔ IT IS PERSISTED FOR ONE REASON: A CAP THAT RESET ON RESUME WOULD NOT BE
+  /// A CAP. Left in memory only, a player could background the app and reopen it
+  /// to refill the allowance indefinitely. That is why adding it is a schema
+  /// change rather than a screen-local field.
+  ///
+  /// ⚠️ ITS WRITER DOES NOT EXIST YET. `GameScreen._persist` does not pass this
+  /// and `_restoreFromSnapshot` does not read it; both land with the gameplay
+  /// wiring. Until then every save carries the constructor default, 0 — which is
+  /// also what a pre-v3 save decodes to, so the two paths agree.
+  final int hintsGranted;
 
   /// True when this run MAY NOT SET A BEST TIME — a replay OR a reset.
   ///
@@ -172,6 +210,7 @@ class SavedGame {
         'paused': paused,
         'mistakeCount': mistakeCount,
         'hintsRemaining': hintsRemaining,
+        'hintsGranted': hintsGranted,
         'isReplay': isReplay,
         'gameStarted': gameStarted,
         'elapsedMs': elapsedMs,
@@ -274,6 +313,22 @@ class SavedGame {
       // alone cannot tell an old save from a damaged new one.
       isReplay: version >= 2 ? _requireBool(json, 'isReplay') : false,
       gameStarted: version >= 2 ? _requireBool(json, 'gameStarted') : true,
+      // ── THE FIELD THE REWARDED-HINT RUNG ADDED, DECODED BY VERSION ─────────
+      //
+      // ⛔ THE SAME SHAPE AS THE TWO ABOVE, AND FOR THE SAME REASONS. A pre-v3
+      // save gets 0, which is the honest reconstruction rather than a guess: no
+      // save written before this version could have granted a rewarded hint,
+      // because nothing could grant one. So an old game resumes with a FULL cap
+      // — correct, and not farmable.
+      //
+      // ⛔ AT v3 IT IS REQUIRED and goes through the THROWING `_requireInt`, so
+      // a corrupt NEW save that lost the key — or carries a string, a null or a
+      // double — fails loudly instead of quietly reading as a game with no
+      // grants and a full allowance. **That asymmetry is the point of gating on
+      // the version rather than on key-absence**, exactly as the stats rung's
+      // note above says: absence alone cannot tell an old save from a damaged
+      // new one.
+      hintsGranted: version >= 3 ? _requireInt(json, 'hintsGranted') : 0,
       elapsedMs: _requireInt(json, 'elapsedMs'),
     );
   }

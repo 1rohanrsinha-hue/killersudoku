@@ -165,5 +165,13 @@ SavedGame fixtureSavedGame(GridConfig config) => SavedGame(
       // visible.
       isReplay: true,
       gameStarted: false,
+      // ⛔ NON-ZERO, AND DISTINCT FROM EVERY OTHER COUNTER HERE. Zero is both the
+      // field's own default AND the v1/v2 decode fallback, so a zero fixture
+      // would round-trip identically whether the v3 decode read the stored key
+      // or silently took the older path — the same trap the `isReplay` /
+      // `gameStarted` note above records. 3 also differs from `mistakeCount` (2)
+      // and `hintsRemaining` (1), so a decode that crossed two int fields is
+      // visible rather than coincidentally green.
+      hintsGranted: 3,
       elapsedMs: 754321,
     );

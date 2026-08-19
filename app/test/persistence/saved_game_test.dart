@@ -277,6 +277,165 @@ void main() {
     });
   });
 
+  // ═════════════════════════════════════════════════════════════════════════
+  // S5/S6/S7 — the v3 bump and the persisted `hintsGranted`, scoring
+  // docs/rewarded_lifecycle_prediction.md.
+  //
+  // ⛔ WHY THE FIELD IS PERSISTED AT ALL: the rewarded-hint cap is meaningless
+  // if it resets on resume — a player could background-and-reopen to refill it.
+  // The counter therefore has to survive the envelope, which is what makes this
+  // a schema change rather than a screen-local field.
+  //
+  // ⚠️ NO GAMEPLAY IS EXERCISED HERE, DELIBERATELY. This is the envelope only:
+  // `_persist` does not yet write the field and `_restoreFromSnapshot` does not
+  // yet read it. Those land with the gameplay wiring, and a test asserting them
+  // now would be asserting against code that does not exist.
+  group('S5 - the v3 envelope round-trips hintsGranted element-wise', () {
+    test('a NON-ZERO hintsGranted survives a real encode/decode boundary', () {
+      final original = fixtureSavedGame(config);
+      // ⛔ THE PRECONDITION IS THE BAR'S OWN CLAUSE, NOT DECORATION. A zero
+      // fixture round-trips through a field that was never written, so S5
+      // requires the value to be non-zero before the assertion below means
+      // anything.
+      expect(original.hintsGranted, isNot(0),
+          reason: 'fixture guard: a zero value would round-trip vacuously');
+
+      final restored = roundTrip(original);
+      expect(restored.hintsGranted, original.hintsGranted);
+      expect(restored.hintsGranted, 3);
+    });
+
+    test('and the neighbouring fields are undisturbed by the bump', () {
+      // Guards a bump that reaches the new field by disturbing the map around
+      // it — an int written into the wrong key, or a cage list dropped while
+      // the envelope grew.
+      final original = fixtureSavedGame(config);
+      final restored = roundTrip(original);
+
+      expect(restored.hintsRemaining, original.hintsRemaining,
+          reason: 'the adjacent counter must not be crossed with the new one');
+      expect(restored.hintsRemaining, 1);
+      expect(restored.mistakeCount, 2);
+      expect(restored.elapsedMs, 754321);
+
+      // The cage-carrying half of the envelope, which the bump also must not
+      // disturb — R2's subject, re-checked at the new version.
+      expect(restored.puzzle.cages.length, original.puzzle.cages.length);
+      expect(restored.puzzle.cages.length, 4);
+      for (int i = 0; i < original.puzzle.cages.length; i++) {
+        expect(restored.puzzle.cages[i].sum, original.puzzle.cages[i].sum,
+            reason: 'cage $i sum');
+        expect(restored.puzzle.cages[i].cells, original.puzzle.cages[i].cells,
+            reason: 'cage $i cells');
+      }
+    });
+
+    test('the envelope writes version 3', () {
+      expect(SavedGame.schemaVersion, 3);
+      expect(fixtureSavedGame(config).toJson()['v'], 3);
+    });
+  });
+
+  group('S6 - a pre-v3 save decodes with hintsGranted defaulted, not rejected',
+      () {
+    /// A genuine pre-bump shape: the current envelope renumbered and with the
+    /// key that did not exist at that version stripped back out.
+    Map<String, dynamic> preV3Json(int version) {
+      final json = jsonDecode(jsonEncode(fixtureSavedGame(config).toJson()))
+          as Map<String, dynamic>;
+      json['v'] = version;
+      json.remove('hintsGranted');
+      if (version < 2) {
+        json.remove('isReplay');
+        json.remove('gameStarted');
+      }
+      return json;
+    }
+
+    test('a v2 envelope with hintsGranted ABSENT decodes, defaulting to 0', () {
+      final restored = SavedGame.fromJson(preV3Json(2));
+
+      expect(restored, isNotNull,
+          reason: 'a pre-bump save must survive the bump, not be discarded and '
+              'then removed by SavedGameStore.load');
+      expect(restored!.hintsGranted, 0,
+          reason: 'a v2 save could not have granted a rewarded hint, so 0 is a '
+              'reconstruction rather than a guess');
+    });
+
+    test('a v1 envelope does the same, alongside its own two defaults', () {
+      final restored = SavedGame.fromJson(preV3Json(1));
+
+      expect(restored, isNotNull);
+      expect(restored!.hintsGranted, 0);
+      // The v1 pair still resolves as ENV pins it — the new default must not
+      // have disturbed the older migration.
+      expect(restored.isReplay, isFalse);
+      expect(restored.gameStarted, isTrue);
+    });
+
+    test('a pre-v3 envelope keeps every OTHER field', () {
+      // Guards a migration that reaches the default by abandoning the rest of
+      // the decode — which would pass the cases above and lose the game.
+      final restored = SavedGame.fromJson(preV3Json(2))!;
+
+      expect(restored.mistakeCount, 2);
+      expect(restored.hintsRemaining, 1);
+      expect(restored.elapsedMs, 754321);
+      expect(restored.paused, isTrue);
+      expect(restored.difficulty, Difficulty.medium);
+      expect(restored.puzzle.cages.length, 4, reason: 'the cages came too');
+    });
+
+    test('a resumed pre-v3 game therefore starts with a FULL cap', () {
+      // The point of the default, stated as a behaviour rather than a number:
+      // zero granted means nothing has been spent against the per-game ceiling,
+      // so an old save cannot arrive pre-capped and cannot arrive farmable.
+      expect(SavedGame.fromJson(preV3Json(2))!.hintsGranted, 0);
+    });
+  });
+
+  group('S7 - a malformed hintsGranted is rejected, never coerced', () {
+    /// A CURRENT-version envelope with the key replaced by a bad value, so the
+    /// v3 branch is the one under test rather than the migration path.
+    Map<String, dynamic> withHintsGranted(Object? value) {
+      final json = jsonDecode(jsonEncode(fixtureSavedGame(config).toJson()))
+          as Map<String, dynamic>;
+      json['hintsGranted'] = value;
+      return json;
+    }
+
+    test('precondition: the same blob decodes when the value is a real int',
+        () {
+      // ⛔ THE NON-VACUITY GUARD. Without it every case below would pass on a
+      // decode that rejected the blob for some unrelated reason.
+      final ok = SavedGame.fromJson(withHintsGranted(3));
+      expect(ok, isNotNull);
+      expect(ok!.hintsGranted, 3);
+    });
+
+    test('a STRING "2" is discarded, not parsed', () {
+      expect(SavedGame.fromJson(withHintsGranted('2')), isNull,
+          reason: 'a numeric-looking string must not be coerced to 2');
+    });
+
+    test('a MAP is discarded', () {
+      expect(SavedGame.fromJson(withHintsGranted(<String, dynamic>{'n': 2})),
+          isNull);
+    });
+
+    test('a NULL is discarded, not read as 0', () {
+      // ⛔ THE CASE THE DEFAULT COULD SWALLOW. At v3 the key is required, so a
+      // null must fail loudly rather than fall through to the migration's 0 —
+      // otherwise a damaged new save would silently restore a full cap.
+      expect(SavedGame.fromJson(withHintsGranted(null)), isNull);
+    });
+
+    test('a DOUBLE is discarded — Dart ints and doubles are distinct here', () {
+      expect(SavedGame.fromJson(withHintsGranted(2.5)), isNull);
+    });
+  });
+
   group('R2 - the cages round-trip element-wise', () {
     test('the cage count survives', () {
       final original = fixtureSavedGame(config);
