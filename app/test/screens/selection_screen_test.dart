@@ -1255,6 +1255,7 @@ void main() {
         paused: true,
         mistakeCount: 1,
         hintsRemaining: 2,
+        hintsGranted: 0,
         // A save the shipped path would actually write: a game the player has
         // begun, on a board they had not already replayed.
         isReplay: false,

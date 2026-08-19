@@ -43,6 +43,10 @@ import 'package:killer_engine/engine.dart';
 // NEVER import firebase_analytics — the indirection exists so gameplay code has
 // exactly one thing to talk to, and so consent can be revoked in one place
 // rather than at four call sites (analytics_service.dart's header).
+// ⛔ THE `ads` GLOBAL ONLY — this screen builds no `AdRequest` and names no ad
+// unit id. Both of those live behind `AdService`, which is the seam's whole
+// point (`ad_service.dart`'s header: the interface IS the gate).
+import '../ads/ad_service.dart';
 import '../analytics/analytics_service.dart';
 import '../app_background.dart';
 import '../auth/user_scope.dart';
@@ -422,6 +426,46 @@ class _GameScreenState extends State<GameScreen>
   /// initializer has no `this`, so it cannot read `widget.hintBudget`.
   late int _hintsRemaining;
 
+  /// Rewarded-ad hints GRANTED this game — the anti-farm counter.
+  ///
+  /// ⛔ IT COUNTS UP AND IS NEVER SPENT, WHICH IS THE WHOLE DIFFERENCE FROM
+  /// [_hintsRemaining]. That one is a balance the player draws down; this is a
+  /// tally of how many the ad path has added. The per-game ceiling is checked
+  /// against THIS value, so spending a granted hint does not buy another grant.
+  ///
+  /// ⛔ IT IS SEEDED ON BOTH PATHS, AND THE SYMMETRY IS THE CORRECTNESS
+  /// PROPERTY. `_initFresh` sets 0; `_restoreFromSnapshot` takes the snapshot's.
+  /// Seeding only one would let a resume arrive with a cap that disagrees with
+  /// what the player actually spent — in the resume direction, a farmable one.
+  late int _hintsGranted;
+
+  /// The per-game ceiling on ad-granted hints.
+  ///
+  /// ⛔ WITHOUT IT THE OFFER IS UNLIMITED: nothing stops a player watching
+  /// rewarded ads back to back until the board is effectively solved for them,
+  /// which makes the hint budget — and the mistake limit it partners —
+  /// meaningless. 2 matches the port source.
+  ///
+  /// ⚠️ A NAMED CONST, NEVER A BARE LITERAL AT THE GATE. It is read at three
+  /// sites (the button's gate, the grant's re-check, and both preload gates), and
+  /// three literals would be three chances to disagree.
+  static const _kMaxRewardedHintsPerGame = 2;
+
+  /// True from just before a rewarded ad is handed to the SDK until it is off
+  /// screen.
+  ///
+  /// ⛔ DELIBERATELY NOT [_paused]. That flag drives the anti-cheat overlay and
+  /// blocks digit entry, neither of which belongs on a player who CHOSE to watch
+  /// an ad — they would come back to a "Tap to resume" wall they never asked
+  /// for. This one only freezes the clock.
+  ///
+  /// ⏸ ITS SECOND JOB IS NOT WIRED YET. On Android a fullscreen ad presents in
+  /// `google_mobile_ads`' own Activity, so `didChangeAppLifecycleState` fires
+  /// mid-ad and would read the ad as the player leaving. Guarding that handler on
+  /// this flag is the NEXT commit (bars L4/L5); this commit only freezes and
+  /// releases the clock around the ad.
+  bool _rewardedAdShowing = false;
+
   final List<_GameSnapshot> _undoStack = [];
   final List<_GameSnapshot> _redoStack = [];
 
@@ -549,6 +593,15 @@ class _GameScreenState extends State<GameScreen>
       duration: kWinConfettiDuration,
     );
     WidgetsBinding.instance.addObserver(this);
+    // ⛔ AFTER THE FRESH/RESTORE FORK, WHICH IS WHAT MAKES ONE CALL SITE
+    // CORRECT FOR BOTH. `_hintsGranted` is seeded by whichever branch ran, so
+    // the cap gate inside reads a real value — placed inside `_initFresh` it
+    // would miss the resume path, and inside `_restoreFromSnapshot` it would
+    // miss a fresh game.
+    //
+    // ⚠️ FIRE-AND-FORGET, LIKE EVERY OTHER AD CALL: loading is not showing, so
+    // this touches no ad-frequency rule, and nothing on screen waits for it.
+    _maybePreloadRewarded();
   }
 
   /// Seeds a FRESH game — everything the restore path takes from a snapshot
@@ -579,6 +632,10 @@ class _GameScreenState extends State<GameScreen>
     // field initializer cannot reach it — which is why [_hintsRemaining] is
     // `late`. Splendid seeds its equivalent in `_initFresh` for the same reason.
     _hintsRemaining = widget.hintBudget;
+    // ⛔ 0, AND THIS IS ONE HALF OF A PAIR. [_restoreFromSnapshot] seeds the
+    // same field from the snapshot; if either path is missed the cap and the
+    // counter disagree. A fresh game has been granted nothing.
+    _hintsGranted = 0;
 
     _stopwatch.start();
     _startTicker();
@@ -627,6 +684,12 @@ class _GameScreenState extends State<GameScreen>
     // ⛔ FROM THE SNAPSHOT, NEVER `widget.hintBudget` — a resumed game keeps the
     // budget it started with even if the settings screen has changed since.
     _hintsRemaining = snap.hintsRemaining;
+    // ⛔ THE OTHER HALF OF THE PAIR [_initFresh] SEEDS. This is what makes the
+    // cap unfarmable: without it a resume would arrive at 0 granted and the
+    // player could background-and-reopen to refill the allowance. A pre-v3 save
+    // decodes to 0 here, which is correct — nothing could have granted a hint
+    // before the field existed.
+    _hintsGranted = snap.hintsGranted;
     // ⛔ FROM THE SNAPSHOT, NOT FORCED — AND THIS LINE READ `_gameStarted = true`
     // UNTIL THE STATS RUNG. The forced value had a real reason, kept here
     // because it is what the honest restore now has to answer for: a restored
@@ -803,6 +866,117 @@ class _GameScreenState extends State<GameScreen>
     _stopwatch.start();
     _startTicker();
     setState(() => _paused = false);
+  }
+
+  /// Banks a rewarded ad, but only while one could still be spent.
+  ///
+  /// ⚠️ CAPPED-OUT GAMES SKIP THE REQUEST ENTIRELY — efficiency, not
+  /// correctness, since the button is greyed by the cap either way. It matters
+  /// most on the RESUME path: [_restoreFromSnapshot] can seed [_hintsGranted]
+  /// straight to the cap, so without this gate every resume of a maxed-out game
+  /// would bank an ad the player can never watch.
+  void _maybePreloadRewarded() {
+    if (_hintsGranted >= _kMaxRewardedHintsPerGame) return;
+    unawaited(ads.preloadRewarded());
+  }
+
+  /// The reward grant. Called ONLY from inside `onUserEarnedReward`.
+  ///
+  /// ⛔ NEVER ON SHOW, NEVER ON DISMISS, AND THAT IS ENFORCED BY THE SERVICE'S
+  /// OWN SHAPE RATHER THAN BY A GUARD HERE. `showRewardedIfReady` fires
+  /// `onEarned` only from `ad.show(onUserEarnedReward:)`, a separate native
+  /// event from dismissal — so a player who opens the ad and backs out early
+  /// earns nothing automatically. Moving this call to the dismiss path would
+  /// hand out the reward for closing the ad.
+  ///
+  /// ⛔ THE CAP IS RE-CHECKED HERE, WHERE THE COUNTER IS MUTATED, not only at
+  /// the button. Redundant with a disabled control and kept for the same reason
+  /// [_onHint] keeps its own `_hintsRemaining <= 0` guard: a ceiling belongs
+  /// where the state changes, not only where it is offered.
+  ///
+  /// ⛔ BOTH COUNTERS MOVE TOGETHER. [_hintsRemaining] is what the player can
+  /// spend; [_hintsGranted] is what keeps `hintsUsed` honest once the count can
+  /// exceed the budget. Incrementing one without the other silently breaks that
+  /// derivation in [_checkWin].
+  void _onRewardEarned() {
+    if (!mounted) return;
+    if (_hintsGranted >= _kMaxRewardedHintsPerGame) return;
+    setState(() {
+      _hintsRemaining++;
+      _hintsGranted++;
+    });
+    // The grant is progress worth surviving a kill — and [_persist]'s terminal
+    // guard already declines to write a finished game, so a grant on a live
+    // board is exactly what this should save.
+    _persist();
+  }
+
+  /// Freezes the clock, shows the banked rewarded ad, and re-banks after.
+  ///
+  /// ⛔ THE FREEZE HAPPENS BEFORE DISPATCH. The player is being shown an ad the
+  /// game offered; charging them elapsed time for taking it would penalise using
+  /// the feature, and best times are what that time feeds.
+  ///
+  /// ⛔ THE UNFREEZE CANNOT HANG OFF THIS await. `showRewardedIfReady` resolves
+  /// on DISPATCH — while the ad is still on screen — so resuming after the await
+  /// would resume mid-ad and defeat the whole point. It hangs off `onDismissed`
+  /// instead, with the false-return path below as the other release.
+  Future<void> _onWatchAdForHint() async {
+    if (_completed || _failed || _paused) return;
+    if (_hintsGranted >= _kMaxRewardedHintsPerGame) return;
+
+    // ⚠️ THE SAME THREE LINES [_stopClock] OPENS WITH, deliberately NOT a call
+    // to it: that method also flushes the final value into the notifier, which
+    // is a TERMINAL gesture. Here the clock is coming back.
+    _rewardedAdShowing = true;
+    _stopwatch.stop();
+    _ticker?.cancel();
+    _ticker = null;
+
+    final dispatched = await ads.showRewardedIfReady(
+      onEarned: _onRewardEarned,
+      // Fires on dismissal (reward earned OR bailed out early) and on
+      // failure-to-show. This is the real "the ad is off screen" moment.
+      onDismissed: _resumeAfterRewardedAd,
+    );
+    // ⛔ A FALSE RETURN MEANS NOTHING WAS DISPATCHED, so `onDismissed` will NEVER
+    // fire and the cleanup is ours — the service's interface says so explicitly.
+    // Without this the clock stays frozen forever on a no-ad-banked tap.
+    if (!dispatched) _resumeAfterRewardedAd();
+
+    // Re-bank regardless of whether a reward was earned: the ad is spent either
+    // way (one-shot). Skipped once the cap is reached — the last grant is the
+    // last, and banking one nobody can watch is a request for nothing.
+    _maybePreloadRewarded();
+  }
+
+  /// Releases the ad-only clock freeze.
+  ///
+  /// ⛔ THE CHECK-AND-CLEAR MUST STAY FIRST. It makes a second call a guaranteed
+  /// no-op, which matters because a rewarded ad has more than one way to end:
+  /// `onDismissed` and the false-return path can both reach here, and 5b adds a
+  /// third (the Android `resumed` backstop). Without it the second call would
+  /// restart an already-running stopwatch and leak a ticker.
+  ///
+  /// ⛔ AND IT YIELDS TO ANY LEGITIMATE CLOCK OWNER. A real pause keeps its
+  /// stopped stopwatch and a terminal state keeps its frozen final time;
+  /// restarting here would run the clock behind the pause overlay, or past the
+  /// end of a finished game.
+  ///
+  /// ⛔ THE RESTART GOES THROUGH [_startTicker] — NEVER A HAND-WRITTEN
+  /// `Timer.periodic`. The port source inlines one here whose body is
+  /// `setState(() {})`, which is exactly the whole-subtree per-second rebuild
+  /// [_onResume] refuses and this app's clock was built to avoid. Copying it
+  /// would reintroduce that on the rewarded path only — live, and invisible
+  /// until someone profiled a game that watched an ad.
+  void _resumeAfterRewardedAd() {
+    if (!_rewardedAdShowing) return;
+    _rewardedAdShowing = false;
+    if (!mounted) return;
+    if (_paused || _completed || _failed) return;
+    _stopwatch.start();
+    _startTicker();
+    setState(() {});
   }
 
   /// Zeroes the clock and starts it again — the REPLAY path's clock operation.
@@ -1185,7 +1359,13 @@ class _GameScreenState extends State<GameScreen>
     // ⚠️ CAPTURED WITH THE OTHERS AND FOR THE SAME REASON, even though only the
     // analytics call reads it: a field read after the gap describes whatever
     // the screen is doing THEN, not the game that was won.
-    final hintsUsed = widget.hintBudget - _hintsRemaining;
+    // ⛔ THE GRANT COUNT IS PART OF THE DERIVATION, AND OMITTING IT MAKES THIS
+    // NEGATIVE. `_hintsRemaining` can now exceed `widget.hintBudget` — a
+    // rewarded grant raises it — so the plain `budget - remaining` this line
+    // carried until the rewarded rung would log a negative `hintsUsed` for any
+    // player who watched an ad and did not spend the hint. Adding the grants
+    // back keeps the count what it claims to be: how many hints were consumed.
+    final hintsUsed = widget.hintBudget + _hintsGranted - _hintsRemaining;
 
     // ⛔ LOGGED IN THE SYNCHRONOUS PREFIX, BEFORE THE AWAIT, off the captured
     // locals. Putting it after would make the event depend on state the gap can
@@ -1959,6 +2139,11 @@ class _GameScreenState extends State<GameScreen>
           paused: _paused,
           mistakeCount: _mistakeCount,
           hintsRemaining: _hintsRemaining,
+          // ⛔ THE ANTI-FARM COUNTER RIDES THE SAVE, WHICH IS THE WHOLE REASON
+          // it is in the envelope at all. Left in memory a player could
+          // background and reopen to refill the allowance; persisted, the cap
+          // survives the resume that `_restoreFromSnapshot` seeds it back on.
+          hintsGranted: _hintsGranted,
           // ⭐ BOTH RIDE THE SAVE SO A RESUME IS HONEST ABOUT WHAT IT RESUMES:
           // whether this board was already a replay, and whether the player had
           // actually begun it. Neither is re-derivable from anything else in the
@@ -2501,6 +2686,19 @@ class _GameScreenState extends State<GameScreen>
                             _hintsRemaining <= 0)
                         ? null
                         : _onHint,
+                    // ⚠️ FOUR CONDITIONS, AND `ads.rewardedReady` IS THE ONE
+                    // THE OTHER BUTTONS HAVE NO ANALOGUE FOR: it is read live
+                    // off the service on every build, so the offer un-greys as
+                    // soon as an ad lands. `_onWatchAdForHint` re-checks the
+                    // rest itself — the button gate is not the handler gate.
+                    onWatchAd:
+                        (_completed ||
+                            _failed ||
+                            _paused ||
+                            _hintsGranted >= _kMaxRewardedHintsPerGame ||
+                            !ads.rewardedReady)
+                        ? null
+                        : _onWatchAdForHint,
                     notesMode: _notesMode,
                     onToggleNotes: () =>
                         setState(() => _notesMode = !_notesMode),
@@ -2553,6 +2751,7 @@ class _ControlRow extends StatelessWidget {
     required this.onRedo,
     required this.onErase,
     required this.onHint,
+    required this.onWatchAd,
     required this.notesMode,
     required this.onToggleNotes,
   });
@@ -2563,6 +2762,14 @@ class _ControlRow extends StatelessWidget {
   final VoidCallback? onRedo;
   final VoidCallback? onErase;
   final VoidCallback? onHint;
+
+  /// Null disables the rewarded-hint offer, and there are FOUR ways to be null:
+  /// no ad is banked, the per-game cap is spent, the game is over, or it is
+  /// paused. ⚠️ The no-ad-banked case is why the offer greys rather than
+  /// no-ops — a player who taps an opt-in offer and gets silence is worse off
+  /// than one who never saw it, which is exactly why the ad service exposes
+  /// `rewardedReady` at all.
+  final VoidCallback? onWatchAd;
 
   final bool notesMode;
   final VoidCallback onToggleNotes;
@@ -2622,11 +2829,25 @@ class _ControlRow extends StatelessWidget {
             child: NotesToggle(active: notesMode, onToggle: onToggleNotes),
           ),
         ),
-        // ⏸ Splendid's third slot on this row is its rewarded-ad "+1 Hint"
-        // control, which §8.1 excludes from the whole G3 chunk. The slot is kept
-        // EMPTY rather than removed so the row keeps its three-across geometry —
-        // and so this block keeps the height the board is sized against.
-        const Expanded(child: SizedBox.shrink()),
+        // ⭐ THE RESERVED SLOT, NOW FILLED. It read `const Expanded(child:
+        // SizedBox.shrink())` and was kept empty precisely so this control could
+        // land without moving anything: the row keeps its three-across geometry
+        // and this block keeps the height the board is sized against, so
+        // `kBoardSideAtSE` must not move. ⛔ If that gate goes red, the slot was
+        // widened rather than filled.
+        //
+        // ⚠️ A `ControlButton` LIKE ITS NEIGHBOURS, so the pair reads as a pair:
+        // enabled is derived purely from `onTap != null`, which is the same
+        // mechanism greying `Hint` beside it.
+        Expanded(
+          child: Center(
+            child: ControlButton(
+              icon: Icons.ondemand_video_outlined,
+              label: '+1 Hint',
+              onTap: onWatchAd,
+            ),
+          ),
+        ),
       ],
     );
     return Padding(

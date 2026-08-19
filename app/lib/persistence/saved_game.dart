@@ -62,16 +62,12 @@ class SavedGame {
     required this.hintsRemaining,
     required this.isReplay,
     required this.gameStarted,
-    // ⚠️ DEFAULTED, NOT `required`, AND THAT IS A DELIBERATE ASYMMETRY WITH
-    // EVERY OTHER FIELD HERE. The envelope gained this field BEFORE the
-    // gameplay that writes it: `GameScreen._persist` does not pass it yet, and
-    // making it required would have forced that screen into this commit. 0 is
-    // also exactly the decode default for a pre-v3 save, so an omitted argument
-    // and an old save reconstruct the same value rather than two different ones.
-    //
-    // ⏸ TIGHTEN TO `required` WHEN THE GRANT LANDS — once `_persist` passes it,
-    // the default stops protecting anything and starts hiding an omission.
-    this.hintsGranted = 0,
+    // ⭐ `required` SINCE THE GRANT LANDED. It shipped DEFAULTED for exactly one
+    // commit, because the envelope gained the field before the gameplay that
+    // writes it and a required param would have dragged `GameScreen` into that
+    // commit. `_persist` passes it now, so the default would only hide an
+    // omission — which is what its own marker said to do about it.
+    required this.hintsGranted,
     required this.elapsedMs,
   });
 
@@ -133,10 +129,11 @@ class SavedGame {
   /// to refill the allowance indefinitely. That is why adding it is a schema
   /// change rather than a screen-local field.
   ///
-  /// ⚠️ ITS WRITER DOES NOT EXIST YET. `GameScreen._persist` does not pass this
-  /// and `_restoreFromSnapshot` does not read it; both land with the gameplay
-  /// wiring. Until then every save carries the constructor default, 0 — which is
-  /// also what a pre-v3 save decodes to, so the two paths agree.
+  /// ⭐ WRITTEN AND READ AS OF THE GRANT. `GameScreen._persist` passes it and
+  /// `_restoreFromSnapshot` seeds it back, so the cap survives a resume — which
+  /// is the property the whole schema bump exists for. *(This read "ITS WRITER
+  /// DOES NOT EXIST YET" for the one commit between the envelope and the
+  /// gameplay.)*
   final int hintsGranted;
 
   /// True when this run MAY NOT SET A BEST TIME — a replay OR a reset.

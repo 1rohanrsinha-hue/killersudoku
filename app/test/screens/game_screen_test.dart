@@ -23,6 +23,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show StringCodec;
 import 'package:flutter_test/flutter_test.dart';
+// ⚠️ FOR THE `BannerAd` RETURN TYPE ON THE AD DOUBLE ONLY — no test builds one.
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:killer_app/ads/ad_service.dart';
 import 'package:killer_app/analytics/analytics_service.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/board/grid_colors.dart';
@@ -277,10 +280,15 @@ void main() {
       await tester.pumpWidget(host(config));
       expect(tester.getSize(find.byType(NumberPad)).height, 56,
           reason: 'the pad holds its height or the board grows');
-      // Four ControlButtons (Undo, Redo, Hint, Erase) plus one NotesToggle,
-      // each 40 high — the two rows that make the control block 96 with its
-      // padding.
-      expect(find.byType(ControlButton), findsNWidgets(4));
+      // ⭐ FIVE ControlButtons (Undo, Redo, Hint, Erase, +1 Hint) plus one
+      // NotesToggle, each 40 high — the two rows that make the control block 96
+      // with its padding. ⚠️ THIS READ `findsNWidgets(4)` UNTIL THE REWARDED
+      // RUNG FILLED THE RESERVED SLOT: the count moved because a real button
+      // replaced a `SizedBox.shrink()` that was always holding its place. The
+      // HEIGHT assertions below are what actually guard the board's size, and
+      // they are unchanged — which is the point of having filled a reserved slot
+      // rather than added a row.
+      expect(find.byType(ControlButton), findsNWidgets(5));
       expect(find.byType(NotesToggle), findsOneWidget);
       for (final w
           in tester.widgetList<ControlButton>(find.byType(ControlButton))) {
@@ -2599,6 +2607,7 @@ void main() {
         paused: paused,
         mistakeCount: produced.mistakeCount,
         hintsRemaining: produced.hintsRemaining,
+        hintsGranted: produced.hintsGranted,
         isReplay: produced.isReplay,
         gameStarted: produced.gameStarted,
         elapsedMs: elapsedMs,
@@ -2728,6 +2737,7 @@ void main() {
           paused: true,
           mistakeCount: hop1.mistakeCount,
           hintsRemaining: hop1.hintsRemaining,
+          hintsGranted: hop1.hintsGranted,
           isReplay: hop1.isReplay,
           gameStarted: hop1.gameStarted,
           elapsedMs: hop1.elapsedMs,
@@ -2892,6 +2902,7 @@ void main() {
         paused: base.paused,
         mistakeCount: base.mistakeCount,
         hintsRemaining: base.hintsRemaining,
+        hintsGranted: base.hintsGranted,
         isReplay: true,
         gameStarted: base.gameStarted,
         elapsedMs: base.elapsedMs,
@@ -3155,6 +3166,7 @@ void main() {
         paused: base.paused,
         mistakeCount: base.mistakeCount,
         hintsRemaining: base.hintsRemaining,
+        hintsGranted: base.hintsGranted,
         isReplay: true,
         gameStarted: base.gameStarted,
         elapsedMs: base.elapsedMs,
@@ -3788,6 +3800,339 @@ void main() {
       expect(hint.single['hints_remaining'], 2);
     });
   });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // S1/S2/S3/S4 — the rewarded-hint gameplay, scoring
+  // docs/rewarded_lifecycle_prediction.md.
+  //
+  // ⛔ NO REAL AD IS CONSTRUCTED. `_RewardedAdsDouble` holds the callbacks the
+  // screen hands to `showRewardedIfReady` and fires them on demand, which is
+  // what makes the GRANT path reachable at all under `flutter_test`.
+  //
+  // ⛔ WHAT THESE DO NOT ESTABLISH: that a real SDK fires `onUserEarnedReward`
+  // only on genuine completion (the plugin's contract, inspection-only), and
+  // nothing about the Android mid-ad lifecycle — `_rewardedAdShowing` is not yet
+  // read by `didChangeAppLifecycleState`, which is the next commit's bar.
+  group('S1-S4 - the rewarded hint', () {
+    final config = GridConfig.classic9();
+    late _RewardedAdsDouble fakeAds;
+    late RecordingAnalytics recorder;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      fakeAds = _RewardedAdsDouble()..ready = true;
+      // ⛔ MODULE-LEVEL GLOBALS, so both MUST be restored — a test that left
+      // either installed would have the rest of the suite reading it.
+      ads = fakeAds;
+      recorder = RecordingAnalytics();
+      analytics = recorder;
+    });
+
+    tearDown(() {
+      ads = const FakeAdService();
+      analytics = const NoopAnalyticsService();
+    });
+
+    Future<void> place(WidgetTester tester, SolvedFixture f, int r, int c) async {
+      await tester.tapAt(cellCentre(tester, config, r, c));
+      await tester.pump();
+      await tapDigit(tester, f.solution.valueAt(r, c));
+      await tester.pumpAndSettle();
+    }
+
+    /// Taps the offer and lets the dispatch settle. The reward itself is a
+    /// separate step, because a dispatch is not a grant.
+    Future<void> watchAd(WidgetTester tester) async {
+      await tapControl(tester, '+1 Hint');
+      await tester.pumpAndSettle();
+    }
+
+    ControlButton buttonNamed(WidgetTester tester, String label) =>
+        tester.widget<ControlButton>(
+          find.widgetWithText(ControlButton, label),
+        );
+
+    // ── S2 ────────────────────────────────────────────────────────────────────
+    group('S2 - the cap holds where the counter is mutated', () {
+      testWidgets('⭐ a grant past the cap moves NEITHER counter', (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(
+          hostSolved(f, blanks: const [(4, 4), (5, 5)], hintBudget: 1),
+        );
+        expect(find.text('1/1'), findsOneWidget, reason: 'precondition');
+
+        // Grant one.
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        expect(find.text('2/1'), findsOneWidget,
+            reason: 'the grant raises remaining ABOVE the budget, which is the '
+                'whole reason hintsUsed needed the rewrite');
+
+        // Grant two — the cap.
+        fakeAds.ready = true;
+        await tester.pumpAndSettle();
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        expect(find.text('3/1'), findsOneWidget);
+
+        // ⛔ THE BAR: drive the grant PAST the cap. This fires the callback
+        // directly, bypassing the button entirely — so a cap enforced only at
+        // the button would fail here and pass every other assertion.
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        expect(find.text('3/1'), findsOneWidget,
+            reason: 'the third grant must move neither counter');
+        expect(find.text('4/1'), findsNothing);
+      });
+
+      testWidgets('⛔ and a capped game does not preload another ad',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+        final atMount = fakeAds.preloadRewardedCalls;
+        expect(atMount, 1, reason: 'an uncapped game banks one at mount');
+
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        fakeAds.ready = true;
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+
+        final atCap = fakeAds.preloadRewardedCalls;
+        fakeAds.fireEarned(); // no-op, already capped
+        await tester.pumpAndSettle();
+        expect(fakeAds.preloadRewardedCalls, atCap,
+            reason: 'banking an ad nobody can watch is a request for nothing');
+      });
+    });
+
+    // ── S3 ────────────────────────────────────────────────────────────────────
+    group('S3 - the grant keeps hintsUsed honest', () {
+      testWidgets('⭐ a granted-then-spent hint logs a TRUE, non-negative count',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(
+          hostSolved(f, blanks: const [(4, 4), (5, 5)], hintBudget: 1),
+        );
+
+        // Spend the budgeted hint, take a granted one, spend that too, then
+        // finish the board by hand.
+        await tapControl(tester, 'Hint');
+        await tester.pumpAndSettle();
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        await tapControl(tester, 'Hint');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Puzzle solved'), findsOneWidget,
+            reason: 'precondition: the two hints filled both blanks');
+
+        final done = recorder.eventsNamed('game_completed');
+        expect(done, hasLength(1));
+        // ⛔ THE BAR. Two hints were actually consumed. The pre-rewrite
+        // derivation (budget - remaining) would read 1 - 0 = 1 here, and a
+        // granted-but-UNSPENT hint would make it negative outright.
+        expect(done.single['hints_used'], 2);
+        expect(done.single['hints_used'], isNonNegative);
+      });
+
+      testWidgets('⛔ a granted but UNSPENT hint never logs a negative count',
+          (tester) async {
+        // The case the old line got wrong: remaining exceeds budget at the win.
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(
+          hostSolved(f, blank: const (4, 4), hintBudget: 1),
+        );
+
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        expect(find.text('2/1'), findsOneWidget, reason: 'precondition');
+
+        await place(tester, f, 4, 4);
+        final done = recorder.eventsNamed('game_completed');
+        expect(done, hasLength(1));
+        expect(done.single['hints_used'], 0,
+            reason: 'nothing was spent, so nothing was used');
+        expect(done.single['hints_used'], isNonNegative,
+            reason: 'budget - remaining alone would be 1 - 2 = -1 here');
+      });
+    });
+
+    // ── S1 ────────────────────────────────────────────────────────────────────
+    group('S1 - the button gates on the real availability triple', () {
+      testWidgets('⭐ enabled when an ad is banked, under cap, and live',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        expect(buttonNamed(tester, '+1 Hint').onTap, isNotNull);
+      });
+
+      testWidgets('⛔ disabled when no ad is banked', (tester) async {
+        final f = solvedPuzzleFor(config);
+        fakeAds.ready = false;
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        expect(buttonNamed(tester, '+1 Hint').onTap, isNull,
+            reason: 'an opt-in offer that no-ops is worse than one never shown');
+      });
+
+      testWidgets('⛔ disabled at the cap, even with an ad banked',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        fakeAds.ready = true;
+        await watchAd(tester);
+        fakeAds.fireEarned();
+        await tester.pumpAndSettle();
+        fakeAds.ready = true;
+        await tester.pumpAndSettle();
+
+        expect(buttonNamed(tester, '+1 Hint').onTap, isNull,
+            reason: 'the cap gates the offer even when an ad is available');
+      });
+
+      testWidgets('⛔ disabled while paused', (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        await tester.tap(find.byIcon(Icons.pause_rounded));
+        await tester.pumpAndSettle();
+        expect(buttonNamed(tester, '+1 Hint').onTap, isNull);
+      });
+
+      testWidgets('⛔ disabled on a finished game', (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+        await place(tester, f, 4, 4);
+        expect(find.text('Puzzle solved'), findsOneWidget,
+            reason: 'precondition');
+        expect(buttonNamed(tester, '+1 Hint').onTap, isNull);
+      });
+    });
+
+    // ── S4 ────────────────────────────────────────────────────────────────────
+    group('S4 - the clock freezes for the ad and restarts through the ticker',
+        () {
+      /// ⛔ REAL TIME, THEN ONE FAKE SECOND — AND WITHOUT THIS EVERY TEST BELOW
+      /// IS VACUOUS. Under `flutter_test` `Timer.periodic` runs on the FAKE
+      /// clock but `Stopwatch` does NOT, so a pure `pump(3s)` fires ticks that
+      /// read ~0 ms off the stopwatch and leave the display at `00:00` whether
+      /// the clock was frozen or not. The freeze assertions would pass against a
+      /// screen that never froze anything. `runAsync` is what makes real time
+      /// pass; the file's own `_onResume` ticker test states the same finding.
+      Future<void> realSecond(WidgetTester tester) async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      testWidgets('⭐ the clock does not advance while the ad is up',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        expect(find.text('00:00'), findsOneWidget, reason: 'precondition');
+
+        await watchAd(tester);
+        await realSecond(tester);
+
+        // ⭐ ASSERTED AS AN ABSENCE OF ADVANCE, not as a presence of `00:00` —
+        // the won-game cases below prove `00:00` can appear twice, so "did not
+        // move" is the honest thing to measure.
+        expect(find.text('00:01'), findsNothing,
+            reason: 'the ad is up, so the player is not charged the time');
+        // ⚠️ A BARE GLOBAL FINDER, UNSCOPED — exact only because this fixture
+        // never completes. A completable one would render the time TWICE (the
+        // header clock and the dialog's read-out) and fail this on correct code,
+        // exactly as the finished-game test below records. Keep it incomplete.
+        expect(find.text('00:00'), findsOneWidget);
+      });
+
+      testWidgets('⭐ and it runs again once the ad is dismissed',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        await watchAd(tester);
+        await realSecond(tester);
+        expect(find.text('00:01'), findsNothing, reason: 'still frozen');
+
+        fakeAds.fireDismissed();
+        await tester.pump();
+        await realSecond(tester);
+        // ⛔ THE RESTART IS OBSERVED THROUGH A LIVE TICK. A stopwatch restarted
+        // without a ticker would accumulate time and never repaint, so this
+        // distinguishes `_startTicker()` from a bare `_stopwatch.start()`.
+        //
+        // ⚠️ A BARE GLOBAL FINDER, UNSCOPED — exact only because this fixture
+        // never completes. A completable one would render the time TWICE (the
+        // header clock and the dialog's read-out) and fail this on correct code,
+        // exactly as the finished-game test below records. Keep it incomplete.
+        expect(find.text('00:01'), findsOneWidget,
+            reason: 'the ticker is live again');
+      });
+
+      testWidgets('⛔ a false dispatch releases the freeze too', (tester) async {
+        // Nothing was handed to the SDK, so onDismissed will never fire and the
+        // caller owns the cleanup. Without that path the clock stays frozen for
+        // the rest of the game.
+        final f = solvedPuzzleFor(config);
+        fakeAds.dispatch = false;
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        await watchAd(tester);
+        await realSecond(tester);
+        expect(find.text('00:01'), findsOneWidget,
+            reason: 'the clock was released rather than stranded');
+      });
+
+      testWidgets('⛔ a PAUSED game is not restarted by the release',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        await watchAd(tester);
+        // The player pauses while the ad is up; the pause owns the clock now.
+        await tester.tap(find.byIcon(Icons.pause_rounded));
+        await tester.pumpAndSettle();
+
+        fakeAds.fireDismissed();
+        await tester.pump();
+        await realSecond(tester);
+        expect(find.text('00:01'), findsNothing,
+            reason: 'the release must yield to a real pause, not run the clock '
+                'behind the overlay');
+      });
+
+      testWidgets('⛔ a FINISHED game is not restarted by the release',
+          (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blank: const (4, 4)));
+
+        await watchAd(tester);
+        await place(tester, f, 4, 4);
+        expect(find.text('Puzzle solved'), findsOneWidget,
+            reason: 'precondition');
+
+        fakeAds.fireDismissed();
+        await realSecond(tester);
+        // ⚠️ AN ABSENCE, BECAUSE A WON GAME RENDERS THE TIME TWICE — the header
+        // clock and the completion dialog's own large read-out both show it, so
+        // `findsOneWidget` on `00:00` would fail on correct code. What the
+        // terminal freeze actually promises is that the clock stopped.
+        expect(find.text('00:01'), findsNothing,
+            reason: 'a finished game keeps its final time');
+      });
+    });
+  });
 }
 
 /// An [AnalyticsService] that records every call instead of emitting one.
@@ -4136,4 +4481,79 @@ List<Cage> _rowChunkCover(GridConfig config, List<int> solved, {int chunk = 3}) 
     }
   }
   return cages;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THE REWARDED-HINT AD DOUBLE — S1/S2/S3/S4's driver.
+//
+// ⛔ IT EXISTS BECAUSE `FakeAdService` CANNOT DRIVE THE CALLBACKS. That fake is
+// permanently inert (`rewardedReady => false`, `showRewardedIfReady` returns
+// false), which is exactly right as the app-wide default and useless for a test
+// that has to make a reward ARRIVE. This one holds the callbacks the screen
+// passes in and fires them on demand, so the grant path runs without a single
+// real `RewardedAd` — which no `flutter_test` could construct anyway.
+//
+// ⚠️ IT MODELS THE ONE-SHOT. `showRewardedIfReady` clears [ready] on a
+// successful dispatch, exactly as `GoogleAdService` nulls its banked ad before
+// showing. Without that the button would stay enabled after a show and the cap
+// tests would be measuring the wrong gate.
+class _RewardedAdsDouble implements AdService {
+  bool ready = false;
+
+  /// Whether the next `showRewardedIfReady` reports a successful dispatch.
+  /// False models "nothing was banked", where the interface says the CALLER
+  /// owns its own cleanup and `onDismissed` never fires.
+  bool dispatch = true;
+
+  int preloadRewardedCalls = 0;
+
+  void Function()? _onEarned;
+  void Function()? _onDismissed;
+
+  /// Fires the reward, as `ad.show(onUserEarnedReward:)` would.
+  void fireEarned() => _onEarned?.call();
+
+  /// Fires the ad-is-off-screen signal, as `onAdDismissedFullScreenContent`
+  /// would.
+  void fireDismissed() => _onDismissed?.call();
+
+  @override
+  bool get rewardedReady => ready;
+
+  @override
+  Future<void> preloadRewarded() async {
+    preloadRewardedCalls++;
+  }
+
+  @override
+  Future<bool> showRewardedIfReady({
+    required void Function() onEarned,
+    required void Function() onDismissed,
+  }) async {
+    // ⚠️ CAPTURED BEFORE THE DISPATCH BRANCH, so `fireDismissed` would work even
+    // after a FALSE return — MORE permissive than `GoogleAdService`, which
+    // registers no callbacks when nothing is banked. ⛔ No test may fire a
+    // callback after a false dispatch: that path is exercised through
+    // production's own `!dispatched` cleanup, never by driving the double.
+    _onEarned = onEarned;
+    _onDismissed = onDismissed;
+    if (!dispatch) return false;
+    ready = false;
+    return true;
+  }
+
+  @override
+  Future<void> initialize() async {}
+
+  // ⚠️ THE PLUGIN TYPE LEAKS THROUGH THE INTERFACE HERE, which `ad_service.dart`
+  // states as a known convention rather than pretending away — the caller needs
+  // a concrete `BannerAd` for `AdWidget`. This double never builds one.
+  @override
+  Future<BannerAd?> loadBanner() async => null;
+
+  @override
+  Future<void> preloadInterstitial() async {}
+
+  @override
+  Future<bool> showInterstitialIfReady() async => false;
 }
