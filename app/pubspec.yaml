@@ -130,6 +130,27 @@ dependencies:
   firebase_analytics: ^12.4.6
   firebase_crashlytics: ^5.2.7
 
+  # ── ADS (the AdMob rung, commit 1) ─────────────────────────────────────────
+  #
+  # ⛔ UMP SHIPS INSIDE `google_mobile_ads`, NOT AS A PACKAGE OF ITS OWN.
+  # `ConsentInformation` and `ConsentForm` come from this dependency, and the
+  # `Google-Mobile-Ads-SDK` pod carries `GoogleUserMessagingPlatform` as its own
+  # dependency — so this line is what makes the EEA consent flow expressible at
+  # all. `settings_screen.dart`'s PRIVACY section says the same from the other
+  # side: there was nothing for a `Manage consent` row to open until now.
+  #
+  # ⚠️ FIVE PACKAGES, NOT ONE. It pulls the whole `webview_flutter` family
+  # (webview_flutter, _android, _platform_interface, _wkwebview), which carries
+  # native code on both platforms — so app/ios/Podfile.lock MOVES and commits in
+  # the SAME commit as this line (CLAUDE.md's pubspec rule).
+  google_mobile_ads: ^9.1.0
+
+  # ⚠️ iOS-ONLY BY DECLARATION — its `flutter: plugin:` block names an ios
+  # platform and no android one. The Android side of the consent path will
+  # account for that when the consent layer lands (commit 2); nothing calls
+  # this dependency yet.
+  app_tracking_transparency: ^2.0.7
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
