@@ -207,12 +207,21 @@ class GameScreen extends StatefulWidget {
 /// G3d now actually fires), and `WidgetsBindingObserver` for the lifecycle
 /// split (see the block below).
 ///
-/// `WidgetsBindingObserver` IS MIXED IN (commit 3). `didChangeAppLifecycleState`
-/// drives the lifecycle split: autosave-on-`inactive` via [_persist], anti-cheat
+/// `WidgetsBindingObserver` IS MIXED IN. `didChangeAppLifecycleState` drives the
+/// lifecycle split: autosave-on-`inactive` via [_persist], anti-cheat
 /// pause-on-`paused` via [_onPause], both gated on [_gameStarted]. Returning from
 /// background does NOT auto-resume — the game stays paused with the overlay up
-/// (deliberate anti-cheat, per docs/lifecycle_observer_prediction.md). The offset
-/// (commit 4) and the flush (commit 5) are not wired here.
+/// (deliberate anti-cheat, per docs/lifecycle_observer_prediction.md).
+///
+/// ⭐ AND AHEAD OF ALL OF IT SITS THE REWARDED-AD GUARD, which returns early
+/// while [_rewardedAdShowing] so an ad's Activity transition is never read as the
+/// player leaving. The seen-state flush is NOT here: it belongs to
+/// `SelectionScreen`, which owns that store.
+///
+/// ⚠️ THIS BLOCK USED BARE COMMIT NUMBERS ("commit 3", "commit 4", "commit 5"),
+/// AND THEY WERE AMBIGUOUS: the persistence rung and the AdMob rung each have a
+/// commit 3 and a commit 5, so the same words named different changes. Features
+/// are named directly instead.
 class _GameScreenState extends State<GameScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   // ── Immutable inputs: GETTERS, never copied fields ────────────────────────
@@ -334,8 +343,10 @@ class _GameScreenState extends State<GameScreen>
   /// deliberately).
   ///
   /// ITS CONSUMERS ARE G4's stats "started" event, the abandon-confirm dialog,
-  /// AND — as of commit 3 — [didChangeAppLifecycleState], which will neither save
-  /// nor pause an unstarted game. ⚠️ By the rule above that INCLUDES a notes-only
+  /// AND [didChangeAppLifecycleState], which will neither save nor pause an
+  /// unstarted game. ⛔ THAT HANDLER'S REWARDED-AD GUARD RUNS **BEFORE** THIS
+  /// GATE, so a mid-ad `resumed` still releases the clock freeze on a game this
+  /// flag has never armed. ⚠️ By the rule above that INCLUDES a notes-only
   /// game: notes alone do not arm this, so backgrounding a board carrying only
   /// pencil marks writes nothing. It is armed in `_onDigit` because the arming is
   /// a mutation-path rule, and retrofitting it later would mean re-reading that
@@ -459,11 +470,12 @@ class _GameScreenState extends State<GameScreen>
   /// an ad — they would come back to a "Tap to resume" wall they never asked
   /// for. This one only freezes the clock.
   ///
-  /// ⏸ ITS SECOND JOB IS NOT WIRED YET. On Android a fullscreen ad presents in
-  /// `google_mobile_ads`' own Activity, so `didChangeAppLifecycleState` fires
-  /// mid-ad and would read the ad as the player leaving. Guarding that handler on
-  /// this flag is the NEXT commit (bars L4/L5); this commit only freezes and
-  /// releases the clock around the ad.
+  /// ⭐ IT HAS TWO JOBS, AND THE SECOND IS NOW WIRED. This read "ITS SECOND JOB
+  /// IS NOT WIRED YET ... the NEXT commit". Besides freezing the clock around the
+  /// ad, it is the FIRST thing [didChangeAppLifecycleState] reads: on Android a
+  /// fullscreen ad presents in `google_mobile_ads`' own Activity, so that handler
+  /// fires mid-ad and would otherwise read the ad as the player leaving. See the
+  /// guard's own comment for why it sits above the `_gameStarted` gate.
   bool _rewardedAdShowing = false;
 
   final List<_GameSnapshot> _undoStack = [];
@@ -810,24 +822,52 @@ class _GameScreenState extends State<GameScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Splendid's inactive/paused split (main.dart:711-735), copied verbatim and
-    // ad-naive. On iOS, inactive precedes paused on every background transition,
-    // so the save fires at the earliest moment and the anti-cheat pause waits for
-    // true backgrounding. Both gated on _gameStarted: an unstarted game — which
-    // by _gameStarted's rule (first DIGIT, not first note) INCLUDES a notes-only
-    // game — neither saves nor pauses. That is deliberate: _gameStarted is the one
-    // definition of "in progress" shared with G4's stats event and abandon-confirm,
-    // and a notes-only scaffold carries no committed progress the save exists to
+    // ⛔ A REWARDED AD IS NOT THE PLAYER LEAVING, AND ON ANDROID THE OS CANNOT
+    // TELL THE DIFFERENCE. `google_mobile_ads` presents a fullscreen ad in its
+    // OWN Activity, so ours goes to `paused` and this handler would otherwise
+    // fire the full `_onPause`: anti-cheat overlay up, "Tap to resume" waiting on
+    // the other side of an ad the player opted into. (iOS presents in-app and may
+    // never leave `resumed`, which is why the two platforms behave differently
+    // here.) `_rewardedAdShowing` is the one thing that distinguishes them, and
+    // the clock is already frozen by `_onWatchAdForHint`, so nothing is lost by
+    // skipping the split entirely while an ad is up.
+    //
+    // ⛔ IT IS THE FIRST EXECUTABLE LINE, ABOVE `if (!_gameStarted) return;`, AND
+    // THAT PLACEMENT IS KILLER'S STRUCTURAL DIVERGENCE FROM THE PORT SOURCE —
+    // NOT A STYLE CHOICE. Splendid gates PER BRANCH (`state == paused &&
+    // _gameStarted`, its main.dart:731-734), so it can sit this guard BELOW the
+    // branches. Killer has a SINGLE early return, so the same placement would
+    // strand a mid-ad `resumed` on a game that is not yet started: the handler
+    // would return at the gate, `_resumeAfterRewardedAd` would never run, and the
+    // clock would stay frozen for the rest of the game. Splendid's own note calls
+    // a stranded clock worse than the bug this path fixes.
+    //
+    // ⚠️ `resumed` IS THE BACKSTOP HALF. On Android it arrives when the ad
+    // Activity closes, so it doubles as an ad-is-gone signal in case `onDismissed`
+    // never lands. Safe to fire alongside it: `_resumeAfterRewardedAd`
+    // check-and-clears its flag, so whichever arrives second is a no-op. On iOS
+    // this simply never fires and `onDismissed` carries the whole job.
+    if (_rewardedAdShowing) {
+      if (state == AppLifecycleState.resumed) _resumeAfterRewardedAd();
+      return;
+    }
+    // Splendid's inactive/paused split (main.dart:711-735). On iOS, inactive
+    // precedes paused on every background transition, so the save fires at the
+    // earliest moment and the anti-cheat pause waits for true backgrounding.
+    // Both gated on _gameStarted: an unstarted game — which by _gameStarted's
+    // rule (first DIGIT, not first note) INCLUDES a notes-only game — neither
+    // saves nor pauses. That is deliberate: _gameStarted is the one definition of
+    // "in progress" shared with G4's stats event and abandon-confirm, and a
+    // notes-only scaffold carries no committed progress the save exists to
     // protect.
     //
-    // AD-SEAM, DEFERRED: Splendid guards this handler with _rewardedAdShowing so a
-    // mid-ad pause neither saves nor pauses. Killer has no ads (no google_mobile_ads
-    // dep as of commit 3). The guard is intentionally omitted; if ads land, an
-    // _adShowing-style check drops in as the first line here, before the split.
-    //
-    // FLUSH, DEFERRED to commit 5: PrefsSeenStateStore.flush() is owed on paused,
-    // but its store lives in SelectionScreen, not GameScreen. It is wired where the
-    // store lives, in commit 5 — not reached from here.
+    // ⭐ THE SEEN-STATE FLUSH IS NOT HERE, AND MUST NOT BE ADDED. This read
+    // "FLUSH, DEFERRED to commit 5"; it is no longer deferred and it never
+    // belonged in this handler. `PrefsSeenStateStore` is owned by
+    // `SelectionScreen`, whose own observer flushes it on `paused`,
+    // null-tolerantly — the flush is wired where the store lives, and reaching
+    // for it from here would put a screen's dependency in a screen that does not
+    // have it.
     if (!_gameStarted) return;
     if (state == AppLifecycleState.inactive) {
       _persist();

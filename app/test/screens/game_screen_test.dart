@@ -4132,6 +4132,125 @@ void main() {
             reason: 'a finished game keeps its final time');
       });
     });
+
+    // ── L4 ────────────────────────────────────────────────────────────────────
+    //
+    // ⛔ THE GUARD'S POSITION IS THE BAR, AND ONLY THE UNSTARTED CASE CAN SEE IT.
+    // On a STARTED game a guard placed either side of `if (!_gameStarted) return;`
+    // behaves identically, so that test alone would score green against the wrong
+    // code. The unstarted case is the discriminator: with the guard below the
+    // gate, the handler returns at the gate and the freeze is never released.
+    //
+    // ⛔ AND NOTHING HERE OBSERVES REAL ANDROID ORDERING. These drive
+    // `flutter/lifecycle` directly, which is the `flutter_test` reach; whether a
+    // real fullscreen ad actually produces this paused/resumed sequence on a
+    // device is device-only and remains OWED.
+    group('L4 - the mid-ad lifecycle guard runs before the _gameStarted gate',
+        () {
+      /// Delivers a real lifecycle message, exactly as the persistence group's
+      /// own helper does. ⚠️ `state.toString()` is the wire format, and
+      /// consecutive equal states are a silent no-op (the binding dedupes), which
+      /// is why every case below goes `paused` first and `resumed` second.
+      Future<void> dispatchLifecycle(
+        WidgetTester tester,
+        AppLifecycleState state,
+      ) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/lifecycle',
+          const StringCodec().encodeMessage(state.toString()),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> realSecond(WidgetTester tester) async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      testWidgets('⭐ STARTED game: a mid-ad resumed releases the freeze and '
+          'neither saves nor pauses', (tester) async {
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        await place(tester, f, 4, 4); // arms _gameStarted
+
+        await watchAd(tester); // _rewardedAdShowing = true, clock frozen
+        await realSecond(tester);
+        expect(find.text('00:01'), findsNothing, reason: 'frozen for the ad');
+
+        // The Android sequence: the ad Activity takes the foreground, then gives
+        // it back when it closes.
+        await dispatchLifecycle(tester, AppLifecycleState.paused);
+        expect(find.text('Tap to resume'), findsNothing,
+            reason: 'a mid-ad paused must NOT raise the anti-cheat overlay — '
+                'the player chose to watch, they did not leave');
+
+        await dispatchLifecycle(tester, AppLifecycleState.resumed);
+        await realSecond(tester);
+        expect(find.text('00:01'), findsOneWidget,
+            reason: 'the resumed backstop released the freeze');
+        expect(find.text('Tap to resume'), findsNothing);
+      });
+
+      testWidgets('⭐ UNSTARTED game: the freeze STILL releases — the guard ran '
+          'BEFORE the _gameStarted return', (tester) async {
+        // ⛔ THIS TEST IS L4. No digit is placed, so `_gameStarted` is false and
+        // `if (!_gameStarted) return;` would swallow the event. If the guard were
+        // below that line, `_resumeAfterRewardedAd` would never run and the clock
+        // would stay frozen for the rest of the game.
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+
+        await watchAd(tester);
+        await realSecond(tester);
+        expect(find.text('00:01'), findsNothing,
+            reason: 'precondition: frozen, and the game was never started');
+
+        await dispatchLifecycle(tester, AppLifecycleState.paused);
+        await dispatchLifecycle(tester, AppLifecycleState.resumed);
+        await realSecond(tester);
+
+        expect(find.text('00:01'), findsOneWidget,
+            reason: 'THE BAR: an unstarted game must still have its ad freeze '
+                'released, which is only possible if the guard precedes the '
+                '_gameStarted early-return');
+      });
+
+      testWidgets('⛔ with no ad up, the normal split is untouched',
+          (tester) async {
+        // Non-interference: the guard must not swallow the ordinary background
+        // path it was inserted above.
+        final f = solvedPuzzleFor(config);
+        await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
+        await place(tester, f, 4, 4);
+
+        await dispatchLifecycle(tester, AppLifecycleState.paused);
+
+        // ⛔ ASSERTED BY CONSEQUENCE, NOT BY THE OVERLAY, AND THAT IS A HARNESS
+        // LIMIT THIS FILE ALREADY RECORDS. `_onPause`'s overlay rebuild is not
+        // observable through the raw `flutter/lifecycle` channel under
+        // flutter_test 3.41.2 — the persistence group's own `paused` row is
+        // SKIPPED for exactly that reason, and the same `_onPause` via a button
+        // tap rebuilds fine. A `find.text('Tap to resume')` here would fail
+        // against correct code. What IS observable is what each leg DID:
+        //
+        //   inactive -> _persist  : a resumable save exists
+        //   paused   -> _onPause  : the clock stopped
+        //
+        // `paused` cannot arrive without `inactive` preceding it (the binding
+        // synthesises intermediate states), so one dispatch exercises both.
+        final saved = await SavedGameStore(kTestScope).load();
+        expect(saved, isNotNull,
+            reason: 'the inactive leg still persists through the guard');
+
+        await realSecond(tester);
+        expect(find.text('00:01'), findsNothing,
+            reason: 'the paused leg still stopped the clock — the guard did not '
+                'swallow the ordinary background path');
+      });
+    });
   });
 }
 
