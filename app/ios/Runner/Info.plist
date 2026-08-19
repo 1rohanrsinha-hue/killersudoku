@@ -24,8 +24,30 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- AdMob App ID — required by google_mobile_ads, read by the SDK at process
+	     start. This is Google's PUBLIC TEST iOS app id, taken from the plugin's
+	     own example (google_mobile_ads 9.1.0, example/ios/Runner/Info.plist).
+
+	     NOT a real publisher id, and deliberately so: Killer has no AdMob app in
+	     any console yet, so a real id here would claim an app that does not
+	     exist. The swap lands with the release cluster that creates it.
+
+	     ⛔ DO NOT paste Splendid's id here. It identifies a DIFFERENT app and
+	     would attribute Killer's traffic to Splendid's account. -->
+	<key>GADApplicationIdentifier</key>
+	<string>ca-app-pub-3940256099942544~1458002511</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Required for ATT. Without this key iOS SILENTLY skips the prompt — the
+	     request returns as if it had been asked and denied — AND App Review
+	     rejects the build. The string is user-facing: it is the explanation shown
+	     inside the ATT dialog itself.
+
+	     ⚠️ This closes the debt commit 2 recorded at its ATT block: that commit
+	     shipped the post-first-frame request with this key absent, so the prompt
+	     could not have appeared on any device. -->
+	<key>NSUserTrackingUsageDescription</key>
+	<string>This lets us show you ads that are more relevant to you.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

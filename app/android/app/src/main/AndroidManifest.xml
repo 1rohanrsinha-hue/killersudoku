@@ -30,6 +30,27 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- AdMob App ID. NOT optional and NOT lazy: play-services-ads reads this
+             at PROCESS START, before any Dart runs, and throws
+             IllegalStateException if it is missing — a crash on LAUNCH, not a
+             warning, even with no ad code anywhere in the app. The build
+             succeeds without it; the app does not run.
+
+             ⚠️ google_mobile_ads has been in this app's dependency tree since
+             30f3602 with this entry absent, so an Android launch in that window
+             is a real crash candidate. Nobody has run Killer on Android since.
+
+             This is Google's PUBLIC TEST Android app id, taken from the plugin's
+             own example (google_mobile_ads 9.1.0,
+             example/android/app/src/main/AndroidManifest.xml). NOT a real
+             publisher id: Killer has no AdMob app in any console yet, and the
+             swap lands with the release cluster that creates it.
+
+             ⛔ DO NOT paste Splendid's id here. It identifies a DIFFERENT app
+             and would attribute Killer's traffic to Splendid's account. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-3940256099942544~3347511713" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 
+import 'ads/ad_service.dart';
 import 'analytics/analytics_service.dart';
 import 'analytics/crash_reporting.dart';
 import 'app_background.dart';
@@ -53,10 +54,11 @@ import 'settings/game_settings_store.dart';
 // ✅ AND SINCE H4/H5: Crashlytics/Analytics, via initTelemetry().
 // ✅ AND SINCE H2 COMMIT 2: UMP consent resolution and the post-first-frame ATT
 // prompt.
-// ⛔ STILL NOT HERE: AdMob SDK init and the `ads` global — commit 3. ⚠️ THIS
-// BULLET READ "STILL NOT HERE: UMP consent, Crashlytics/Analytics, the ATT
-// prompt and AdMob init. All four are monetisation": three of those four have
-// since landed, so only the ad init remains.
+// ✅ AND SINCE H2 COMMIT 3: the AdMob SDK init and the `ads` global.
+// ⛔ NOTHING IS STILL MISSING FROM THIS LIST. ⚠️ IT READ "STILL NOT HERE: UMP
+// consent, Crashlytics/Analytics, the ATT prompt and AdMob init. All four are
+// monetisation, all one later chunk" — all four have now landed, so the list is
+// closed rather than shortened.
 // ⛔ AND THE AUDIO SESSION IS NOT A PENDING ITEM AT ALL — it is CUT. The audio
 // context rides on the play() call (game_screen.dart), so no pre-runApp session
 // step is owed; adding one would be the unbounded-await hazard below, which is
@@ -301,6 +303,28 @@ Future<void> main() async {
       }
     });
   }
+
+  // ── ADS — the single assignment site for the `ads` global ──────────────────
+  //
+  // ⛔ DELIBERATELY OUTSIDE EVERY `firebaseReady` GUARD, AND THAT PLACEMENT IS
+  // WHAT MAKES THE FAIL-CLOSED PATH REACHABLE. Ads do not need Firebase. Gating
+  // them on it would make `adPersonalizationAllowed`'s false default
+  // unreachable: Firebase dies -> the whole UMP block is skipped -> ad consent
+  // never resolves -> the default stands -> ads still serve, NON-personalized.
+  // That degradation is the intended one, and it only works if init runs here.
+  //
+  // ⛔ NOT AWAITED. An unbounded await before `runApp` is this file's documented
+  // black-screen hazard — the same shape as the emulator attach and the UMP
+  // fetch, both of which are bounded for that reason. `initialize()` is
+  // fire-and-forget; `GoogleAdService` awaits the stored Future inside every
+  // loader, so no ad can be requested before the SDK is up, BY CONSTRUCTION
+  // rather than by timing luck.
+  //
+  // ⚠️ NOTHING SHOWS AN AD YET. This wires the service and starts the SDK; no
+  // banner slot is mounted and no interstitial is requested by any screen in
+  // this commit.
+  ads = GoogleAdService();
+  unawaited(ads.initialize());
 
   // The one await before first frame. See restoreAppearance for why it is
   // BOUNDED here and is not in the port source.
