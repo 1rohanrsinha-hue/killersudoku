@@ -67,10 +67,15 @@ class GameSettings {
   /// default-on ship cannot be cleaned up afterwards, so defaulting off is the
   /// only reversible choice.
   ///
-  /// ⚠️ AND IT IS NOT PERMANENT SHAPE: when the AdMob/UMP rung lands, UMP
-  /// becomes the AUTHORITY that writes this field, and the gate it feeds
-  /// (`applyTelemetryConsent`) does not move. That is the whole reason the gate
-  /// is one surface rather than a check at each event site.
+  /// ⛔ AND THE ADMOB/UMP RUNG SETTLED WHAT UMP DOES TO THIS FIELD: NOTHING.
+  /// This block predicted *"UMP becomes the AUTHORITY that writes this field"*
+  /// and H2 FALSIFIED it (the consent layer's D6). UMP resolves a SEPARATE
+  /// `adConsentGranted`; the two consents are orthogonal and neither ever
+  /// writes the other. Outside the EEA the UMP status is `notRequired` rather
+  /// than `obtained`, so a UMP-written telemetry field would switch an opted-in
+  /// player OFF on every launch. The gate did converge to one surface — it is
+  /// `applyConsent` now, not `applyTelemetryConsent` — but it takes the two
+  /// consents INDEPENDENTLY, which is what keeps one surface correct.
   static const bool defaultTelemetryConsent = false;
 
   /// ⭐ `'charcoal_ribbon'` AS OF P6 — A FRESH INSTALL OPENS IN WALLPAPER MODE.

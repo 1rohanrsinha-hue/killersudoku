@@ -8,7 +8,7 @@ import 'package:killer_engine/engine.dart';
 // whole point of the indirection, and it is what CLAUDE.md's Conventions ask
 // for ("keep ad and IAP code isolated behind interfaces"; same discipline).
 //
-// ⛔ CONSENT GATES THIS SURFACE IN EXACTLY ONE PLACE — [applyTelemetryConsent].
+// ⛔ CONSENT GATES THIS SURFACE IN EXACTLY ONE PLACE — [applyConsent].
 // Do NOT gate at the event call sites: a missed one is a silent consent
 // violation, and the single gate's whole value is that there is one of it.
 //
@@ -16,10 +16,11 @@ import 'package:killer_engine/engine.dart';
 // legal parameter value and is silently DROPPED — so `is_replay` is sent as an
 // int 1/0 rather than a bool. Anything added here obeys the same rule.
 //
-// ⚠️ UNWIRED AS OF H2, DELIBERATELY, AND THAT IS THE WHOLE SCOPE OF THIS
-// COMMIT. Nothing calls [applyTelemetryConsent] and nothing calls a log method:
-// main.dart is untouched (H4), the event sites are H5, the Settings consent row
-// is H3. What lands here is the seam existing and LINKING.
+// ⭐ FULLY WIRED AS OF H2. This read "UNWIRED AS OF H2, DELIBERATELY" when the
+// seam landed alone; H3, H4 and H5 each closed one clause of it. [applyConsent]
+// is called by main() at launch and again on the ATT upgrade, by the Settings
+// telemetry switch, and by the Manage-consent row; the event sites log through
+// the [analytics] global it sets.
 //
 // ⚠️ NO ScreenViewObserver / routeObserver, unlike the port source. screen_view
 // is H5b and needs more than an observer: `AuthGate` is `home:` and SWAPS
@@ -60,7 +61,7 @@ abstract class AnalyticsService {
 /// The fail-closed implementation, and the value [analytics] is SEEDED to.
 ///
 /// ⛔ THIS IS THE DEFAULT STATE, NOT A FALLBACK. It is what runs before
-/// [applyTelemetryConsent] has ever been called, what runs if Firebase init
+/// [applyConsent] has ever been called, what runs if Firebase init
 /// fails, and what runs whenever consent is not affirmatively granted. Every
 /// method is a no-op and nothing throws: telemetry must never be the reason a
 /// game screen breaks.
@@ -171,7 +172,7 @@ class FirebaseAnalyticsService implements AnalyticsService {
       _analytics.logScreenView(screenName: screenName);
 }
 
-/// Set by [applyTelemetryConsent], read by every event call site.
+/// Set by [applyConsent], read by every event call site.
 ///
 /// ⛔ SEEDED TO THE NO-OP, AND THAT SEED IS THE FAIL-CLOSED PROPERTY ITSELF.
 /// Any code path that runs before consent resolves — or when Firebase failed to

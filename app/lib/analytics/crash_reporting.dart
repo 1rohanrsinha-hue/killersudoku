@@ -4,7 +4,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 
 // HANDLER WIRING ONLY. The collection ON/OFF flag
-// (setCrashlyticsCollectionEnabled) lives in `applyTelemetryConsent`
+// (setCrashlyticsCollectionEnabled) lives in `applyConsent`
 // (analytics_service.dart) as lever (c), consent-gated — so a Settings consent
 // revoke flips Crashlytics off LIVE this session, symmetric with analytics, and
 // this function never touches the flag at all.

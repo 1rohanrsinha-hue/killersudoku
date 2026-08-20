@@ -463,7 +463,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// would risk a session whose telemetry state disagrees with what is on disk.
   ///
   /// ⛔ THE CATCH IS REQUIRED AND IS NOT DEFENSIVE PADDING.
-  /// [applyTelemetryConsent] reads `FirebaseCrashlytics.instance` and
+  /// [applyConsent] reads `FirebaseCrashlytics.instance` and
   /// `FirebaseAnalytics.instance`, both of which throw when Firebase never
   /// initialized — and this screen stays reachable in exactly that case, since
   /// `main()` treats a failed init as non-fatal. Without the catch, a player
@@ -721,10 +721,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // CHUNK, AND H3 TOOK PART OF THE SLOT. It read: *"and a PRIVACY
           // section holding `Manage consent`. All three are monetisation and
           // land with that chunk."* ⭐ A PRIVACY section now exists below,
-          // holding the telemetry-consent row. What is still monetisation is
-          // Splendid's UMP `Manage consent` row specifically — it opens
-          // `ConsentForm.showPrivacyOptionsForm`, which ships inside
-          // `google_mobile_ads`, so there is nothing here for it to open yet.
+          // holding the telemetry-consent row AND, as of commit 6 (`488d95a`),
+          // the UMP `Manage consent` row — which calls
+          // `ConsentForm.showPrivacyOptionsForm`, so the "nothing here for it
+          // to open yet" this clause used to end on is FALSE: it has a caller.
+          // ⛔ What is still monetisation-absent here is `Remove Ads` and
+          // `Restore Purchases` — the IAP, unbuilt.
           //
           // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
           // INAPPLICABLE HERE, not merely skipped: that row is gated on
