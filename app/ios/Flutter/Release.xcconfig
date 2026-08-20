@@ -1,2 +1,8 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// google_mobile_ads 9.1.0's FLTAd_Internal.h / FLTAdPreloader.h import
+// <GoogleMobileAds/GoogleMobileAds_Beta.h>, a PrivateHeader that GoogleMobileAds
+// 13.7.0 omits from its module.private.modulemap. Runner compiles
+// GeneratedPluginRegistrant.m's `@import google_mobile_ads;`, so the module builds
+// with RUNNER's flags — the Podfile post_install reaches only Pods.xcodeproj.
+CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES = YES
