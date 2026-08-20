@@ -55,11 +55,11 @@ abstract class AdService {
 
   // ── Rewarded ────────────────────────────────────────────────────────────────
   //
-  // ⛔ IMPLEMENTED HERE, WIRED TO NOTHING. No gameplay code calls the three
-  // members below in this commit: there is no rewarded button, no
-  // `_rewardedAdShowing` flag and no lifecycle handling for the mid-ad Android
-  // `paused` event. That is a later sub-feature, and landing the implementation
-  // without its caller is deliberate — the seam is reviewable on its own.
+  // ⭐ SUPERSEDED, NOT DELETED. This read "IMPLEMENTED HERE, WIRED TO NOTHING
+  // ... no rewarded button, no `_rewardedAdShowing` flag and no lifecycle
+  // handling for the mid-ad Android `paused` event." All three landed at H2
+  // commit 5 (the rewarded button, the showing flag, and the L4 mid-ad guard),
+  // tested by game_screen_test's S1-S4 and L4 groups.
   //
   // ⚠️ THE REWARDED PATH DELIBERATELY IGNORES adsRemoved — all three members
   // below, and the button that will eventually drive them. This is the ONE place

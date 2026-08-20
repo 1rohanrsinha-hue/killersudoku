@@ -761,10 +761,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           //
           // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
           // INAPPLICABLE HERE, not merely skipped: that row is gated on
-          // `onResetGame != null`, i.e. settings opened DURING a game. Killer's
-          // settings is reachable only from `SelectionScreen`, because
-          // `GameScreen` deliberately has no gear (it reads every setting at
-          // construction, so a mid-game write could not reach the live board).
+          // `onResetGame != null`, i.e. settings opened DURING a game. ⭐ THIS
+          // CLAUSE IS INVERTED, NOT DELETED. It read "Killer's settings is
+          // reachable only from `SelectionScreen`, because `GameScreen`
+          // deliberately has no gear." The in-game gear landed at P4b
+          // (`_openSettings`, `SettingsScreen(inGame: true)`), so settings is
+          // now reachable from both. The construction-time read that clause
+          // cited is stated at [SettingsScreen.inGame], where it is live.
           //
           // ⭐ `Delete Account` LANDED AT D1, AND THIS CLAUSE IS INVERTED
           // RATHER THAN DELETED. It read "⏸ `Delete Account` IS DELIBERATELY

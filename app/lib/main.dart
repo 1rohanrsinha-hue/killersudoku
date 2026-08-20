@@ -321,9 +321,11 @@ Future<void> main() async {
   // loader, so no ad can be requested before the SDK is up, BY CONSTRUCTION
   // rather than by timing luck.
   //
-  // ⚠️ NOTHING SHOWS AN AD YET. This wires the service and starts the SDK; no
+  // ⭐ SUPERSEDED, NOT DELETED. This read "NOTHING SHOWS AN AD YET ... no
   // banner slot is mounted and no interstitial is requested by any screen in
-  // this commit.
+  // this commit." Ads landed at H2: banner and interstitial at commit 3, the
+  // rewarded hint at commit 5. This block wires the ad service and the IAP
+  // entitlement (below); both are live.
   ads = GoogleAdService();
   unawaited(ads.initialize());
 
