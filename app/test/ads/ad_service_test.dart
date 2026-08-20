@@ -158,21 +158,22 @@ void main() {
     });
   });
 
-  group('A4 — unit ids are the Google test units, split by target platform', () {
+  group('A4 — unit ids are the real production units, split by target platform',
+      () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
     test('⭐ Android takes the Android units', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      expect(bannerAdUnitId, 'ca-app-pub-3940256099942544/6300978111');
-      expect(interstitialAdUnitId, 'ca-app-pub-3940256099942544/1033173712');
-      expect(rewardedAdUnitId, 'ca-app-pub-3940256099942544/5224354917');
+      expect(bannerAdUnitId, 'ca-app-pub-8075481873387173/9604115122');
+      expect(interstitialAdUnitId, 'ca-app-pub-8075481873387173/9013872006');
+      expect(rewardedAdUnitId, 'ca-app-pub-8075481873387173/6977951788');
     });
 
     test('⭐ iOS takes the iOS units', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      expect(bannerAdUnitId, 'ca-app-pub-3940256099942544/2934735716');
-      expect(interstitialAdUnitId, 'ca-app-pub-3940256099942544/4411468910');
-      expect(rewardedAdUnitId, 'ca-app-pub-3940256099942544/1712485313');
+      expect(bannerAdUnitId, 'ca-app-pub-8075481873387173/2108768481');
+      expect(interstitialAdUnitId, 'ca-app-pub-8075481873387173/7281204112');
+      expect(rewardedAdUnitId, 'ca-app-pub-8075481873387173/5976645123');
     });
 
     test('⛔ the two platforms DISAGREE, which is what dart:io would break', () {
@@ -187,7 +188,14 @@ void main() {
       expect(android, isNot(ios));
     });
 
-    test('⛔ every id is a Google TEST unit, never a real publisher id', () {
+    test('⛔ every id is a real unit id, never a test id or an app id', () {
+      // ⭐ THE GUARD, POINTED THE OTHER WAY SINCE THE REAL IDS LANDED. Two
+      // regressions must fail loudly here, and neither is caught by the literal
+      // pins above (which a careless edit would update in lockstep):
+      //   - a TEST id creeping back in, which serves Google's demo inventory
+      //     and earns nothing;
+      //   - an APP id (~-separated) pasted where a UNIT id (/-separated)
+      //     belongs, which no amount of runtime logging makes obvious.
       for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
         debugDefaultTargetPlatformOverride = platform;
         for (final id in [
@@ -195,15 +203,14 @@ void main() {
           interstitialAdUnitId,
           rewardedAdUnitId,
         ]) {
-          expect(id, startsWith('ca-app-pub-3940256099942544/'),
-              reason: 'a real unit id must not ship before the AdMob app '
-                  'exists ($platform)');
+          expect(id, isNot(startsWith('ca-app-pub-3940256099942544/')),
+              reason: 'a Google test unit id must not ship now that the AdMob '
+                  'app exists ($platform)');
+          expect(id, contains('/'),
+              reason: 'a unit id is /-separated; a ~ here means an APP id was '
+                  'pasted into a unit slot ($platform)');
         }
       }
-    });
-
-    test('⭐ kUseTestAds records that the swap has not happened', () {
-      expect(kUseTestAds, isTrue);
     });
   });
 

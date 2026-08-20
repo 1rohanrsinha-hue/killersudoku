@@ -38,19 +38,24 @@
 
              ⚠️ google_mobile_ads has been in this app's dependency tree since
              30f3602 with this entry absent, so an Android launch in that window
-             is a real crash candidate. Nobody has run Killer on Android since.
+             is a real crash candidate. Killer has since run on Android (the
+             selection, game and settings screens render correctly), so the app
+             clears process start — but no run has specifically verified the
+             cold-launch ad-init path with this entry present.
 
-             This is Google's PUBLIC TEST Android app id, taken from the plugin's
-             own example (google_mobile_ads 9.1.0,
-             example/android/app/src/main/AndroidManifest.xml). NOT a real
-             publisher id: Killer has no AdMob app in any console yet, and the
-             swap lands with the release cluster that creates it.
+             This is Killer's REAL Android app id, ~-separated (an APP id, never
+             a /-separated unit id — those live in lib/ads/ad_ids.dart). Created
+             2026-08 under publisher pub-8075481873387173 — the SAME AdMob
+             account as Splendid, a DIFFERENT app. What identifies Killer is the
+             per-app suffix ~9804209491, NOT the shared prefix. Do not "correct"
+             the prefix on the grounds that Splendid carries it too.
 
-             ⛔ DO NOT paste Splendid's id here. It identifies a DIFFERENT app
-             and would attribute Killer's traffic to Splendid's account. -->
+             ⛔ DO NOT paste Splendid's app id here. It sits under the same
+             prefix with a different ~suffix, so it looks right at a glance and
+             would attribute Killer's traffic to Splendid's app. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713" />
+            android:value="ca-app-pub-8075481873387173~9804209491" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

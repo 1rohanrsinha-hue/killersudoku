@@ -25,17 +25,19 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<!-- AdMob App ID — required by google_mobile_ads, read by the SDK at process
-	     start. This is Google's PUBLIC TEST iOS app id, taken from the plugin's
-	     own example (google_mobile_ads 9.1.0, example/ios/Runner/Info.plist).
+	     start. This is Killer's REAL iOS app id, ~-separated (an APP id, never a
+	     /-separated unit id — those live in lib/ads/ad_ids.dart).
 
-	     NOT a real publisher id, and deliberately so: Killer has no AdMob app in
-	     any console yet, so a real id here would claim an app that does not
-	     exist. The swap lands with the release cluster that creates it.
+	     Created 2026-08 under publisher pub-8075481873387173 — the SAME AdMob
+	     account as Splendid, a DIFFERENT app. What identifies Killer is the
+	     per-app suffix ~8754067881, NOT the shared prefix. Do not "correct" the
+	     prefix on the grounds that Splendid carries it too.
 
-	     ⛔ DO NOT paste Splendid's id here. It identifies a DIFFERENT app and
-	     would attribute Killer's traffic to Splendid's account. -->
+	     ⛔ DO NOT paste Splendid's app id here. It sits under the same prefix
+	     with a different ~suffix, so it looks right at a glance and would
+	     attribute Killer's traffic to Splendid's app. -->
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>ca-app-pub-8075481873387173~8754067881</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- Required for ATT. Without this key iOS SILENTLY skips the prompt — the
