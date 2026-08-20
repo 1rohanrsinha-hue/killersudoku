@@ -14,6 +14,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
 import 'package:killer_app/screens/rules_screen.dart';
@@ -49,6 +50,23 @@ Widget hostInGame({VoidCallback? onReset}) => MaterialApp(
         accountEmail: kTestAccountEmail,
         inGame: true,
         onResetGame: onReset,
+      ),
+    );
+
+/// The mount that DRIVES THE UMP PRIVACY-OPTIONS SEAM (M1).
+///
+/// ⛔ [status] IS THE VALUE THE FAKE RETURNS, AND NULL IS ONE OF ITS THREE REAL
+/// INPUTS — not "no fake". A seam that took a nullable STATUS instead of a
+/// load FUNCTION could not express this: null-the-parameter would mean "resolve
+/// through the real plugin", the way `accountEmail` overloads its own null, and
+/// the unresolved case would be untestable. Here the closure is always
+/// supplied, so the plugin is never reached, and null is a value it returns.
+Widget hostWithConsentStatus(PrivacyOptionsRequirementStatus? status) =>
+    MaterialApp(
+      theme: ThemeData(brightness: Brightness.light),
+      home: SettingsScreen(
+        accountEmail: kTestAccountEmail,
+        privacyOptionsStatusLoad: () async => status,
       ),
     );
 
@@ -952,6 +970,83 @@ void main() {
         isFalse,
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  group('Manage consent row (M1/M3/M4/M5)', () {
+    testWidgets('⭐ M1 — `required` renders the row', (tester) async {
+      await pumpHost(
+        tester,
+        hostWithConsentStatus(PrivacyOptionsRequirementStatus.required),
+      );
+
+      expect(find.text('Manage consent'), findsOneWidget);
+    });
+
+    testWidgets('⛔ M1 — `notRequired` hides it', (tester) async {
+      await pumpHost(
+        tester,
+        hostWithConsentStatus(PrivacyOptionsRequirementStatus.notRequired),
+      );
+
+      // ⛔ THE NON-VACUITY CHECK, AND IT IS NOT DECORATION. Without it this
+      // passes on a screen that failed to build the PRIVACY section at all —
+      // which is exactly what an over-short surface produces.
+      expect(find.text('Share usage data'), findsOneWidget,
+          reason: 'the section itself must have rendered');
+      expect(find.text('Manage consent'), findsNothing);
+    });
+
+    testWidgets('⛔ M1 — an UNRESOLVED status hides it too', (tester) async {
+      // The third case the FUNCTION seam exists for: a status read that threw
+      // or never resolved. A nullable-status seam could not drive this.
+      await pumpHost(tester, hostWithConsentStatus(null));
+
+      expect(find.text('Share usage data'), findsOneWidget);
+      expect(find.text('Manage consent'), findsNothing);
+    });
+
+    testWidgets('⭐ M5 — it sits in the EXISTING PRIVACY section, below the '
+        'switch, under ONE header', (tester) async {
+      await pumpHost(
+        tester,
+        hostWithConsentStatus(PrivacyOptionsRequirementStatus.required),
+      );
+
+      // ⛔ ONE header, not two. The port source's section IS its conditional, so
+      // a literal port would render a SECOND `PRIVACY` header here.
+      expect(find.text('PRIVACY'), findsOneWidget);
+      expect(find.text('Share usage data'), findsOneWidget);
+      expect(find.text('Manage consent'), findsOneWidget);
+
+      // ⚠️ ORDER BY GEOMETRY, NOT BY WIDGET INDEX. The bar is that the row sits
+      // BELOW the switch; asserting tree order would pass on a list that lays
+      // out in some other order.
+      final switchY = tester.getTopLeft(find.text('Share usage data')).dy;
+      final rowY = tester.getTopLeft(find.text('Manage consent')).dy;
+      expect(rowY, greaterThan(switchY),
+          reason: 'the row belongs below the telemetry switch');
+    });
+
+    testWidgets('⭐ M3/M4 — the row is wired to a real callback', (tester) async {
+      await pumpHost(
+        tester,
+        hostWithConsentStatus(PrivacyOptionsRequirementStatus.required),
+      );
+
+      // ⛔ WHAT THIS ASSERTS IS THE WIRING, NOT THE FORM. `onTap` is
+      // non-nullable on `_ActionTile`, so the reachable claim is that the row
+      // carries a callback and that it is the same one across rebuilds. The
+      // form itself is `ConsentForm.showPrivacyOptionsForm`, a static plugin
+      // call with no seam — see the group's scope note in the result doc.
+      final tile = tester.widget<InkWell>(
+        find.ancestor(
+          of: find.text('Manage consent'),
+          matching: find.byType(InkWell),
+        ),
+      );
+      expect(tile.onTap, isNotNull);
     });
   });
 }

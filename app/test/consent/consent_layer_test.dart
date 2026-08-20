@@ -287,6 +287,26 @@ void main() {
       expect(adPersonalizationAllowed, isTrue);
     });
 
+    test(
+        '⭐ an ad-only change preserves the telemetry axis '
+        '(M2 spine, Manage-consent direction)', () async {
+      // The Manage-consent shape, and the MIRROR of the test directly above:
+      // that one flips telemetry and preserves ad, this one flips ad and
+      // preserves telemetry. Only together do they pin both directions.
+      //
+      // ⛔ THE TWO VALUES ARE FIXTURED DIFFERENT ON PURPOSE. Equal values would
+      // let a crossed axis pass coincidentally, which is the one way this
+      // assertion could be green and mean nothing.
+      final r = await apply(
+        telemetryConsent: false, // the retained Share-usage answer: OFF
+        adConsentGranted: true, // UMP re-resolved: ON, distinct from telemetry
+        attGranted: true,
+      );
+      expect(r.fa.analyticsStorage, isFalse,
+          reason: 'an ad-consent change must NOT flip the telemetry axis on');
+      expect(r.fa.adStorage, isTrue, reason: 'the re-derived ad consent applies');
+    });
+
     test('⛔ the retained values seed FALSE, so a re-apply cannot invent a grant',
         () async {
       // Drive a full denial, which is the state a fresh launch starts from.

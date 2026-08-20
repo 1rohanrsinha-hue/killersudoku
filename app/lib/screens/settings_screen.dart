@@ -74,7 +74,15 @@
 // build re-runs on a selection and the style cannot go stale behind it. That is
 // why the picker and this bar had to land together.
 
+import 'package:app_tracking_transparency/app_tracking_transparency.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+// ⛔ UMP LIVES INSIDE `google_mobile_ads`, WHICH IS WHY A SETTINGS SCREEN IMPORTS
+// AN ADS PACKAGE AND CONSTRUCTS NO AD. `ConsentForm`, `ConsentInformation`,
+// `ConsentStatus` and `PrivacyOptionsRequirementStatus` all ship in it — the
+// same reason `main()` imports it for the launch-time consent resolve.
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../analytics/analytics_service.dart';
 import '../app_background.dart';
@@ -93,6 +101,7 @@ class SettingsScreen extends StatefulWidget {
     this.accountEmail,
     this.inGame = false,
     this.onResetGame,
+    this.privacyOptionsStatusLoad,
   });
 
   /// True only when this screen was opened from inside a live game.
@@ -136,6 +145,21 @@ class SettingsScreen extends StatefulWidget {
   /// provider), and the row is hidden when the email is absent or empty.
   final String? accountEmail;
 
+  /// Test seam for the UMP privacy-options requirement status (M1).
+  ///
+  /// ⛔ A LOAD FUNCTION, NOT A NULLABLE STATUS, AND THE DISTINCTION IS THE WHOLE
+  /// POINT. A nullable status would overload null as "resolve for real" the way
+  /// [accountEmail] does, and that would make the UNRESOLVED case untestable —
+  /// the one case that decides whether a failed read hides the row or crashes
+  /// the screen. A function keeps null-the-RETURN drivable: a fake returns null
+  /// to stand for a status read that threw or never resolved. Null-the-
+  /// PARAMETER still means production, resolved through the real plugin.
+  ///
+  /// Same idiom, and same reason, as [applyConsent]'s overrides and
+  /// `restoreAppearance`'s `load`.
+  final Future<PrivacyOptionsRequirementStatus?> Function()?
+      privacyOptionsStatusLoad;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -161,6 +185,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// rather than from mount, where a test can see it plainly.
   late final String? _accountEmail;
 
+  /// Whether UMP wants a "Manage consent" entry point, or null until the read
+  /// returns — and null is also where a FAILED read leaves it.
+  ///
+  /// ⛔ THE ROW IS HIDDEN UNLESS THIS IS `required`, so null is the safe state
+  /// rather than an unhandled one. Read from UMP's own cached state, populated
+  /// by the launch-time `requestConsentInfoUpdate` in `main()` — there is no
+  /// parallel store, and this screen never resolves consent itself.
+  PrivacyOptionsRequirementStatus? _privacyOptionsStatus;
+
   @override
   void initState() {
     super.initState();
@@ -171,6 +204,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _accountEmail = widget.accountEmail ?? AuthService().currentUser?.email;
     GameSettingsStore().load().then((s) {
       if (mounted) setState(() => _settings = s);
+    });
+    // ⛔ THE `??` DEFAULT IS AN `async` CLOSURE, NOT A TEAR-OFF. The plugin
+    // returns a NON-nullable `Future<PrivacyOptionsRequirementStatus>` and the
+    // seam is widened to nullable so a fake can drive the unresolved case; a
+    // bare tear-off does not satisfy the nullable-return type.
+    final load = widget.privacyOptionsStatusLoad ??
+        () async =>
+            ConsentInformation.instance.getPrivacyOptionsRequirementStatus();
+    load().then((status) {
+      if (mounted) setState(() => _privacyOptionsStatus = status);
+    }).catchError((Object _) {
+      // ⛔ A FAILED STATUS READ LEAVES IT NULL: row hidden, screen still mounts.
+      // This is M1's null case on the PRODUCTION side — the seam makes the same
+      // state drivable from a test, and this keeps it true on a device where
+      // the plugin is missing or the native call throws.
     });
   }
 
@@ -447,6 +495,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Re-opens the UMP privacy-options form. On dismissal the AD consent is
+  /// re-derived and re-applied, so a REVOKE takes effect this session rather
+  /// than next launch.
+  ///
+  /// ⛔ IT PASSES `telemetryConsent: lastTelemetryConsent` UNTOUCHED, AND THAT
+  /// BARE READ IS THE POINT. A UMP form asks about ADVERTISING, so dismissing
+  /// one is not an answer about analytics — deriving the telemetry value from
+  /// anything here would overwrite the player's *Share usage data* answer and
+  /// falsify the live policy page. Only [adConsentGranted] is re-derived;
+  /// [attGranted] is re-read from ATT on iOS. This is the THIRD instance of the
+  /// retained-getter re-apply shape — `main()`'s ATT upgrade and
+  /// [_onTelemetryConsentChanged] are the other two, and each changes exactly
+  /// one axis.
+  ///
+  /// ⚠️ `void`, NOT `async`: [_ActionTile.onTap] is a `VoidCallback`, and the
+  /// async work belongs to the form's own dismissal callback. It touches no
+  /// `context` and calls no `setState`, so it needs no `mounted` guard — the
+  /// row's visibility is resolved once at mount and deliberately not refreshed.
+  void _manageConsent() {
+    ConsentForm.showPrivacyOptionsForm((FormError? error) async {
+      if (error != null) {
+        debugPrint('Privacy options form error: ${error.message}');
+        return;
+      }
+      final status = await ConsentInformation.instance.getConsentStatus();
+      final adConsentGranted = status == ConsentStatus.obtained;
+      var attGranted = defaultTargetPlatform != TargetPlatform.iOS;
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        attGranted =
+            await AppTrackingTransparency.trackingAuthorizationStatus ==
+                TrackingStatus.authorized;
+      }
+      await applyConsent(
+        telemetryConsent: lastTelemetryConsent,
+        adConsentGranted: adConsentGranted,
+        attGranted: attGranted,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -712,6 +800,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             // live session — and that effect can throw; see the handler.
             onChanged: (v) => _onTelemetryConsentChanged(s, v),
           ),
+          // ⛔ THE CONDITIONAL WRAPS THE ROW, NEVER THE HEADER — the divergence
+          // from the port source, whose PRIVACY section IS the conditional
+          // (header and row appear together or not at all). Here the header
+          // already earns its place from the switch above, so a second one
+          // would render whenever UMP wanted a re-open path.
+          //
+          // ⚠️ SHOWN ONLY WHERE UMP REQUIRES A WITHDRAWAL PATH (EEA and other
+          // regulated regions). Elsewhere the status is `notRequired` and the
+          // row stays hidden; a null status — unresolved, or a read that threw
+          // — hides it too.
+          if (_privacyOptionsStatus ==
+              PrivacyOptionsRequirementStatus.required) ...[
+            _Divider(),
+            _ActionTile(label: 'Manage consent', onTap: _manageConsent),
+          ],
         ],
       );
 
