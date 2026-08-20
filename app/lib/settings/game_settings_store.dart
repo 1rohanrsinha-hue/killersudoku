@@ -32,18 +32,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// The settings a served game is started with, plus the two the app is
 /// restored with before its first frame.
 ///
-/// ⛔ EIGHT FIELDS AS OF H3 — this read SEVEN, and [telemetryConsent] is the
-/// eighth. The one still out is `soundEnabled`, which Splendid's `SettingsData`
+/// ⛔ NINE FIELDS AS OF THE IAP RUNG — this read EIGHT, and [removeAds] is the
+/// ninth. The one still out is `soundEnabled`, which Splendid's `SettingsData`
 /// carries and Killer has no sound for. ⚠️ Adding a field here is cheap; adding
 /// one WITHOUT its consumer is what leaves a stub nobody can see.
 ///
-/// ⛔ THE EIGHT SPLIT INTO THREE READ PATHS. The five gameplay fields are read
+/// ⛔ THE NINE SPLIT INTO FOUR READ PATHS. The five gameplay fields are read
 /// PER TAP by `SelectionScreen._onPlay`, on a path that has a screen and a
 /// `context`. [darkMode] and [wallpaper] are read ONCE, before `runApp`, by
 /// `main.dart`'s `restoreAppearance`, on a path that has neither.
 /// [telemetryConsent] is read by the settings screen, and from H4 once before
-/// `runApp` as well. One `load()` still returns all eight; what differs is who
-/// calls it and what a slow answer costs.
+/// `runApp` as well. [removeAds] is the fourth path: read once before `runApp`
+/// by the IAP entitlement load (`initEntitlement`), which — UNLIKE the other
+/// three — runs OUTSIDE every `firebaseReady` guard, because an entitlement
+/// needs no Firebase and gating it on Firebase health would be wrong. One
+/// `load()` still returns all nine; what differs is who calls it and what a
+/// slow answer costs.
 class GameSettings {
   /// ⛔ THESE DEFAULTS MUST EQUAL `GameScreen`'s CONSTRUCTOR DEFAULTS — the
   /// split-brain rule Splendid's `SettingsRepository` states in prose
@@ -77,6 +81,7 @@ class GameSettings {
   /// `applyConsent` now, not `applyTelemetryConsent` — but it takes the two
   /// consents INDEPENDENTLY, which is what keeps one surface correct.
   static const bool defaultTelemetryConsent = false;
+  static const bool defaultRemoveAds = false;
 
   /// ⭐ `'charcoal_ribbon'` AS OF P6 — A FRESH INSTALL OPENS IN WALLPAPER MODE.
   ///
@@ -144,6 +149,7 @@ class GameSettings {
     this.darkMode = defaultDarkMode,
     this.wallpaper = defaultWallpaper,
     this.telemetryConsent = defaultTelemetryConsent,
+    this.removeAds = defaultRemoveAds,
   });
 
   /// Whether conflicting digits and cage borders redden.
@@ -203,6 +209,7 @@ class GameSettings {
   /// Making it per-uid would put an identity read in front of the consent gate
   /// and leave a signed-out player with no answer at all.
   final bool telemetryConsent;
+  final bool removeAds;
 
   GameSettings copyWith({
     bool? showErrors,
@@ -213,6 +220,7 @@ class GameSettings {
     bool? darkMode,
     String? wallpaper,
     bool? telemetryConsent,
+    bool? removeAds,
   }) =>
       GameSettings(
         showErrors: showErrors ?? this.showErrors,
@@ -223,6 +231,7 @@ class GameSettings {
         darkMode: darkMode ?? this.darkMode,
         wallpaper: wallpaper ?? this.wallpaper,
         telemetryConsent: telemetryConsent ?? this.telemetryConsent,
+        removeAds: removeAds ?? this.removeAds,
       );
 
   // ⚠️ NO `==` / `hashCode`, matching Splendid's `SettingsData`. Nothing keys a
@@ -276,6 +285,16 @@ class GameSettingsStore {
   /// only defensible reading of a key that was never written.
   static const String keyTelemetryConsent = 'killer_setting_telemetry_consent';
 
+  /// ⚠️ ABSENT MEANS FALSE, WHICH IS WHY NO MIGRATION IS OWED — the same reading
+  /// as [keyTelemetryConsent] above. A Remove-Ads purchase is device-global and
+  /// per-store-account, restored per device, so it lands here beside the other
+  /// device-global settings and NOT in the uid-scoped stores. Every install
+  /// that predates the IAP has no such key, and [_bool]'s fallback resolves that
+  /// to [GameSettings.defaultRemoveAds] — false, i.e. ads shown. An unpurchased
+  /// player lands un-entitled, the only defensible reading of a never-written
+  /// key, and the entitlement's fail-open seed (iap_service.dart) matches it.
+  static const String keyRemoveAds = 'killer_setting_remove_ads';
+
   /// Reads the persisted settings, falling back PER FIELD.
   ///
   /// ⛔ A BAD STORED VALUE COSTS ONE DEFAULT AND NEVER THROWS — A DELIBERATE
@@ -304,10 +323,15 @@ class GameSettingsStore {
         keyTelemetryConsent,
         GameSettings.defaultTelemetryConsent,
       ),
+      removeAds: _bool(
+        prefs,
+        keyRemoveAds,
+        GameSettings.defaultRemoveAds,
+      ),
     );
   }
 
-  /// Writes all eight.
+  /// Writes all nine.
   ///
   /// ⛔ NOT CLAMPED ON WRITE, AND THAT IS SAFE BECAUSE THE CLAMP IS TOTAL ON
   /// READ. The range has ONE definition, at the read boundary, so whatever
@@ -325,6 +349,7 @@ class GameSettingsStore {
     await prefs.setBool(keyDarkMode, settings.darkMode);
     await prefs.setString(keyWallpaper, settings.wallpaper);
     await prefs.setBool(keyTelemetryConsent, settings.telemetryConsent);
+    await prefs.setBool(keyRemoveAds, settings.removeAds);
   }
 
   /// ⛔ `prefs.get`, NEVER `prefs.getBool` — see [load]. The untyped read plus an
@@ -336,7 +361,7 @@ class GameSettingsStore {
 
   /// ⛔ `prefs.get`, NEVER `prefs.getString` — [_bool]'s rule, one type over.
   /// The typed getter is `_preferenceCache[key] as T?` and throws when the
-  /// stored value is not that type, which would cost ALL EIGHT settings for one
+  /// stored value is not that type, which would cost ALL NINE settings for one
   /// corrupt entry; the untyped read plus an `is` test costs exactly one.
   ///
   /// ⚠️ NO VALIDATION BEYOND THE TYPE, DELIBERATELY. An unrecognised wallpaper

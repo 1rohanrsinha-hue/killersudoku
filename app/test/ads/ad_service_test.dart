@@ -12,13 +12,16 @@
 // ⛔ THEREFORE INSPECTION-ONLY, and named here rather than faked: A1's
 // "no AdRequest outside ad_service.dart" (a grep-shaped claim about source),
 // A2's consent read at each of the three formats, A3's native app-ids, A5's
-// one-shot / dispose-before-show on the full-screen formats, and every real
-// rendering question. A test that "proved" those would be proving something
-// about a fake, which is worse than leaving them to review.
+// one-shot / dispose-before-show on the full-screen formats, I2's "no purchase
+// symbol appears outside lib/iap/" (a grep-shaped claim about source, like
+// A1's), and every real rendering question. A test that "proved" those would be
+// proving something about a fake, which is worse than leaving them to review.
 //
 // ⚠️ A6 IS PARTLY OBSERVABLE HERE AND PARTLY NOT. That the rewarded members
 // EXIST on the interface is checked below; that NO gameplay code calls them is
 // a source-wide absence, checked by review.
+
+import 'dart:async';
 
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride, TargetPlatform;
@@ -26,6 +29,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/ads/ad_frequency.dart';
 import 'package:killer_app/ads/ad_ids.dart';
 import 'package:killer_app/ads/ad_service.dart';
+import 'package:killer_app/iap/iap_ids.dart';
+import 'package:killer_app/iap/iap_service.dart';
+import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -105,6 +111,50 @@ void main() {
       // DECLARATION, checked by review. This pins the value so a stray flip to
       // true is caught.
       expect(adsRemoved, isFalse);
+    });
+
+    tearDown(() async => disposeEntitlement());
+
+    test('adsRemoved reads true after a persisted remove-ads entitlement loads',
+        () async {
+      SharedPreferences.setMockInitialValues(
+        {'killer_setting_remove_ads': true},
+      );
+      final controller = StreamController<List<PurchaseDetails>>.broadcast();
+      addTearDown(controller.close);
+      expect(adsRemoved, isFalse); // seed is false before init
+      await initEntitlement(purchaseStream: controller.stream);
+      expect(adsRemoved, isTrue); // the real launch-load chain flipped it
+    });
+
+    test('adsRemoved flips true when a purchased Remove-Ads event arrives, '
+        'and the entitlement is persisted', () async {
+      SharedPreferences.setMockInitialValues(
+        {'killer_setting_remove_ads': false},
+      );
+      final controller = StreamController<List<PurchaseDetails>>.broadcast();
+      addTearDown(controller.close);
+      await initEntitlement(purchaseStream: controller.stream);
+      expect(adsRemoved, isFalse); // no persisted entitlement, no event yet
+
+      controller.add([
+        PurchaseDetails(
+          purchaseID: 'test_purchase_1',
+          productID: kRemoveAdsProductId,
+          verificationData: PurchaseVerificationData(
+            localVerificationData: '',
+            serverVerificationData: '',
+            source: 'test',
+          ),
+          transactionDate: null,
+          status: PurchaseStatus.purchased,
+        )..pendingCompletePurchase = false,
+      ]);
+      await pumpEventQueue();
+
+      expect(adsRemoved, isTrue); // _onPurchaseUpdates -> _applyEntitlement(true)
+      final saved = await GameSettingsStore().load();
+      expect(saved.removeAds, isTrue); // persist:true wrote through the store
     });
   });
 

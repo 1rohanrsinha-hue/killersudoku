@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../analytics/analytics_service.dart' show adPersonalizationAllowed;
+import '../iap/iap_service.dart' show removeAdsEntitled;
 import 'ad_ids.dart';
 
 // The ONE place this app constructs an ad. UI code calls the `ads` global below
@@ -101,15 +102,23 @@ abstract class AdService {
   });
 }
 
-// The Remove-Ads IAP seam (a later sub-feature — deferred until the store
-// consoles exist). Returns false for now. The IAP work flips THIS ONE body and
-// every ad request follows it; there is no second source of truth.
+// The Remove-Ads IAP seam, FILLED. Reads the entitlement the IAP service writes
+// (iap_service.dart's `removeAdsEntitled`, a module bool seeded false, written
+// by the single `_applyEntitlement` on a real purchase/restore or the launch
+// re-read of the persisted flag). Every ad request follows this one getter;
+// there is no second source of truth. This is the socket AdMob commit 3 left
+// open, now wired to real purchase state.
 //
-// ⛔ A GETTER, DELIBERATELY NOT A CONST. `const kAdsRemoved = false` invites the
-// analyzer to call every guarded branch dead and the tree-shaker to delete the
-// read sites outright — which would leave nothing here to flip. The seam only
-// exists as long as the reads are real.
-bool get adsRemoved => false;
+// ⛔ STILL A GETTER, DELIBERATELY NOT A CONST — the reason survives the flip.
+// A const would let the analyzer call the guarded ad branches dead and the
+// tree-shaker delete the read sites; the getter keeps all five reads real. The
+// body changed from a literal to a field read; the getter-ness did not.
+//
+// ⛔ THE REWARDED CARVE-OUT IS UNTOUCHED BY THIS FLIP — no `adsRemoved`/
+// `removeAdsEntitled` read was added to any rewarded member. Removing ads kills
+// banner + interstitial; rewarded stays opt-in for paying players. Do NOT
+// pattern-match this read into the rewarded path.
+bool get adsRemoved => removeAdsEntitled;
 
 // The state before main() wires ads up, and the state under `flutter test`
 // (which pumps screens directly and never runs main() — see widget_test.dart).

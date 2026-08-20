@@ -36,6 +36,7 @@ import 'auth/auth_gate.dart';
 import 'auth/auth_state.dart';
 import 'auth/firebase_options_dev.dart';
 import 'firebase_options.dart';
+import 'iap/iap_service.dart';
 import 'settings/game_settings_store.dart';
 
 // The app skeleton. Deliberately thin: everything above the screens and
@@ -325,6 +326,9 @@ Future<void> main() async {
   // this commit.
   ads = GoogleAdService();
   unawaited(ads.initialize());
+
+  iap = StoreIapService();
+  unawaited(initEntitlement());
 
   // The one await before first frame. See restoreAppearance for why it is
   // BOUNDED here and is not in the port source.

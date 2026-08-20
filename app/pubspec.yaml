@@ -151,6 +151,34 @@ dependencies:
   # this dependency yet.
   app_tracking_transparency: ^2.0.7
 
+  # ── IN-APP PURCHASE (the Remove-Ads IAP rung, commit 1) ─────────────────────
+  #
+  # ⛔ FIVE PACKAGES, NOT ONE — the same federated shape google_mobile_ads and
+  # audioplayers carry. `flutter pub add --dry-run` resolved (this session, not
+  # from memory) `in_app_purchase 3.3.0` plus `in_app_purchase_android 0.5.0`,
+  # `in_app_purchase_storekit 0.4.11+1`, `in_app_purchase_platform_interface
+  # 1.4.1`, and the transitive pure-Dart `json_annotation 4.12.0`. No firebase,
+  # google_mobile_ads, app_tracking_transparency or shared_preferences version
+  # moved — the existing stack is undisturbed.
+  #
+  # ⛔ MOVES `Podfile.lock` AND FORCES AN iOS BUILD THIS COMMIT — CLAUDE.md's
+  # pubspec rule. `in_app_purchase_storekit` carries native StoreKit code, so
+  # the iOS pods change the moment this lands; the commit is not clean until an
+  # iOS build has run against it. Same obligation audioplayers and the ads
+  # plugins each state at their own site.
+  #
+  # ⚠️ THE BILLING PERMISSION ARRIVES BY MANIFEST MERGE, NOT BY HAND. There is
+  # no `uses-permission` block in the source AndroidManifest, so
+  # `com.android.vending.BILLING` is injected by the plugin's own manifest at
+  # merge time — verify it in the MERGED manifest (`processDebugMainManifest`),
+  # never in the source file, which will keep showing nothing.
+  #
+  # ⭐ WIRED TO NOTHING YET AT THIS LINE. Adding the dependency does not create a
+  # service or a purchase; the `IapService`, the entitlement key and the
+  # `adsRemoved` flip land elsewhere in this same commit. The dependency is the
+  # first byte, not the feature.
+  in_app_purchase: ^3.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
