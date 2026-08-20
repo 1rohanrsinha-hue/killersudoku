@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
+import 'package:killer_app/iap/iap_service.dart';
 import 'package:killer_app/screens/rules_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
@@ -149,6 +150,30 @@ Finder switchFor(String label) => find.descendant(
       of: find.ancestor(of: find.text(label), matching: find.byType(Row)),
       matching: find.byType(Switch),
     );
+
+/// A test-only [IapService] that records dispatches.
+///
+/// ⛔ A TEST-LOCAL SUBCLASS, DELIBERATELY NOT A CHANGE TO `FakeIapService`.
+/// That class's inertness is load-bearing for bar I5 — it is what makes every
+/// path that never runs `main()` reach no store — so recording belongs here,
+/// where only the tests that opt into it are affected.
+class _RecordingIapService implements IapService {
+  int buyCount = 0;
+  int restoreCount = 0;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<void> buyRemoveAds() async {
+    buyCount++;
+  }
+
+  @override
+  Future<void> restorePurchases() async {
+    restoreCount++;
+  }
+}
 
 void main() {
   setUp(() {
@@ -1047,6 +1072,64 @@ void main() {
         ),
       );
       expect(tile.onTap, isNotNull);
+    });
+  });
+
+  group('IAP rows (commit 2)', () {
+    late IapService savedIap;
+
+    setUp(() {
+      savedIap = iap;
+      removeAdsEntitledListenable.value = false;
+    });
+    tearDown(() {
+      iap = savedIap;
+      removeAdsEntitledListenable.value = false;
+    });
+
+    testWidgets('not entitled: Remove Ads is an action row, no Purchased tile',
+        (tester) async {
+      await pumpHost(tester, host());
+      expect(find.text('Remove Ads'), findsOneWidget);
+      expect(find.text('Purchased'), findsNothing);
+      expect(find.text('Restore Purchases'), findsOneWidget);
+    });
+
+    testWidgets('entitled: Remove Ads becomes a Purchased info tile',
+        (tester) async {
+      removeAdsEntitledListenable.value = true;
+      await pumpHost(tester, host());
+      expect(find.text('Remove Ads'), findsOneWidget);
+      expect(find.text('Purchased'), findsOneWidget);
+    });
+
+    testWidgets('the notifier flip rebuilds the row live (async feedback)',
+        (tester) async {
+      await pumpHost(tester, host());
+      expect(find.text('Purchased'), findsNothing); // action row first
+      removeAdsEntitledListenable.value = true;
+      await tester.pump();
+      expect(find.text('Purchased'), findsOneWidget); // swapped without remount
+    });
+
+    testWidgets('tapping Remove Ads dispatches a buy', (tester) async {
+      final fake = _RecordingIapService();
+      iap = fake;
+      await pumpHost(tester, host());
+      await tester.tap(find.text('Remove Ads'));
+      await tester.pump();
+      expect(fake.buyCount, 1);
+    });
+
+    testWidgets('tapping Restore dispatches a restore and shows a SnackBar',
+        (tester) async {
+      final fake = _RecordingIapService();
+      iap = fake;
+      await pumpHost(tester, host());
+      await tester.tap(find.text('Restore Purchases'));
+      await tester.pumpAndSettle();
+      expect(fake.restoreCount, 1);
+      expect(find.byType(SnackBar), findsOneWidget);
     });
   });
 }

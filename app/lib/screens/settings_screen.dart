@@ -89,6 +89,7 @@ import '../app_background.dart';
 import '../app_theme.dart';
 import '../auth/auth_service.dart';
 import '../auth/profile_service.dart';
+import '../iap/iap_service.dart';
 import '../persistence/saved_game_store.dart';
 import '../settings/game_settings_store.dart';
 import '../stats/stats_store.dart';
@@ -495,6 +496,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  /// Dispatches the Remove-Ads purchase and returns. The entitlement flips
+  /// later via purchaseStream -> _onPurchaseUpdates -> _applyEntitlement, which
+  /// updates removeAdsEntitledListenable and rebuilds the row. Touches no
+  /// context and no setState, so no mounted guard (the _manageConsent shape).
+  void _removeAds() {
+    iap.buyRemoveAds();
+  }
+
+  /// Dispatches a restore and shows a neutral acknowledgement when the call
+  /// returns — never gated on an entitlement that may or may not arrive later
+  /// (the IapService contract). Touches context (SnackBar), so it guards on
+  /// mounted (the _confirmReset shape, not _manageConsent's no-guard clause).
+  void _restorePurchases() {
+    iap.restorePurchases().then((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Restore complete')),
+      );
+    });
+  }
+
   /// Re-opens the UMP privacy-options form. On dismissal the AD consent is
   /// re-derived and re-applied, so a REVOKE takes effect this session rather
   /// than next launch.
@@ -712,10 +734,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 24),
           // ── ACCOUNT (A6) ──────────────────────────────────────────────────
           //
-          // ⛔ NARROWER THAN THE PORT SOURCE'S, AND EVERY OMISSION IS A LATER
-          // CHUNK RATHER THAN AN OVERSIGHT. Splendid's ACCOUNT section also
-          // carries `Remove Ads` and `Restore Purchases` (both stub dialogs);
-          // both are monetisation and land with that chunk.
+          // ⭐ NO LONGER NARROWER THAN THE PORT SOURCE'S — THIS CLAUSE IS
+          // INVERTED RATHER THAN DELETED. It read "⛔ NARROWER THAN THE PORT
+          // SOURCE'S, AND EVERY OMISSION IS A LATER CHUNK RATHER THAN AN
+          // OVERSIGHT. Splendid's ACCOUNT section also carries `Remove Ads` and
+          // `Restore Purchases` (both stub dialogs); both are monetisation and
+          // land with that chunk." ⚠️ AND THE COMPARISON INVERTS WITH IT —
+          // Splendid's pair are `_stubDialog` placeholders; Killer's route
+          // through the real `IapService`, and the entitlement they produce is
+          // written by the single `_applyEntitlement`.
           //
           // ⚠️ THIS CLAUSE ALSO ASSIGNED THE WHOLE PRIVACY SECTION TO THAT
           // CHUNK, AND H3 TOOK PART OF THE SLOT. It read: *"and a PRIVACY
@@ -725,8 +752,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // the UMP `Manage consent` row — which calls
           // `ConsentForm.showPrivacyOptionsForm`, so the "nothing here for it
           // to open yet" this clause used to end on is FALSE: it has a caller.
-          // ⛔ What is still monetisation-absent here is `Remove Ads` and
-          // `Restore Purchases` — the IAP, unbuilt.
+          // ⭐ `Remove Ads` AND `Restore Purchases` LANDED AT IAP COMMIT 2, AND
+          // THIS CLAUSE IS INVERTED RATHER THAN DELETED. It read "⛔ What is
+          // still monetisation-absent here is `Remove Ads` and `Restore
+          // Purchases` — the IAP, unbuilt." The seam landed at commit 1 and the
+          // rows at commit 2, so nothing in this section is monetisation-absent
+          // any longer.
           //
           // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
           // INAPPLICABLE HERE, not merely skipped: that row is gated on
@@ -750,6 +781,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _InfoTile(label: 'Email', value: _accountEmail),
             _Divider(),
           ],
+          ValueListenableBuilder<bool>(
+            valueListenable: removeAdsEntitledListenable,
+            builder: (context, entitled, _) => entitled
+                ? const _InfoTile(label: 'Remove Ads', value: 'Purchased')
+                : _ActionTile(label: 'Remove Ads', onTap: _removeAds),
+          ),
+          _Divider(),
+          _ActionTile(label: 'Restore Purchases', onTap: _restorePurchases),
+          _Divider(),
           _ActionTile(
             label: 'Log out',
             labelColor: const Color(0xFFD32F2F),

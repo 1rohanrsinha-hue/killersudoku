@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, ValueNotifier;
 import 'package:in_app_purchase/in_app_purchase.dart';
 
 import '../settings/game_settings_store.dart';
@@ -107,6 +107,13 @@ const Duration kEntitlementLoadTimeout = Duration(seconds: 2);
 
 bool _removeAdsEntitled = false;
 
+/// Rebuilds any listener (the settings Remove-Ads row) when the entitlement
+/// flips. Set ONLY by _applyEntitlement, so it inherits the single-writer
+/// guarantee (bar I3): one field, one notifier, one writer. Seeded false to
+/// match _removeAdsEntitled. ValueNotifier suppresses same-value notifies, so
+/// the false->false launch-load and teardown calls are harmless.
+final ValueNotifier<bool> removeAdsEntitledListenable = ValueNotifier<bool>(false);
+
 /// Read by `ad_service.dart`'s `adsRemoved` getter. The single source of truth
 /// for whether ads are removed.
 bool get removeAdsEntitled => _removeAdsEntitled;
@@ -118,6 +125,7 @@ bool get removeAdsEntitled => _removeAdsEntitled;
 /// recording something new.
 Future<void> _applyEntitlement(bool entitled, {required bool persist}) async {
   _removeAdsEntitled = entitled;
+  removeAdsEntitledListenable.value = entitled;
   if (persist) {
     // Write through the same device-global settings store the flag is read from
     // at launch, so the field and the persisted value never disagree.
