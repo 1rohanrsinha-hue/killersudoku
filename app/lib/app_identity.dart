@@ -1,11 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // APP IDENTITY — the app's player-facing name, in one place.
 //
-// ⏸ THE NAME IS AN OPEN PRODUCT QUESTION AND THIS CONST EXISTS BECAUSE OF IT.
-// The final app name (and the publishing entity behind it) is Amit's call and
-// is not yet made, so the auth screens needed a display string before there was
-// a decided one. Routing it through a single const makes the eventual rename a
-// ONE-LINE change instead of a hunt through screens.
+// ✅ THE NAME IS RESOLVED — 'Splendid Killer Sudoku', confirmed by Amit. This
+// read *"⏸ THE NAME IS AN OPEN PRODUCT QUESTION ... is not yet made"*: the
+// const exists because the auth screens needed a display string before there
+// was a decided one, and routing it through a single const made the rename a
+// ONE-LINE change instead of a hunt through screens. It did exactly that.
 //
 // ⛔ IT IS A DISPLAY STRING AND NOTHING ELSE. It may change freely, including
 // after launch, because nothing is stored under it.
@@ -31,7 +31,7 @@
 
 /// The app's name as the player sees it.
 ///
-/// ⏸ TODO(amit): PLACEHOLDER, pending the final app name and publishing entity.
-/// It reads as the wordmark above the sign-in form, so whatever lands here is
-/// the first thing a new player sees.
-const kAppDisplayName = 'Killer Sudoku';
+/// ✅ CONFIRMED BY AMIT — no longer a placeholder, and the `TODO(amit)` that
+/// stood here is discharged. It reads as the wordmark above the sign-in form
+/// and in the selection header, so it is the first thing a new player sees.
+const kAppDisplayName = 'Splendid Killer Sudoku';

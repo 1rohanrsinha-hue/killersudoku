@@ -361,7 +361,7 @@ void main() {
 
       // The header IS rendered — the absence is of things to CHOOSE, not of the
       // screen.
-      expect(find.text('Killer Sudoku'), findsOneWidget);
+      expect(find.text('Splendid Killer Sudoku'), findsOneWidget);
       expect(find.text('GRID SIZE'), findsOneWidget);
       expect(find.text('DIFFICULTY'), findsOneWidget);
 
