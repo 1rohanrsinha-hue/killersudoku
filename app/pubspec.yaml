@@ -198,6 +198,40 @@ dev_dependencies:
   # `lib/` imports it.
   shared_preferences_platform_interface: ^2.4.2
 
+  # ⛔ A BUILD-TIME TOOL THAT IS NEVER SHIPPED, and the only dev_dependency here
+  # that writes files into the repo. It regenerates the iOS AppIcon.appiconset
+  # from assets/icon/app_icon.png and is run BY HAND
+  # (`dart run flutter_launcher_icons`), never as part of a build.
+  #
+  # ⚠️ PURE DART, NO NATIVE CODE — no `flutter: plugin:` block, no ios/ or
+  # android/ directory, so it adds NO POD and app/ios/Podfile.lock must not move
+  # for it. That is a prediction this pubspec change is gated on observing, per
+  # CLAUDE.md's pubspec rule and the 41449cf precedent of recording a no-change
+  # observation rather than skipping the run.
+  flutter_launcher_icons: ^0.14.1
+
+# ── THE APP ICON ───────────────────────────────────────────────────────────
+#
+# The master is committed at assets/icon/app_icon.png (1254x1254, 8-bit RGB) so
+# the icon set is reproducible from the repo alone rather than from a file that
+# happened to be in someone's Downloads.
+#
+# ⚠️ IT IS DELIBERATELY *NOT* DECLARED UNDER `flutter: assets:`. This tool reads
+# it from disk at generation time; it is not a runtime asset, and declaring it
+# would bundle 1.6 MB into every build for a file no code ever loads.
+#
+# ⚠️ `remove_alpha_ios` IS A SAFETY NET, NOT A FIX — the master already carries
+# no alpha channel (verified: `hasAlpha: no`). App Store validation rejects a
+# 1024 marketing icon containing transparency, so the net stays regardless.
+flutter_launcher_icons:
+  image_path: "assets/icon/app_icon.png"
+  ios: true
+  remove_alpha_ios: true
+  # ⛔ THIS RUN MUST NOT TOUCH ANDROID. What ships as Android's launcher icon is
+  # a separate decision from this one, and regenerating it here would fold two
+  # changes into a single commit.
+  android: false
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
