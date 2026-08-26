@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+2
+version: 1.0.0+4
 
 environment:
   sdk: ^3.11.0
@@ -200,8 +200,9 @@ dev_dependencies:
 
   # ⛔ A BUILD-TIME TOOL THAT IS NEVER SHIPPED, and the only dev_dependency here
   # that writes files into the repo. It regenerates the iOS AppIcon.appiconset
-  # from assets/icon/app_icon.png and is run BY HAND
-  # (`dart run flutter_launcher_icons`), never as part of a build.
+  # AND the Android mipmap-*/ic_launcher.png set from assets/icon/app_icon.png,
+  # and is run BY HAND (`dart run flutter_launcher_icons`), never as part of a
+  # build.
   #
   # ⚠️ PURE DART, NO NATIVE CODE — no `flutter: plugin:` block, no ios/ or
   # android/ directory, so it adds NO POD and app/ios/Podfile.lock must not move
@@ -223,14 +224,30 @@ dev_dependencies:
 # ⚠️ `remove_alpha_ios` IS A SAFETY NET, NOT A FIX — the master already carries
 # no alpha channel (verified: `hasAlpha: no`). App Store validation rejects a
 # 1024 marketing icon containing transparency, so the net stays regardless.
+#
+# ⭐ BOTH PLATFORMS NOW GENERATE FROM THE SAME MASTER. `android: false` stood
+# here while Android's launcher icon was an open decision; it was closed by a
+# Google Play REJECTION under the Misleading Claims policy — the shipped app
+# still wore the default Flutter logo while the store listing showed this grid,
+# and the two must match.
+#
+# ⚠️ ANDROID GENERATES LEGACY (NON-ADAPTIVE) ICONS — square mipmap-*/
+# ic_launcher.png only, no `adaptive_icon_background` / `_foreground` and so no
+# mipmap-anydpi-v26/. That is a DELIBERATE CHOICE, not an oversight: the master
+# runs nearly edge to edge, and an adaptive foreground is masked to a circle or
+# squircle with only the centre ~66% guaranteed visible, which would clip the
+# outer grid border. Shipping adaptive icons needs a PADDED variant of the
+# artwork, which does not exist yet.
+#
+# ⏸ FUTURE POLISH, NOT A GAP: a padded adaptive-icon variant. Legacy icons are
+# correct and non-clipping on every launcher; adaptive ones would look more at
+# home on modern Android. It is new artwork plus its own config, and it is not
+# what the rejection asked for.
 flutter_launcher_icons:
   image_path: "assets/icon/app_icon.png"
   ios: true
   remove_alpha_ios: true
-  # ⛔ THIS RUN MUST NOT TOUCH ANDROID. What ships as Android's launcher icon is
-  # a separate decision from this one, and regenerating it here would fold two
-  # changes into a single commit.
-  android: false
+  android: true
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
