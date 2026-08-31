@@ -31,13 +31,26 @@ import 'welcome_screen.dart';
 /// ⭐ THE SINGLE NAMED CONST, AND THE ONE-LINE FLIP. Setting this to false
 /// returns [SelectionScreen] straight from [AuthGate.build], bypassing every
 /// auth screen below it, so making auth optional is one edit here and no edit
-/// anywhere else. Ships TRUE: auth is mandatory.
+/// anywhere else.
 ///
-/// ⚠️ IT IS ALSO WHY `kGuestScope` EXISTS (auth/user_scope.dart) — with auth
-/// mandatory a uid always exists, but the scope construction stays total rather
-/// than nullable so that flipping this does not make every storage key
-/// nullable at the same time.
-const requireAuth = true;
+/// ⛔ SHIPS **FALSE** — GAMEPLAY IS REACHABLE WITHOUT AN ACCOUNT. This read
+/// *"Ships TRUE: auth is mandatory"*, and App Store guideline 5.1.1(v) is what
+/// reversed it: an app may not require registration for features that do not
+/// depend on an account, and the puzzle loop depends on none. Wallpapers and the
+/// statistics VIEW remain gated, in their own screens.
+///
+/// ⚠️ THE WHOLE SIGNED-IN SUBTREE IS UNREACHABLE WHILE THIS IS FALSE, AND THAT
+/// IS THE COST TO KNOW: [AuthGate.build] returns before its
+/// `ValueListenableBuilder` is ever constructed, so `_SignedInGate` — and with
+/// it the email-verification and profile-completion screens — is never mounted
+/// by the gate. Sign-in reached from a pushed [LoginScreen] therefore has no
+/// gate swapping underneath it; that path supplies its own exit.
+///
+/// ⚠️ IT IS ALSO WHY `kGuestScope` EXISTS (auth/user_scope.dart). This read
+/// *"with auth mandatory a uid always exists"* — now false in the ordinary
+/// case: a guest resolves to the sentinel, which is exactly the total,
+/// never-nullable scope construction that clause anticipated.
+const requireAuth = false;
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});

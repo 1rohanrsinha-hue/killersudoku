@@ -36,13 +36,22 @@ import 'test_scope.dart';
 // Firebase at all. So SudokuApp mounts cleanly with no fake of anything, and
 // the five theme tests below are UNCHANGED by A4.
 //
-// ⚠️ WHAT DID COST SOMETHING: reaching the SELECTION SCREEN through the gate.
-// That needs AuthStatus.signedIn, and `_SignedInGate` reads
+// ⭐ AND THE COMPLIANCE FLIP HANDED THIS FILE BACK THE THING IT HAD LOST. This
+// read: *"WHAT DID COST SOMETHING: reaching the SELECTION SCREEN through the
+// gate. That needs AuthStatus.signedIn, and `_SignedInGate` reads
 // `FirebaseAuth.instance.currentUser` on its first build, which throws with no
-// Firebase app. So the "boot reaches a working chooser" assertion moved to a
-// DIRECT SelectionScreen pump (Splendid's workaround, applied to one test
-// rather than the whole file), and the signedIn leg of the gate is the one
-// branch this suite structurally cannot exercise.
+// Firebase app."* Under `requireAuth = false` the gate returns
+// `SelectionScreen` without consulting auth at all, so routing to the chooser
+// THROUGH the gate is now exercised directly — that is the 5.1.1(v) test below.
+//
+// ⚠️ THE DIRECT PUMP IS KEPT ANYWAY, AND NOT AS A LEFTOVER. It supplies an
+// explicit `userScope`, so it asserts the chooser boots for a SCOPED user,
+// which the gate route cannot say — through the gate the scope resolves to
+// `kGuestScope`. Two different claims about the same screen.
+//
+// ⛔ THE signedIn LEG REMAINS UNREACHABLE HERE, AND IS NOW ALSO UNREACHED BY
+// PRODUCTION: `_SignedInGate` — and with it email verification and profile
+// completion — is dead code while `requireAuth` is false.
 void main() {
   // ⛔ REQUIRED, AND A4 NARROWED WHY RATHER THAN REMOVING IT. This read that
   // `home:` is "a real screen whose `initState` runs `_init()` in EVERY test in
@@ -51,13 +60,15 @@ void main() {
   // AuthStatus.unknown renders a bare splash that reads no preferences, and the
   // file has nine tests.
   //
-  // ⚠️ EXACTLY ONE TEST NOW REACHES `_init()` — the direct SelectionScreen pump.
+  // ⛔ AND THE MOCK IS LOAD-BEARING FOR NEARLY THE WHOLE FILE NOW, WHERE IT USED
+  // TO CARRY ONE TEST. This read *"EXACTLY ONE TEST NOW REACHES `_init()` — the
+  // direct SelectionScreen pump ... The other eight never touch preferences at
+  // all."* `requireAuth = false` makes `AuthGate` return `SelectionScreen`, so
+  // EVERY test that pumps `SudokuApp` now mounts the chooser and runs `_init()`.
   // Without the mock, `SharedPreferences.getInstance()` throws
-  // MissingPluginException, `_init` catches it into `_initError`, and that test
-  // pumps §2.2's terminal error surface instead of the chooser. The other eight
-  // never touch preferences at all. The mock stays because that one test is
-  // precisely the one asserting a working boot, and because a future test that
-  // does reach a screen inherits the protection rather than rediscovering it.
+  // MissingPluginException, `_init` catches it into `_initError`, and those
+  // tests pump §2.2's terminal error surface instead of the chooser — including
+  // the theme tests, whose subject has nothing to do with preferences.
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
@@ -98,7 +109,7 @@ void main() {
     expect(materialApp(tester).home, isA<AuthGate>());
   });
 
-  testWidgets('the unknown window shows the splash, not a login form', (
+  testWidgets('the unknown window shows no login form and no spinner', (
     WidgetTester tester,
   ) async {
     // authStatusNotifier seeds at unknown and nothing in this suite calls
@@ -107,37 +118,71 @@ void main() {
     await tester.pumpWidget(const SudokuApp());
     await tester.pumpAndSettle();
 
-    // ⛔ BOTH ASSERTIONS PIN A DOCUMENTED INVARIANT, NOT AN INCIDENTAL.
-    // No login form: at unknown we do not yet know whether the user is signed
-    // in, and bouncing a signed-IN user through the login screen for a frame is
-    // the bug the splash exists to prevent. No spinner: _AuthSplash is
-    // deliberately spinner-LESS, because a spinner here reintroduces exactly
-    // the spinner-then-welcome sequence the design removed.
+    // ⛔ BOTH ASSERTIONS STILL HOLD, BUT THE MECHANISM UNDERNEATH THEM CHANGED,
+    // AND THE OLD COMMENT NAMED THE OLD ONE. It read "the splash exists to
+    // prevent" the login-form flash, and "_AuthSplash is deliberately
+    // spinner-LESS" — but under `requireAuth = false` `_AuthSplash` is never
+    // reached: the gate returns `SelectionScreen` at unknown exactly as it does
+    // at signedOut. So this test now says the launch window shows the CHOOSER,
+    // and the two absences below are properties of that screen.
+    //
+    // ⚠️ IT IS KEPT RATHER THAN FOLDED INTO THE TEST ABOVE BECAUSE THE STATES
+    // ARE STILL DISTINCT IN PRINCIPLE. `unknown` is the pre-first-emission
+    // state and `signedOut` is a resolved one; they render the same thing today
+    // only because the gate ignores both. If the gate ever consults the
+    // notifier again, these two tests fail for different reasons — which is
+    // exactly what a reader would want.
+    //
+    // ⛔ THE NO-SPINNER BAR SURVIVES THE REBASE AND IS NOT VACUOUS: it now says
+    // `SelectionScreen` resolves its pool within the settle rather than parking
+    // on a progress indicator, which is a real claim about the guest boot.
     expect(find.byType(LoginScreen), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('signed out routes through the gate to the login screen', (
+  testWidgets(
+      'signed out reaches the selection screen — gameplay is not walled '
+      'behind login', (
     WidgetTester tester,
   ) async {
-    // ⭐ THE ONE GATE TRANSITION THIS SUITE CAN EXERCISE. signedOut renders
-    // LoginScreen, which touches no Firebase in initState or build. The
-    // signedIn leg cannot be reached here at all: _SignedInGate reads
-    // FirebaseAuth.instance.currentUser on its first build and throws with no
-    // Firebase app, which is precisely why the chooser assertion below pumps
-    // SelectionScreen directly instead of routing to it.
+    // ⛔ THIS IS THE REGRESSION GUARD FOR APP STORE GUIDELINE 5.1.1(v), AND IT
+    // IS THE ONLY TEST THAT MAKES THE COMPLIANCE CLAIM. The rule is that an app
+    // may not require registration for features that do not depend on an
+    // account; Killer's puzzle loop depends on none, so a signed-OUT launch
+    // must reach the chooser. `requireAuth = false` (auth/auth_gate.dart) is
+    // what delivers that, and this is what fails if anyone re-walls it.
+    //
+    // ⚠️ THE ASSERTION IS INVERTED FROM WHAT IT USED TO BE, DELIBERATELY. This
+    // test read "signed out routes through the gate to the login screen" and
+    // asserted `find.byType(LoginScreen)` findsOneWidget, calling itself "THE
+    // ONE GATE TRANSITION THIS SUITE CAN EXERCISE". Under the flip there is no
+    // such transition to exercise: `AuthGate.build` returns `SelectionScreen`
+    // before its `ValueListenableBuilder` is ever constructed, so
+    // `authStatusNotifier` is not consulted at all.
+    //
+    // ⭐ THE NOTIFIER IS STILL DRIVEN, AND THAT IS THE POINT RATHER THAN A
+    // LEFTOVER. Setting it to signedOut is the strongest form of the claim: not
+    // merely that a no-user launch reaches the chooser, but that gameplay is
+    // reachable even when auth state POSITIVELY says signed out. A gate that
+    // started consulting the notifier again would fail here.
     authStatusNotifier.value = AuthStatus.signedOut;
     await tester.pumpWidget(const SudokuApp());
     await tester.pumpAndSettle();
 
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(SelectionScreen), findsOneWidget);
+    // ⛔ BOTH HALVES ARE REQUIRED. The chooser being present would also hold if
+    // a login form were stacked above it; the login form being absent would
+    // also hold on a blank frame. Together they say the guest landed on the
+    // playable screen and nowhere else.
+    expect(find.byType(LoginScreen), findsNothing);
     // ⚠️ ASSERTED ON THE CONST, NOT ON ITS CURRENT STRING. kAppDisplayName holds
     // placeholder copy under a live TODO(amit), so hard-coding 'Killer Sudoku'
     // here would couple this test to a product decision that has not been made.
     // Through the const it keeps passing when the name changes, and still fails
-    // if the wordmark stops rendering.
+    // if the wordmark stops rendering. ⚠️ IT IS THE SELECTION HEADER'S WORDMARK
+    // NOW, NOT THE LOGIN SCREEN'S — both render it, so the line survives the
+    // inversion unchanged while its SUBJECT moved.
     expect(find.text(kAppDisplayName), findsOneWidget);
-    expect(find.text('Email'), findsOneWidget);
   });
 
   testWidgets('the selection screen still boots to a working chooser', (
