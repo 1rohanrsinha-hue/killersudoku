@@ -34,6 +34,7 @@ import 'app_background.dart';
 import 'app_theme.dart';
 import 'auth/auth_gate.dart';
 import 'auth/auth_state.dart';
+import 'auth/feature_gate.dart';
 import 'auth/firebase_options_dev.dart';
 import 'firebase_options.dart';
 import 'iap/iap_service.dart';
@@ -175,6 +176,14 @@ Future<void> main() async {
   // Firebase.initializeApp() (and useAuthEmulator, in dev) completes. Guarded on
   // firebaseReady since authStateChanges() throws if Firebase never initialized.
   if (firebaseReady) initAuthState();
+
+  // ⛔ INSTALLED UNCONDITIONALLY, NOT UNDER `firebaseReady`. With no Firebase
+  // app `authStatusNotifier` never moves, so the listener simply never fires —
+  // gating the install would add a branch that changes nothing. Registered
+  // BEFORE `restoreAppearance` deliberately: the two are belt and suspenders
+  // and the order between them does not matter, which is the property that
+  // makes the pair safe. See `installWallpaperAuthGate`.
+  installWallpaperAuthGate();
 
   // ── AD CONSENT (UMP) — H2 commit 2 ─────────────────────────────────────────
   //
@@ -468,12 +477,106 @@ Future<void> restoreAppearance({
         .timeout(kAppearanceRestoreTimeout);
     themeModeNotifier.value =
         settings.darkMode ? ThemeMode.dark : ThemeMode.light;
-    appWallpaperNotifier.value =
-        AppWallpaper.fromStorageKey(settings.wallpaper);
+    // ⛔ GATED, AND THE GATE IS READ FROM `currentUser` RATHER THAN FROM
+    // `authStatusNotifier`. That notifier is moved only by `initAuthState()`,
+    // which is `firebaseReady`-guarded — on a launch where Firebase failed it
+    // never fires at all and would sit at `unknown` forever, which is not an
+    // answer this decision can use. `displayableWallpaper` asks Firebase
+    // directly and is total.
+    //
+    // ⚠️ THE THEME IS DELIBERATELY *NOT* GATED. Dark mode is not a
+    // logged-in-only feature; only the wallpaper is.
+    appWallpaperNotifier.value = displayableWallpaper(settings.wallpaper);
   } catch (error, stackTrace) {
     // ⛔ SEED-ONLY. Do not add a save() here — see the doc comment above.
     // Splendid's own audio-session catch takes this shape: report, carry on.
     debugPrint('Appearance restore failed (non-fatal): $error\n$stackTrace');
+  }
+}
+
+/// The registered auth listener, kept so [disposeWallpaperAuthGate] can remove
+/// it. Null when none is installed.
+VoidCallback? _wallpaperAuthListener;
+
+/// Keeps the DISPLAYED wallpaper in step with auth state for the life of the
+/// process.
+///
+/// ⛔ THIS IS THE SECOND OF TWO SITES, AND BOTH ARE REQUIRED — the pair is not
+/// redundant. `initAuthState()` runs early in `main()` and `restoreAppearance`
+/// runs at the very end of it, so the first auth emission can land on EITHER
+/// side of the restore: land before, and the restore would overwrite this
+/// listener's answer; land after, and the restore alone would be stale. Each
+/// site covers the ordering the other misses.
+///
+/// ⛔ ONLY `signedOut` FORCES `none`. `unknown` is the pre-first-emission state,
+/// NOT a statement that nobody is signed in — treating it as one would blank a
+/// returning verified player's wallpaper for the moment between launch and
+/// Firebase answering, which is a visible flicker on every single launch.
+///
+/// ⚠️ THE STORE IS READ, NEVER WRITTEN, ON EVERY BRANCH. A signed-out or
+/// unverified user keeps their stored key and simply is not shown it, which is
+/// the whole reason the wallpaper returns on a verified sign-in rather than
+/// having to be picked again.
+///
+/// Idempotent: a second call with a listener already installed does nothing.
+///
+/// [load] exists ONLY so tests can drive the signed-in re-read without a
+/// `shared_preferences` binding — the same seam, for the same reason, as
+/// [restoreAppearance]'s. Production passes nothing.
+void installWallpaperAuthGate({Future<GameSettings> Function()? load}) {
+  if (_wallpaperAuthListener != null) return;
+  void listener() {
+    switch (authStatusNotifier.value) {
+      case AuthStatus.unknown:
+        // Deliberately nothing — see the header.
+        return;
+      case AuthStatus.signedOut:
+        appWallpaperNotifier.value = AppWallpaper.none;
+      case AuthStatus.signedIn:
+        // ⚠️ SIGNED IN IS NOT THE SAME AS ALLOWED. `displayableWallpaper`
+        // re-checks `emailVerified`, so an unverified sign-in lands on `none`
+        // through the same call rather than through a second rule here.
+        unawaited(_reapplyStoredWallpaper(load));
+    }
+  }
+
+  _wallpaperAuthListener = listener;
+  authStatusNotifier.addListener(listener);
+}
+
+/// Removes the listener installed by [installWallpaperAuthGate].
+///
+/// ⚠️ FOR TESTS, mirroring `disposeAuthState()`. Production never calls it —
+/// the listener is process-lifetime by design — but a suite that installed one
+/// and left it would leak a wallpaper write into every later test.
+void disposeWallpaperAuthGate() {
+  final listener = _wallpaperAuthListener;
+  if (listener == null) return;
+  authStatusNotifier.removeListener(listener);
+  _wallpaperAuthListener = null;
+}
+
+/// Re-reads the stored wallpaper and applies it through the feature gate.
+///
+/// ⛔ BOUNDED AND CAUGHT, BOTH HALVES, FOR THE REASON [restoreAppearance]
+/// STATES: this is the fifth `SharedPreferences.getInstance()` call site, and
+/// `SELECTION_SCREEN_DESIGN.md` §12 item 10 measured that a wedged plugin
+/// neither resolves NOR throws. The timeout covers never-resolves, which no
+/// catch can see; the bare catch covers a throw, which no timeout can see.
+///
+/// ⚠️ ON FAILURE THE NOTIFIER IS LEFT ALONE, which means the wallpaper stays
+/// off rather than flashing on unverified. That is the fail-closed direction
+/// and it costs one sign-in, never the stored preference.
+Future<void> _reapplyStoredWallpaper(
+  Future<GameSettings> Function()? load,
+) async {
+  try {
+    final settings = await (load ?? GameSettingsStore().load)()
+        .timeout(kAppearanceRestoreTimeout);
+    appWallpaperNotifier.value = displayableWallpaper(settings.wallpaper);
+  } catch (error, stackTrace) {
+    debugPrint('Wallpaper re-apply after sign-in failed (non-fatal): '
+        '$error\n$stackTrace');
   }
 }
 

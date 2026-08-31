@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
+import 'package:killer_app/auth/feature_gate.dart';
 import 'package:killer_app/iap/iap_service.dart';
 import 'package:killer_app/screens/rules_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
@@ -183,11 +184,21 @@ void main() {
     // `main_restore_test.dart` resets the same pair for the same reason.
     themeModeNotifier.value = ThemeMode.light;
     appWallpaperNotifier.value = AppWallpaper.none;
+    // ⛔ THE WALLPAPER PICKER IS NOW GATED, SO THE DEFAULT FOR THIS FILE IS THE
+    // STATE IN WHICH IT RENDERS AT ALL. Under `flutter_test` the real resolver
+    // answers `guest` for every test, which would replace the grid with the
+    // locked row and fail every S4 wallpaper assertion — on the GATE rather
+    // than on the write-through those tests are about.
+    //
+    // ⚠️ THE GATE'S OWN BEHAVIOUR IS ASSERTED IN S9 BELOW, which overrides this
+    // per test. Pinning it open here does not leave it uncovered.
+    debugFeatureAccessOverride = () => FeatureAccess.allowed;
   });
 
   tearDown(() {
     themeModeNotifier.value = ThemeMode.light;
     appWallpaperNotifier.value = AppWallpaper.none;
+    debugFeatureAccessOverride = null;
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1144,6 +1155,107 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.restoreCount, 1);
       expect(find.byType(SnackBar), findsOneWidget);
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S9 — THE WALLPAPER PICKER IS GATED
+  //
+  // ⛔ EVERY TEST HERE ASSERTS BOTH SIDES — that the right thing renders AND
+  // that the other thing does not. A locked row appearing is not the property;
+  // the property is that the GRID IS UNREACHABLE, and a test that only checked
+  // the row would pass against a screen showing both.
+  //
+  // ⚠️ THE SECTION HEADER STAYS IN ALL THREE STATES, DELIBERATELY. A hidden
+  // `WALLPAPER` section would leave a signed-out player with no way to discover
+  // that wallpapers exist; the row states the requirement instead.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S9 — the wallpaper picker is signed-in + verified only', () {
+    testWidgets('⛔ a GUEST gets the locked sign-in row, and NO grid',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      expect(find.text('WALLPAPER'), findsOneWidget,
+          reason: 'the section is gated, not hidden — a player must still be '
+              'able to discover the feature exists');
+      expect(find.text('Sign in to use wallpapers'), findsOneWidget);
+      // ⛔ THE HALF THAT MATTERS: the picker itself must be gone, not merely
+      // covered. Asserting on a thumbnail label proves no grid was built.
+      expect(find.text('Starry Lake'), findsNothing);
+      expect(find.text('Verify your email to use wallpapers'), findsNothing);
+    });
+
+    testWidgets('⛔ an UNVERIFIED user gets the VERIFY row, and NO grid',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.unverified;
+      await pumpSettings(tester);
+
+      expect(find.text('Verify your email to use wallpapers'), findsOneWidget);
+      expect(find.text('Starry Lake'), findsNothing);
+      // ⭐ THE TWO LOCKED STATES MUST NOT BE INTERCHANGEABLE. Telling a
+      // signed-in user to "sign in" is the specific bug this line catches, and
+      // a single is-it-locked boolean would have shipped it.
+      expect(find.text('Sign in to use wallpapers'), findsNothing);
+    });
+
+    testWidgets('⭐ a VERIFIED user gets the real grid, and NO locked row',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.allowed;
+      await pumpSettings(tester);
+
+      // ⭐ THE CONTROL. Without it both tests above would also pass against a
+      // screen that had lost its wallpaper section entirely.
+      expect(find.text('Starry Lake'), findsOneWidget);
+      expect(find.text('Sign in to use wallpapers'), findsNothing);
+      expect(find.text('Verify your email to use wallpapers'), findsNothing);
+    });
+
+    testWidgets('⭐ tapping the guest row opens the sign-in prompt',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      await tester.tap(find.text('Sign in to use wallpapers'));
+      await tester.pumpAndSettle();
+
+      // ⚠️ ASSERTED ON THE PROMPT'S OWN ACTIONS, NOT ON ITS TITLE — the title
+      // repeats the row's text, so finding it would not prove a dialog opened.
+      expect(find.text('Not now'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    });
+
+    testWidgets('⭐ tapping the unverified row opens the RESEND prompt',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.unverified;
+      await pumpSettings(tester);
+
+      await tester.tap(find.text('Verify your email to use wallpapers'));
+      await tester.pumpAndSettle();
+
+      // ⛔ THE RESEND PAIR IS THE POINT OF THIS PROMPT. Verification is not
+      // force-enforced anywhere any more — `_SignedInGate` is unreachable while
+      // `requireAuth` is false — so this dialog is the ONLY place a player can
+      // re-trigger the email. A prompt without these two buttons would tell
+      // someone to verify and give them no way to.
+      expect(find.text('Resend email'), findsOneWidget);
+      expect(find.text("I've verified"), findsOneWidget);
+      expect(find.text('Not now'), findsOneWidget);
+    });
+
+    testWidgets('⛔ the gate does not touch the STORED wallpaper key',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyWallpaper: 'charcoal_ribbon',
+      });
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      // ⛔ THE WHOLE PRESERVE-THE-CHOICE DESIGN IN ONE ASSERTION. Merely opening
+      // settings as a guest must not rewrite the key — otherwise a single visit
+      // to this screen while signed out would cost the player the wallpaper
+      // they picked, permanently and silently.
+      expect((await GameSettingsStore().load()).wallpaper, 'charcoal_ribbon');
     });
   });
 }

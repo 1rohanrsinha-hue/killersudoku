@@ -83,6 +83,55 @@ class AuthService {
     }
   }
 
+  /// Re-sends the verification link to the signed-in user.
+  ///
+  /// ⭐ RELOCATED HERE, NOT REINVENTED. This was
+  /// `_EmailVerificationScreenState._resend`'s body in `auth_gate.dart`, which
+  /// reached `FirebaseAuth.instance.currentUser!` directly. It moved because a
+  /// SECOND caller appeared — the unverified prompt in `auth/feature_gate.dart`
+  /// — and two screens hand-rolling the same call is how they drift.
+  ///
+  /// ⛔ NULL-SAFE WHERE THE ORIGINAL WAS NOT. The screen version force-unwrapped
+  /// `currentUser`, which was safe there because the gate only ever built that
+  /// screen for a signed-in user. The prompt has no such guarantee — it can be
+  /// opened and left open across a sign-out — so this throws [AuthFailure] like
+  /// every other method here rather than a null-check error.
+  Future<void> sendVerificationEmail() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw const AuthFailure('You are not signed in.');
+    try {
+      await user.sendEmailVerification();
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_friendlyMessage(e));
+    }
+  }
+
+  /// Re-reads the user from the server and reports whether the email is now
+  /// verified.
+  ///
+  /// ⛔ A MANUAL, CALLER-TRIGGERED `reload()` IS THE ONLY DETECTION MECHANISM,
+  /// AND THAT IS STRUCTURAL RATHER THAN AN OMISSION: `emailVerified` flipping
+  /// does NOT emit on `authStateChanges()`, so `auth_state.dart`'s subscription
+  /// cannot see it and no listener or poll exists anywhere. A button calling
+  /// this is how verification is noticed. (Relocated from
+  /// `_EmailVerificationScreenState._recheck`, whose comment said the same.)
+  ///
+  /// ⚠️ A FAILED RELOAD IS REPORTED AS "NOT VERIFIED", NEVER AS A THROW. The
+  /// original swallowed the reload error and fell through to its
+  /// not-yet-verified branch; that behaviour is preserved, because a network
+  /// blip and an unverified account should both leave the caller telling the
+  /// player to try again.
+  Future<bool> reloadAndCheckVerified() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+    try {
+      await user.reload();
+    } catch (_) {
+      // Deliberately ignored — see above.
+    }
+    return FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+  }
+
   Future<void> sendPasswordReset({required String email}) async {
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);

@@ -228,7 +228,11 @@ class _EmailVerificationScreenState extends State<_EmailVerificationScreen> {
       _message = null;
     });
     try {
-      await FirebaseAuth.instance.currentUser!.sendEmailVerification();
+      // ⭐ THROUGH [AuthService], NOT `FirebaseAuth` DIRECTLY. The body used to
+      // live here as `currentUser!.sendEmailVerification()`; it moved to the
+      // service when the unverified feature-gate prompt became a second caller,
+      // so the two cannot drift. See `AuthService.sendVerificationEmail`.
+      await AuthService().sendVerificationEmail();
       if (mounted) setState(() => _message = 'Verification email sent.');
     } catch (_) {
       if (mounted) {
@@ -250,13 +254,13 @@ class _EmailVerificationScreenState extends State<_EmailVerificationScreen> {
       _busy = true;
       _message = null;
     });
-    try {
-      await FirebaseAuth.instance.currentUser!.reload();
-    } catch (_) {
-      // Ignored — falls through to the not-yet-verified branch below.
-    }
+    // ⭐ THROUGH [AuthService], WHICH NOW OWNS THE reload()-AND-RE-READ PAIR —
+    // including swallowing a failed reload into a plain "not verified", which
+    // is the behaviour this method had inline. Second caller: the unverified
+    // feature-gate prompt.
+    final verified = await AuthService().reloadAndCheckVerified();
     if (!mounted) return;
-    if (FirebaseAuth.instance.currentUser?.emailVerified == true) {
+    if (verified) {
       widget.onVerified();
       return;
     }

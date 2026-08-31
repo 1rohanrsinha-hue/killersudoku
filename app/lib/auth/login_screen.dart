@@ -42,7 +42,26 @@ import 'profile_service.dart';
 enum _Mode { signIn, createAccount }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.onSignedIn});
+
+  /// Called once auth has succeeded, for a [LoginScreen] that was PUSHED.
+  ///
+  /// ⛔ IT EXISTS BECAUSE THIS SCREEN HAS NO SUCCESS EXIT OF ITS OWN, AND NEVER
+  /// DID. Its only exit was indirect: `signIn()` moves `authStatusNotifier`,
+  /// and `AuthGate` swapped this screen out from underneath. `requireAuth =
+  /// false` disabled exactly that — the gate returns `SelectionScreen` before
+  /// its `ValueListenableBuilder` is ever built — so a pushed instance would
+  /// sign the user in successfully and then just sit there.
+  ///
+  /// ⭐ NULL MEANS THE ROOT USAGE AND IS BYTE-IDENTICAL TO THE OLD BEHAVIOUR:
+  /// no pop, no callback, nothing but the spinner clearing. That path is
+  /// currently unreachable (the gate no longer renders this screen) but is kept
+  /// working so flipping `requireAuth` back is still a one-line change.
+  ///
+  /// ⚠️ IT FIRES ON AUTH SUCCESS, NOT ON VERIFICATION. A create-account flow
+  /// invokes it with an unverified user, which is correct: an account is usable
+  /// while unverified, and only individual gated features prompt to verify.
+  final VoidCallback? onSignedIn;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -97,9 +116,15 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     final email = _emailController.text.trim();
     final password = _passwordController.text;
+    // ⛔ A FLAG RATHER THAN TWO INLINE `onSignedIn` CALLS, AND THE REASON IS THE
+    // `finally` BELOW. The callback pops this route, so invoking it inside the
+    // try would run the `finally`'s `setState` against an unmounted State. Set
+    // at BOTH success points; invoked once, after the spinner has been cleared.
+    var succeeded = false;
     try {
       if (_mode == _Mode.signIn) {
         await AuthService().signIn(email: email, password: password);
+        succeeded = true;
       } else {
         final credential = await AuthService().signUp(
           email: email,
@@ -145,12 +170,23 @@ class _LoginScreenState extends State<LoginScreen> {
             }
           }
         }
+        // ⭐ THE SECOND SUCCESS POINT. Set AFTER the profile write, but NOT
+        // conditional on it: `writeProfile`'s own catch already decided that a
+        // failed profile write must not block a user whose Auth account exists.
+        // Gating this on it would re-introduce exactly that block.
+        //
+        // ⚠️ THE USER IS UNVERIFIED HERE, AND THAT IS CORRECT. An account is
+        // usable while unverified; only individual gated features prompt.
+        succeeded = true;
       }
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+    // ⛔ AFTER THE `finally`, AND `mounted`-GUARDED. Null (the AuthGate root
+    // usage) leaves this a no-op, which is byte-for-byte the old behaviour.
+    if (succeeded && mounted) widget.onSignedIn?.call();
   }
 
   Future<void> _forgotPassword() async {

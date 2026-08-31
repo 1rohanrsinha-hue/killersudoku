@@ -88,6 +88,7 @@ import '../analytics/analytics_service.dart';
 import '../app_background.dart';
 import '../app_theme.dart';
 import '../auth/auth_service.dart';
+import '../auth/feature_gate.dart';
 import '../auth/profile_service.dart';
 import '../iap/iap_service.dart';
 import '../persistence/saved_game_store.dart';
@@ -646,17 +647,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // ABSENCE — it is how a player turns the wallpaper OFF, and a grid
           // that omitted it would be one-way.
           const _SectionHeader('WALLPAPER'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _WallpaperGrid(
-              wallpapers: AppWallpaper.values,
-              current: AppWallpaper.fromStorageKey(s.wallpaper),
-              onSelect: (w) {
-                _update(s.copyWith(wallpaper: w.storageKey));
-                appWallpaperNotifier.value = w;
+          // ⛔ GATED: WALLPAPERS ARE A SIGNED-IN-AND-VERIFIED FEATURE. Resolved
+          // in `build` rather than at mount ON PURPOSE, and it is the one place
+          // in this file that departs from A6's resolve-at-mount lesson: the
+          // verify prompt can END with the user gaining access, and `_recheck`
+          // pops with true, so the row has to be able to become the grid
+          // without a remount. `resolveFeatureAccess` is a cheap, total,
+          // synchronous read — no Firebase round trip, no throw.
+          if (resolveFeatureAccess() == FeatureAccess.allowed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _WallpaperGrid(
+                wallpapers: AppWallpaper.values,
+                current: AppWallpaper.fromStorageKey(s.wallpaper),
+                onSelect: (w) {
+                  _update(s.copyWith(wallpaper: w.storageKey));
+                  appWallpaperNotifier.value = w;
+                },
+              ),
+            )
+          else
+            _LockedWallpaperRow(
+              access: resolveFeatureAccess(),
+              onGranted: () {
+                // ⭐ THE ROW BECOMES THE GRID WITHOUT A REMOUNT. A `setState`
+                // is all that is needed because the branch above re-resolves.
+                if (mounted) setState(() {});
               },
             ),
-          ),
           const SizedBox(height: 24),
           const _SectionHeader('GAMEPLAY'),
           // ⚠️ NO `_Divider` BETWEEN THE TWO DROPDOWNS — Splendid's order
@@ -1080,6 +1098,70 @@ class _BudgetDropdown extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// What stands in for the picker when wallpapers are not available.
+///
+/// ⛔ AN INLINE ROW RATHER THAN A HIDDEN SECTION, AND THAT IS THE DECISION. A
+/// `WALLPAPER` header with nothing under it reads as a broken screen, and
+/// removing the header entirely would leave a signed-out player with no way to
+/// discover that wallpapers exist at all. The row states the requirement and
+/// offers the way to meet it.
+///
+/// ⚠️ IT IS A PROMPT, NOT A WALL. Tapping it opens a dialog with a "Not now"
+/// action; nothing about gameplay or any other setting depends on the outcome.
+class _LockedWallpaperRow extends StatelessWidget {
+  const _LockedWallpaperRow({required this.access, required this.onGranted});
+
+  /// Never [FeatureAccess.allowed] — the caller renders the grid for that.
+  final FeatureAccess access;
+
+  /// Called when the prompt ended with the user gaining access, so the caller
+  /// can swap this row for the real picker.
+  final VoidCallback onGranted;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final label = access == FeatureAccess.guest
+        ? 'Sign in to use wallpapers'
+        : 'Verify your email to use wallpapers';
+    return InkWell(
+      onTap: () async {
+        final granted = await promptForFeatureAccess(
+          context,
+          access: access,
+          featureLabel: 'wallpapers',
+        );
+        // ⚠️ `granted` IS NOT "THE USER SIGNED IN". The sign-in prompt returns
+        // false even on a successful sign-in, because a brand-new account is
+        // unverified and the feature is still gated — only the verify prompt's
+        // recheck reports true. So this correctly does nothing after a sign-in
+        // that has not yet cleared verification.
+        if (granted) onGranted();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, color: cs.outline, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: cs.outline, size: 20),
+          ],
+        ),
       ),
     );
   }

@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
+import 'package:killer_app/auth/feature_gate.dart';
 import 'package:killer_app/main.dart';
 import 'package:killer_app/settings/game_settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,10 +47,30 @@ void main() {
   // with non-seed values it cannot. What those tests assert is now "unchanged",
   // which is the mechanism, rather than "fell back to the seed", which was only
   // ever the mechanism's production consequence.
+  // ⛔ THE FEATURE GATE IS PINNED OPEN FOR THIS WHOLE FILE, AND THAT IS A
+  // SEPARATION OF CONCERNS RATHER THAN A CONVENIENCE. `restoreAppearance` now
+  // runs the stored wallpaper through `displayableWallpaper`, which answers
+  // `none` for a guest — and under `flutter_test` every user is a guest,
+  // because `FirebaseAuth.instance` is unreachable. Left alone, every wallpaper
+  // assertion in this file would pass or fail on the GATE rather than on the
+  // RESTORE, which is what these tests are about.
+  //
+  // ⚠️ THE GATE ITSELF IS TESTED IN `wallpaper_gate_test.dart`, against all
+  // three states and both apply sites. Overriding here does not leave it
+  // uncovered; it keeps the two subjects from being asserted through each
+  // other.
   setUp(() {
+    debugFeatureAccessOverride = () => FeatureAccess.allowed;
     themeModeNotifier.value = ThemeMode.light;
     appWallpaperNotifier.value = AppWallpaper.starryLake;
     SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  // ⛔ MODULE-LEVEL STATE, SO IT MUST BE PUT BACK — the same rule the two
+  // notifiers above already follow. A file that left this set would make every
+  // later file's guest-path test silently assert the allowed path.
+  tearDown(() {
+    debugFeatureAccessOverride = null;
   });
 
   // ══════════════════════════════════════════════════════════════════════════
