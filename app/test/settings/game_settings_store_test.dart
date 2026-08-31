@@ -77,26 +77,49 @@ void main() {
     // as happily against a store that stomped every existing player's choice on
     // the next launch. The pair is what makes the change reviewable.
     // ══════════════════════════════════════════════════════════════════════
-    test('⭐ a FRESH install opens on charcoal ribbon', () async {
+    test('⭐ a FRESH install opens DARK with NO wallpaper', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final settings = await GameSettingsStore().load();
-      expect(settings.wallpaper, 'charcoal_ribbon');
-      // ⛔ THE KEY MUST RESOLVE TO A REAL WALLPAPER, NOT MERELY MATCH A STRING.
+
+      // ⛔ BOTH HALVES OF THE DEFAULT APPEARANCE, ASSERTED TOGETHER, BECAUSE
+      // THEY ONLY MAKE SENSE TOGETHER. This test read "a FRESH install opens on
+      // charcoal ribbon" and pinned the wallpaper alone. Under P6 the app
+      // rendered dark ONLY as a side effect of that wallpaper forcing
+      // `themeMode: ThemeMode.dark` through `main.dart`'s override, while
+      // `defaultDarkMode` still said light. Turning the wallpaper off without
+      // the theme flip would have opened every new install LIGHT — so the pair
+      // is the bar, and pinning either alone would let that regression through.
+      expect(settings.darkMode, isTrue);
+      expect(settings.wallpaper, 'none');
+
+      // ⛔ THE KEY MUST RESOLVE TO A REAL ENUM VALUE, NOT MERELY MATCH A STRING.
       // `fromStorageKey` is TOTAL — an unrecognised key silently becomes
-      // `none` — so asserting the literal alone would pass against a typo that
-      // shipped a plain background to every new install.
+      // `none`. ⚠️ THAT GUARD IS WEAKER HERE THAN IT WAS FOR CHARCOAL, AND
+      // SAYING SO KEEPS IT HONEST: `none` is exactly what a typo also produces,
+      // so this line can no longer catch one. It is kept because the round trip
+      // through the enum is still the thing the app performs, and the literal
+      // assertion above is what actually pins the constant.
       expect(AppWallpaper.fromStorageKey(settings.wallpaper),
-          AppWallpaper.charcoalRibbon);
+          AppWallpaper.none);
       expect(settings.wallpaper, GameSettings.defaultWallpaper);
+      expect(settings.darkMode, GameSettings.defaultDarkMode);
     });
 
-    test('⛔ and a STORED wallpaper is never overridden by the new default',
+    test('⛔ and a STORED appearance is never overridden by the new defaults',
         () async {
-      // A player who chose something else, or who chose the old plain default
-      // explicitly, keeps it. Both cases are covered: `none` is the one most
-      // likely to be mistaken for "no value stored".
-      for (final stored in const ['starry_lake', 'none']) {
+      // ⛔ THE CASE LIST CHANGED WITH THE DEFAULT, AND THAT IS THE WHOLE VALUE
+      // OF THIS TEST. It looped `['starry_lake', 'none']` because under P6
+      // `none` was the value "most likely to be mistaken for no value stored".
+      // Now that `none` IS the default, that case asserts nothing — it passes
+      // whether the stored value survives or is stomped.
+      //
+      // ⭐ `charcoal_ribbon` REPLACES IT AS THE LOAD-BEARING CASE: it is the
+      // PREVIOUS default, so it is what sits in prefs on every device that
+      // installed during P6 and never opened the picker. If the fresh-install
+      // guard were wrong, those are precisely the players who would lose their
+      // background on upgrade.
+      for (final stored in const ['starry_lake', 'charcoal_ribbon']) {
         SharedPreferences.setMockInitialValues(<String, Object>{
           GameSettingsStore.keyWallpaper: stored,
         });
@@ -104,8 +127,25 @@ void main() {
         final settings = await GameSettingsStore().load();
         expect(settings.wallpaper, stored,
             reason: 'a stored "$stored" must survive the default change — this '
-                'is what makes P6 a fresh-install-only change');
+                'is what makes the new default a fresh-install-only change');
       }
+    });
+
+    test('⛔ and a STORED darkMode=false survives the dark default', () async {
+      // ⭐ THE THEME HALF OF THE SAME GUARANTEE, AND IT NEEDS ITS OWN CASE
+      // BECAUSE `false` IS THE VALUE THAT LOOKS LIKE AN ABSENT KEY. `_bool`
+      // returns the stored value whenever one is a bool, so an explicit false
+      // must beat a true default — a player who deliberately chose light keeps
+      // light. A `_bool` rewritten to treat falsey-or-missing alike would pass
+      // every other test in this file and fail here.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyDarkMode: false,
+      });
+
+      final settings = await GameSettingsStore().load();
+      expect(settings.darkMode, isFalse,
+          reason: 'an explicitly stored light preference must survive the '
+              'default flip to dark');
     });
   });
 

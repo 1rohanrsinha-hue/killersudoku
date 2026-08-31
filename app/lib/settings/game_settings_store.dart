@@ -60,8 +60,21 @@ class GameSettings {
   static const bool defaultSameNumberHighlight = true;
   static const int defaultBudget = 3;
 
-  /// Matches Splendid's `darkMode` default.
-  static const bool defaultDarkMode = false;
+  /// ⭐ TRUE — A FRESH INSTALL OPENS DARK. This read *"Matches Splendid's
+  /// `darkMode` default"*, which was false, and it is a deliberate DIVERGENCE
+  /// from the port source rather than a drift: Splendid opens light.
+  ///
+  /// ⛔ IT IS ALSO THE HALF THAT MAKES [defaultWallpaper] SAFE TO TURN OFF. A
+  /// fresh install used to read dark only because `charcoal_ribbon` forced
+  /// `themeMode: ThemeMode.dark` through the wallpaper override
+  /// (`main.dart`'s three-line branch) — the app LOOKED dark while this
+  /// constant said light. Turning the wallpaper default off without flipping
+  /// this would have made every new install open LIGHT, which is a visible
+  /// product change nobody asked for. The two constants move together.
+  ///
+  /// ⚠️ FRESH INSTALLS ONLY — see [defaultWallpaper]'s note. `load()` reads it
+  /// through `_bool`, which returns the STORED value whenever one is a bool.
+  static const bool defaultDarkMode = true;
 
   /// ⛔ FALSE IS LOAD-BEARING, NOT A PLACEHOLDER, AND IT IS THE FAIL-CLOSED
   /// POSTURE ITSELF. Telemetry collects NOTHING until this flips: the
@@ -83,36 +96,28 @@ class GameSettings {
   static const bool defaultTelemetryConsent = false;
   static const bool defaultRemoveAds = false;
 
-  /// ⭐ `'charcoal_ribbon'` AS OF P6 — A FRESH INSTALL OPENS IN WALLPAPER MODE.
+  /// ⭐ `'none'` — A FRESH INSTALL OPENS PLAIN, ON THE DARK THEME.
   ///
-  /// ⚠️ THIS READ `'none'`, AND THE OLD REASONING WAS: *"⛔ `'none'`, DEPARTING
-  /// FROM SPLENDID, AND THE DEPARTURE IS THE POINT. Splendid defaults this to
-  /// `'twilight_hills'` and boots fresh installs into wallpaper mode (its
-  /// settings_repository.dart). Killer opens plain: a cage board over a photo is
-  /// the one rendering path nobody has looked at, and `GridColors.wallpaper()`'s
-  /// four cage fields are adopted UNVERIFIED (see their declarations).
-  /// Defaulting to a wallpaper would make the unverified path the first thing a
-  /// new player sees. ⏸ Flipping this after the on-device contrast pass is a
-  /// legitimate product call — one constant — and is deliberately left open
-  /// rather than inherited."*
+  /// ⚠️ THIS READ `'charcoal_ribbon'` (P6), AND THE REASON IT IS BACK TO
+  /// `'none'` IS NOT A REVERSAL OF P6's CONTRAST ARGUMENT — that argument still
+  /// holds, and if a wallpaper is ever defaulted ON again, charcoal is still
+  /// the right one. What changed is that WALLPAPERS BECAME A GATED FEATURE: a
+  /// signed-out or unverified player is not shown one at all. Defaulting to a
+  /// wallpaper the app then strips at launch would ship a default that the
+  /// majority of first-run users can never see.
   ///
-  /// ⭐ THE FLIP IT ANTICIPATED, TAKEN ON THE TERMS IT SET: the on-device look
-  /// has happened, and the ground chosen is a RIBBON rather than a photo.
+  /// ⛔ P6's REAL EFFECT WAS TO MAKE THE APP LOOK DARK, AND THAT IS NOW DONE
+  /// HONESTLY. `charcoal_ribbon` forced `themeMode: ThemeMode.dark` through
+  /// `main.dart`'s wallpaper override, so a fresh install rendered dark while
+  /// [defaultDarkMode] still said light. The dark default now lives in the
+  /// constant that actually means it, and the wallpaper default no longer
+  /// carries a theme decision as a side effect.
   ///
-  /// ⛔ AND THE CHOICE IS BACKED BY A MEASUREMENT ALREADY IN THIS REPO, NOT BY
-  /// TASTE. `app_background.dart`'s enum comment records Splendid's per-cell
-  /// worst-case entered-digit contrast through the full 0.51 stack: **charcoal
-  /// 4.12**, against **1.98-2.72 for all five PHOTO wallpapers**. Charcoal
-  /// Ribbon is a dark abstract — smooth greyscale curves on near-black, no
-  /// photographic detail and no bright regions — so it is the LOWER-RISK ground
-  /// for both ink classes a cage board adds (outlines and sum labels), and for
-  /// the rules screen's long-form prose behind `FrostedPanel`.
-  ///
-  /// ⚠️ HONEST SCOPE OF THE ON-DEVICE PASS: it was run against **mountain_lake**
-  /// (a photo), not against this asset. Charcoal is not the thing that was
-  /// looked at — it is measurably *safer* than the thing that was looked at, by
-  /// a factor of roughly two on worst-cell contrast. **That is an argument from
-  /// measurement plus a look at a harder case, not a look at this case.**
+  /// ⚠️ P6's MEASUREMENT IS PRESERVED WHERE IT BELONGS, not deleted with this
+  /// clause: `app_background.dart`'s enum comment still records Splendid's
+  /// per-cell worst-case entered-digit contrast through the 0.51 stack
+  /// (charcoal 4.12 against 1.98-2.72 for the five photos), and A5's by-eye
+  /// Android confirmation still stands. Nothing here re-opens either.
   ///
   /// ⛔ FRESH INSTALLS ONLY — THIS CANNOT DISTURB AN EXISTING PLAYER. `load()`
   /// reads it through `_string(prefs, keyWallpaper, defaultWallpaper)`, which
@@ -123,7 +128,7 @@ class GameSettings {
   /// so seeing it needs a fresh install or cleared app data.
   ///
   /// ⚠️ A STORAGE KEY, NOT AN `AppWallpaper`. See [GameSettings.wallpaper].
-  static const String defaultWallpaper = 'charcoal_ribbon';
+  static const String defaultWallpaper = 'none';
 
   /// The range a stored budget is clamped into, inclusive.
   ///

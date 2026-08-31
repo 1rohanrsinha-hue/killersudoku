@@ -368,6 +368,20 @@ void main() {
   // ══════════════════════════════════════════════════════════════════════════
   group('S4 — the appearance rows write twice', () {
     testWidgets('⭐ Dark Mode writes the STORE and the NOTIFIER', (tester) async {
+      // ⛔ SEEDED EXPLICITLY SO THE TAP IS AN off -> on TRANSITION, WHICH IS
+      // WHAT THIS TEST IS ABOUT. It relied on the file-level `setUp`'s empty
+      // prefs, which USED to mean the switch rendered off because
+      // `defaultDarkMode` was false. That default is now TRUE, so an unseeded
+      // pump renders the switch ON and the same tap turns dark OFF — the test
+      // would then assert the store holds `true` right after writing `false`.
+      //
+      // ⭐ THE SEED IS ALSO THE REAL FIX RATHER THAN A PATCH: the transition
+      // under test must not be a silent function of a product default that is
+      // free to change. Its sibling below already seeds in the opposite
+      // direction for exactly this reason; this brings the pair into line.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        GameSettingsStore.keyDarkMode: false,
+      });
       await pumpSettings(tester);
 
       expect(themeModeNotifier.value, ThemeMode.light);

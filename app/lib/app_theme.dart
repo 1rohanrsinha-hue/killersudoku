@@ -23,9 +23,17 @@ import 'package:flutter/material.dart';
 /// VALUE and its consumers are unchanged — `SudokuApp` still selects the theme
 /// from exactly these two notifiers.
 ///
-/// Seeded from defaults today. Restoring a PERSISTED preference lands with the
-/// settings port; nothing in the shell scaffold writes to it.
-final themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
+/// ⭐ SEEDED DARK, MATCHING `GameSettings.defaultDarkMode`. This seeded
+/// `ThemeMode.light`, and the two must agree: this value is what stands when
+/// `restoreAppearance` times out or throws, so a seed that disagreed with the
+/// default would make the degraded launch look different from the normal one
+/// for no reason a player could understand.
+///
+/// ⛔ THE SEED IS A REAL PRODUCTION PATH, NOT A PLACEHOLDER — `main.dart`'s
+/// `restoreAppearance` never writes a fallback back to the store, so a wedged
+/// or throwing preferences read leaves exactly this value on screen for that
+/// launch.
+final themeModeNotifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
 
 class AppTheme {
   static ThemeData get light {

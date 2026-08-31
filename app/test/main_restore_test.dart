@@ -25,12 +25,30 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   // ⛔ BOTH NOTIFIERS ARE MODULE-LEVEL GLOBALS, so a test that leaves one set
-  // reads as a restore bug in the next. Reset to the DECLARATION SEEDS, which
-  // are also the values every fallback assertion below expects — stated here
-  // once rather than re-derived per test.
+  // reads as a restore bug in the next.
+  //
+  // ⭐ THESE ARE DELIBERATELY *NOT* THE DECLARATION SEEDS ANY MORE, AND THAT IS
+  // WHAT KEEPS R1's NO-STORED-VALUE BAR REAL. This block reset to the seeds
+  // (`ThemeMode.light` / `AppWallpaper.none`) and said they "are also the values
+  // every fallback assertion below expects". Once the defaults became dark and
+  // none, seeding the seeds would make R1's second test VACUOUS on BOTH halves:
+  // the notifier would already hold the asserted value, so "restore ran" and
+  // "restore did nothing" would be indistinguishable.
+  //
+  // ⛔ SO EACH IS SEEDED TO A VALUE THE RESTORE MUST CHANGE. Theme seeds LIGHT
+  // and the default is dark; wallpaper seeds STARRY LAKE and the default is
+  // none. Every assertion below therefore observes a real assignment.
+  //
+  // ⭐ AND IT STRENGTHENS R2/R3 RATHER THAN COSTING THEM ANYTHING. Those groups
+  // assert the FAILURE paths leave the notifiers untouched — `restoreAppearance`
+  // assigns nothing on a throw or a timeout. With the seeds in place, a broken
+  // restore that explicitly assigned the default values would have passed them;
+  // with non-seed values it cannot. What those tests assert is now "unchanged",
+  // which is the mechanism, rather than "fell back to the seed", which was only
+  // ever the mechanism's production consequence.
   setUp(() {
     themeModeNotifier.value = ThemeMode.light;
-    appWallpaperNotifier.value = AppWallpaper.none;
+    appWallpaperNotifier.value = AppWallpaper.starryLake;
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
@@ -51,24 +69,59 @@ void main() {
       expect(appWallpaperNotifier.value, AppWallpaper.starryLake);
     });
 
-    test('⭐ nothing stored: theme keeps its seed, wallpaper takes the DEFAULT',
+    test('⭐ nothing stored: BOTH notifiers take the fresh-install DEFAULTS',
         () async {
       await restoreAppearance();
 
-      expect(themeModeNotifier.value, ThemeMode.light,
-          reason: 'defaultDarkMode is false, which equals the seed');
-      // ⭐ THIS ASSERTED `AppWallpaper.none` UNTIL P6, under the name "nothing
-      // stored leaves both at their seeds" — TRUE ONLY WHILE THE DEFAULT WAS
-      // `'none'` AND THEREFORE EQUAL TO THE NOTIFIER'S DECLARATION SEED. P6
-      // moved the default to charcoal ribbon, so the two diverge and this test
-      // now measures something it could not before: that the restore is really
-      // reading the STORE rather than coincidentally agreeing with the seed.
+      // ⛔ BOTH ASSERTIONS DIFFER FROM WHAT setUp PUT THERE, AND THAT IS THE
+      // ONLY REASON EITHER MEANS ANYTHING. The seed is light and the default is
+      // dark; the seed is starry lake and the default is none. So each line
+      // proves the restore actually READ THE STORE and assigned, rather than
+      // coincidentally agreeing with a value already in place. See the setUp
+      // block for why the seeds were moved off the declaration values.
+      expect(themeModeNotifier.value, ThemeMode.dark,
+          reason: 'seed is light and defaultDarkMode is now true, so dark here '
+              'proves restore executed rather than leaving the seed alone');
+      expect(appWallpaperNotifier.value, AppWallpaper.none,
+          reason: 'seed is starryLake and defaultWallpaper is now none, so '
+              'none here proves restore executed');
+
+      // ⛔ THIS IS THE ONLY END-TO-END PROOF THAT THE FRESH-INSTALL APPEARANCE
+      // REACHES THE LIVE APP. `game_settings_store_test` pins the two
+      // constants; this drives the real `restoreAppearance` through the real
+      // store to the real notifiers, which is the path a fresh install actually
+      // takes before `runApp`.
+    });
+
+    test('⛔ AN EXISTING PLAYER IS UNAFFECTED BY BOTH DEFAULT FLIPS', () async {
+      // ⭐ THE EXISTING-USERS-UNAFFECTED PROOF, END TO END. Both halves are
+      // stored at the value the new default would OVERRIDE if the fresh-install
+      // guard were wrong: darkMode false against a true default, and
+      // charcoal_ribbon — the PREVIOUS default, i.e. what actually sits in prefs
+      // on every device that installed during P6 — against a none default.
       //
-      // ⛔ IT IS ALSO THE ONLY END-TO-END PROOF THAT P6 REACHES THE LIVE APP.
-      // `game_settings_store_test` pins the constant; this drives the real
-      // `restoreAppearance` through the real store to the real notifier, which
-      // is the path a fresh install actually takes before `runApp`.
-      expect(appWallpaperNotifier.value, AppWallpaper.charcoalRibbon);
+      // ⛔ IT IS A SEPARATE TEST FROM `game_settings_store_test`'s TWO, NOT A
+      // DUPLICATE OF THEM. Those pin the STORE: that `load()` returns what was
+      // written. This drives the real `restoreAppearance` all the way to the two
+      // NOTIFIERS, which is the path a returning player's launch takes. A
+      // restore that read the store correctly and then assigned a default anyway
+      // would pass both of those and fail only here.
+      await GameSettingsStore().save(
+        const GameSettings(darkMode: false, wallpaper: 'charcoal_ribbon'),
+      );
+
+      await restoreAppearance();
+
+      // ⚠️ BOTH ASSERTIONS DIFFER FROM THE FRESH-INSTALL DEFAULTS *AND* FROM THE
+      // setUp SEEDS, so neither can pass by coincidence: the defaults are
+      // dark/none, the seeds are light/starryLake, and the expected values are
+      // light/charcoalRibbon. Only a genuine store read produces this pair.
+      expect(themeModeNotifier.value, ThemeMode.light,
+          reason: 'a player who chose light keeps light through the flip to a '
+              'dark default');
+      expect(appWallpaperNotifier.value, AppWallpaper.charcoalRibbon,
+          reason: 'a player carrying the previous default keeps it through the '
+              'flip to none');
     });
 
     test('an unrecognised wallpaper key resolves to none, not a throw',
@@ -92,13 +145,20 @@ void main() {
   // R2 — the THROW half of the bound
   // ══════════════════════════════════════════════════════════════════════════
   group('R2 — when the store throws', () {
-    test('⛔ both notifiers fall back to the seeds', () async {
+    test('⛔ both notifiers are left UNTOUCHED', () async {
       await restoreAppearance(
         load: () async => throw StateError('the store is broken'),
       );
 
+      // ⭐ THE BAR IS "UNCHANGED", NOT "EQUAL TO THE DECLARATION SEED", AND THE
+      // DISTINCTION IS NOW OBSERVABLE. This asserted the seeds, which setUp had
+      // just written — so a broken restore that explicitly ASSIGNED the seed
+      // values would have passed. setUp now seeds values the defaults would
+      // change (light / starryLake), so these two lines fail unless the catch
+      // branch assigns nothing at all, which is exactly what `restoreAppearance`
+      // promises: report and carry on, never write.
       expect(themeModeNotifier.value, ThemeMode.light);
-      expect(appWallpaperNotifier.value, AppWallpaper.none);
+      expect(appWallpaperNotifier.value, AppWallpaper.starryLake);
     });
 
     test('⛔ NEGATIVE — the fallback is NOT written back to the store',
@@ -128,7 +188,7 @@ void main() {
   // bound is 2 real seconds and no suite should wait them.
   // ══════════════════════════════════════════════════════════════════════════
   group('R3 — when the store never answers', () {
-    testWidgets('⛔ the timeout fires and both notifiers fall back',
+    testWidgets('⛔ the timeout fires and both notifiers are left UNTOUCHED',
         (tester) async {
       final never = Completer<GameSettings>();
       final restore = restoreAppearance(load: () => never.future);
@@ -136,8 +196,11 @@ void main() {
       await tester.pump(kAppearanceRestoreTimeout + const Duration(seconds: 1));
       await restore;
 
+      // Same "unchanged, not re-assigned" bar as R2's, on the other half of the
+      // bound — see that test for why the seeded values are not the declaration
+      // seeds.
       expect(themeModeNotifier.value, ThemeMode.light);
-      expect(appWallpaperNotifier.value, AppWallpaper.none);
+      expect(appWallpaperNotifier.value, AppWallpaper.starryLake);
     });
 
     testWidgets('⛔ NEGATIVE — the timeout fallback is NOT written back',
