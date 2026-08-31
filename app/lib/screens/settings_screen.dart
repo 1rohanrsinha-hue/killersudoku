@@ -185,7 +185,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// settings_screen.dart:271). Here that would re-read an identity on every
   /// rebuild — every switch toggle — and, worse, would throw from `build`
   /// rather than from mount, where a test can see it plainly.
-  late final String? _accountEmail;
+  /// ⚠️ NO LONGER `late final` — [_signIn] REASSIGNS IT. It was final because
+  /// the identity could not change while this screen was mounted; the `Sign in`
+  /// row makes it change, so a once-only read would leave a freshly signed-in
+  /// player with the Email row still hidden. Still resolved ONCE at mount and
+  /// then only on a SUCCESSFUL sign-in — never per build, which is the A6
+  /// lesson this field's header records and which still stands.
+  String? _accountEmail;
 
   /// Whether UMP wants a "Manage consent" entry point, or null until the read
   /// returns — and null is also where a FAILED read leaves it.
@@ -237,6 +243,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// underneath; `popUntil` only clears the routes pushed ABOVE the gate (this
   /// screen, and the game screen when in play). Pushing `LoginScreen` here would
   /// put a second one on top of the gate's.
+  /// Whether there is no signed-in account at all.
+  ///
+  /// ⚠️ READ PER BUILD, DELIBERATELY, UNLIKE [_accountEmail]. It has to be: the
+  /// `Sign in` row can CHANGE this while the screen is mounted, so a value
+  /// resolved once at mount would leave a freshly signed-in player still
+  /// looking at a disabled `Log out`. It is cheap and total — no Firebase round
+  /// trip, no throw — which is exactly why the gate was built as a plain
+  /// synchronous resolver.
+  bool get _isGuest => resolveFeatureAccess() == FeatureAccess.guest;
+
+  /// Sends a guest to the login screen and re-reads the identity on the way
+  /// back.
+  ///
+  /// ⭐ THROUGH `pushSignIn`, THE APP'S ONE SIGN-IN ROUTE — the same push, with
+  /// the same `onSignedIn` wiring, that the wallpaper and statistics gates use.
+  /// This row deliberately does NOT go through `promptForFeatureAccess`: that
+  /// function opens a dialog asking whether the player wants to sign in, which
+  /// is the question a row labelled `Sign in` has just been answered.
+  ///
+  /// ⛔ `_accountEmail` IS RE-RESOLVED ONLY ON SUCCESS, AND THAT ORDERING IS
+  /// LOAD-BEARING FOR THE TEST SUITE AS WELL AS FOR CORRECTNESS. `AuthService()
+  /// .currentUser` throws with no Firebase app, so re-reading it after a
+  /// CANCELLED sign-in would throw on every guest who backed out — including
+  /// under `flutter_test`, where signing in is impossible and cancelling is the
+  /// only outcome.
+  Future<void> _signIn() async {
+    final signedIn = await pushSignIn(context);
+    if (!mounted) return;
+    if (signedIn) {
+      _accountEmail = widget.accountEmail ?? AuthService().currentUser?.email;
+    }
+    // ⛔ UNCONDITIONAL — `_isGuest` is read in `build`, so the rows only
+    // re-evaluate if something asks for a frame.
+    setState(() {});
+  }
+
   Future<void> _logout() async {
     final confirmed = await _confirmLogout();
     if (confirmed != true) return;
@@ -582,6 +624,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// The Email row and its divider, or null when there is no email to show.
+  ///
+  /// ⛔ A HELPER RATHER THAN AN INLINE CONDITION, AND THE REASON IS TYPE
+  /// PROMOTION. [_accountEmail] stopped being `final` when [_signIn] gained the
+  /// ability to reassign it, and Dart does not promote a non-final field — so
+  /// the previous `if (_accountEmail != null && _accountEmail.isNotEmpty)`
+  /// no longer compiles. A local inside a method promotes; `_list` is
+  /// expression-bodied, so this is where a local can exist without reindenting
+  /// the entire list.
+  ///
+  /// ⚠️ THE BEHAVIOUR IS UNCHANGED: hidden rather than shown as a placeholder
+  /// when there is no email. Unreachable for a signed-in user today
+  /// (email/password is the only provider), and a row reading "Email: -" is
+  /// worse than no row.
+  List<Widget>? _emailRows() {
+    final email = _accountEmail;
+    if (email == null || email.isEmpty) return null;
+    return [_InfoTile(label: 'Email', value: email), _Divider()];
+  }
+
   Widget _list(GameSettings s, ColorScheme cs) => ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
@@ -798,10 +860,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // Hidden rather than shown as a placeholder when there is no email.
           // Unreachable today (email/password is the only provider), and a row
           // reading "Email: -" is worse than no row.
-          if (_accountEmail != null && _accountEmail.isNotEmpty) ...[
-            _InfoTile(label: 'Email', value: _accountEmail),
-            _Divider(),
-          ],
+          ...?_emailRows(),
           ValueListenableBuilder<bool>(
             valueListenable: removeAdsEntitledListenable,
             builder: (context, entitled, _) => entitled
@@ -811,22 +870,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Divider(),
           _ActionTile(label: 'Restore Purchases', onTap: _restorePurchases),
           _Divider(),
+          // ⛔ GATED ON THE SIGNED-IN STATE, AND THE COMMENT THAT USED TO STAND
+          // HERE WAS FALSIFIED BY THE COMPLIANCE FLIP. It read: *"⛔ UNGATED,
+          // MATCHING THE `Log out` ROW DIRECTLY ABOVE IT ... introducing one
+          // would put an identity read back into `build` to hide a row that is
+          // unreachable while signed out anyway."* Under `requireAuth = false`
+          // a GUEST reaches this screen, so "unreachable while signed out" is
+          // simply no longer true — the rows were offering a signed-out player
+          // a log out and an account deletion with no account.
+          //
+          // ⛔ AND THE OBJECTION IT RAISED IS ANSWERED, NOT WAIVED. The read is
+          // NOT an identity read: `resolveFeatureAccess()` is the same total,
+          // synchronous, Firebase-safe signal the wallpaper and statistics
+          // gates use, so nothing about A6's round-3 lesson is reopened — no
+          // `User` is resolved in `build`, and this screen still holds none.
+          //
+          // ⚠️ GUEST IS `currentUser == null`, WHICH IS `FeatureAccess.guest`
+          // AND NOTHING ELSE. `unverified` is a SIGNED-IN state and must keep
+          // both rows live: an unverified account is a real account, and a
+          // player who cannot delete it is worse off than one who can.
+          //
+          // ⛔ NOT GATED ON `_accountEmail` — a signed-in user with no email
+          // string would read as a guest and lose their own account controls.
+          // The gates already settled the correct signal.
+          if (resolveFeatureAccess() == FeatureAccess.guest) ...[
+            _ActionTile(label: 'Sign in', onTap: _signIn),
+            _Divider(),
+          ],
           _ActionTile(
             label: 'Log out',
             labelColor: const Color(0xFFD32F2F),
-            onTap: _logout,
+            // ⛔ NULL ⇒ DISABLED. Greyed and inert, never hidden: a guest who
+            // opens ACCOUNT should still see what an account is for.
+            onTap: _isGuest ? null : _logout,
           ),
           _Divider(),
-          // ⛔ UNGATED, MATCHING THE `Log out` ROW DIRECTLY ABOVE IT. Splendid
-          // wraps BOTH rows in `if (user != null)` because it holds a `User` it
-          // read inside `build`; this screen resolves no user there — that is
-          // A6's round-3 lesson — so there is no such value to gate on, and
-          // introducing one would put an identity read back into `build` to
-          // hide a row that is unreachable while signed out anyway.
           _ActionTile(
             label: 'Delete Account',
             labelColor: const Color(0xFFD32F2F),
-            onTap: _deleteAccount,
+            onTap: _isGuest ? null : _deleteAccount,
           ),
           const SizedBox(height: 24),
           // ── PRIVACY (H3) ──────────────────────────────────────────────────
@@ -1355,12 +1437,28 @@ class _ActionTile extends StatelessWidget {
 
   final String label;
   final Color? labelColor;
-  final VoidCallback onTap;
+
+  /// Null DISABLES the row — greyed and inert.
+  ///
+  /// ⛔ NULLABLE RATHER THAN AN `enabled` FLAG, AND THAT IS THIS FILE'S RULE
+  /// APPLIED RATHER THAN A NEW ONE. `_BudgetDropdown`'s header states it: the
+  /// grey comes from the NULL CALLBACK, never from a colour override, because
+  /// Material derives the disabled appearance from the same value that
+  /// disables the behaviour — so the look and the behaviour cannot disagree. An
+  /// `enabled` bool would let `enabled: false` coexist with a live `onTap`,
+  /// which is precisely the row that looks dead and still fires.
+  ///
+  /// ⚠️ THE FOUR PRE-EXISTING CALL SITES ALL PASS NON-NULL and are unchanged.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final disabled = onTap == null;
     return InkWell(
+      // ⛔ THE NULL GOES STRAIGHT THROUGH. `InkWell` with a null `onTap` takes
+      // no hit test and shows no ripple, so the row is genuinely inert rather
+      // than merely painted to look it.
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1372,7 +1470,14 @@ class _ActionTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w500,
-                  color: labelColor ?? cs.onSurface,
+                  // ⛔ DISABLED WINS OVER `labelColor`, AND IT HAS TO. The two
+                  // rows that can be disabled — `Log out` and `Delete Account`
+                  // — both pass an explicit destructive red, so deferring to
+                  // `labelColor` here would paint a dead row in the colour that
+                  // most strongly signals it is live.
+                  color: disabled
+                      ? cs.outline
+                      : (labelColor ?? cs.onSurface),
                 ),
               ),
             ),

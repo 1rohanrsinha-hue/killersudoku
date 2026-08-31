@@ -104,6 +104,32 @@ AppWallpaper displayableWallpaper(String storageKey) =>
         ? AppWallpaper.fromStorageKey(storageKey)
         : AppWallpaper.none;
 
+/// Pushes the login screen and reports whether the user came back signed in.
+///
+/// ⭐ THE APP'S ONE SIGN-IN ROUTE. Extracted from [promptForFeatureAccess]'s
+/// guest branch when the settings ACCOUNT section needed the same thing without
+/// the dialog in front of it — a row already labelled "Sign in" asking "do you
+/// want to sign in?" is a question the player has just answered. Both callers
+/// push THIS, so the `onSignedIn` wiring exists once.
+///
+/// ⛔ IT REPORTS AUTH, NOT ACCESS. A brand-new account comes back signed in and
+/// UNVERIFIED, so a caller gating a feature must re-resolve
+/// [resolveFeatureAccess] afterwards rather than treating true as permission.
+/// [promptForFeatureAccess] does exactly that.
+Future<bool> pushSignIn(BuildContext context) async {
+  final signedIn = await Navigator.of(context).push<bool>(
+    MaterialPageRoute<bool>(
+      settings: const RouteSettings(name: 'login'),
+      builder: (routeContext) => LoginScreen(
+        // ⭐ THE EXIT THIS SCREEN OTHERWISE HAS NOT GOT — pops the pushed login
+        // route with true, landing back where the player started.
+        onSignedIn: () => Navigator.of(routeContext).pop(true),
+      ),
+    ),
+  );
+  return signedIn == true;
+}
+
 /// Shows the prompt appropriate to [access], or does nothing when the feature
 /// is already [FeatureAccess.allowed].
 ///
@@ -138,18 +164,7 @@ Future<bool> promptForFeatureAccess(
           ) ??
           false;
       if (!wantsSignIn || !context.mounted) return false;
-      final navigator = Navigator.of(context);
-      final signedIn = await navigator.push<bool>(
-        MaterialPageRoute<bool>(
-          settings: const RouteSettings(name: 'login'),
-          builder: (routeContext) => LoginScreen(
-            // ⭐ THE EXIT THIS SCREEN OTHERWISE HAS NOT GOT — pops the pushed
-            // login route with true, landing back on the feature.
-            onSignedIn: () => Navigator.of(routeContext).pop(true),
-          ),
-        ),
-      );
-      if (signedIn != true) return false;
+      if (!await pushSignIn(context)) return false;
       // ⛔ SIGNING IN IS NOT THE SAME AS GAINING ACCESS. A brand-new account is
       // unverified, so this re-resolves rather than returning true — the caller
       // is told whether the FEATURE is available, never merely whether auth

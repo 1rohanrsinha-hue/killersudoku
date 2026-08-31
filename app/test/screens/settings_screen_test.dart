@@ -18,6 +18,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
 import 'package:killer_app/auth/feature_gate.dart';
+import 'package:killer_app/auth/login_screen.dart';
 import 'package:killer_app/iap/iap_service.dart';
 import 'package:killer_app/screens/rules_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
@@ -1256,6 +1257,127 @@ void main() {
       // to this screen while signed out would cost the player the wallpaper
       // they picked, permanently and silently.
       expect((await GameSettingsStore().load()).wallpaper, 'charcoal_ribbon');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // S10 — THE ACCOUNT SECTION GATES ON THE SIGNED-IN STATE
+  //
+  // ⛔ THE BUG THIS GROUP EXISTS FOR WAS FOUND ON A DEVICE, NOT BY THE SUITE,
+  // and it is worth naming: a GUEST was shown `Log out` and `Delete Account`
+  // with no account and no way to sign in. The rows were left ungated under
+  // mandatory auth on the reasoning that they were "unreachable while signed
+  // out anyway" — true then, false the moment `requireAuth` became false.
+  //
+  // ⚠️ THESE ARE ALSO THE `_ActionTile` DISABLED-STATE TESTS. That widget is
+  // private to the screen, so it cannot be pumped directly; the ACCOUNT rows
+  // are its real call sites and are asserted here instead. What is pinned is
+  // the two properties the nullable `onTap` was introduced for: the row GREYS,
+  // and the row is INERT.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('S10 — the ACCOUNT section gates on the signed-in state', () {
+    /// The rendered colour of the row labelled [label].
+    ///
+    /// ⚠️ READ OFF THE `Text`, NOT ASSUMED FROM THE CALL SITE — the whole point
+    /// of the disabled path is that it OVERRIDES the red `labelColor` those two
+    /// rows pass, so only the painted colour can tell the states apart.
+    Color? rowColour(WidgetTester tester, String label) =>
+        tester.widget<Text>(find.text(label)).style?.color;
+
+    Color outlineOf(WidgetTester tester, String label) =>
+        Theme.of(tester.element(find.text(label))).colorScheme.outline;
+
+    testWidgets('⛔ a GUEST gets an enabled Sign in row', (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      expect(find.text('Sign in'), findsOneWidget);
+      // ⭐ ENABLED, AND ASSERTED THE SAME WAY THE DISABLED ROWS ARE — an
+      // ordinary row paints `onSurface`, never the outline grey. A `Sign in`
+      // row that rendered disabled would be the cruellest version of this bug.
+      expect(rowColour(tester, 'Sign in'),
+          isNot(outlineOf(tester, 'Sign in')));
+    });
+
+    testWidgets('⛔ and a GUEST\'s Log out + Delete Account are DISABLED',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      // ⛔ PRESENT, NOT HIDDEN — the decision was to grey them, so absence
+      // would be a different bug rather than a stricter fix.
+      expect(find.text('Log out'), findsOneWidget);
+      expect(find.text('Delete Account'), findsOneWidget);
+
+      // ⛔ THE DISABLED COLOUR WINS OVER THE DESTRUCTIVE RED. This is the whole
+      // reason `_ActionTile` derives its colour from the null callback: both
+      // rows pass `0xFFD32F2F`, so a build that honoured `labelColor` here
+      // would paint a dead row in the colour that most strongly says "live".
+      final grey = outlineOf(tester, 'Log out');
+      expect(rowColour(tester, 'Log out'), grey);
+      expect(rowColour(tester, 'Delete Account'), grey);
+      expect(rowColour(tester, 'Log out'), isNot(const Color(0xFFD32F2F)));
+    });
+
+    testWidgets('⛔ and tapping a GUEST\'s Log out does NOTHING', (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      await tester.tap(find.text('Log out'));
+      await tester.pumpAndSettle();
+
+      // ⭐ INERT, NOT MERELY GREY. The colour test above would pass against a
+      // row painted grey with a live callback — which is exactly the
+      // look-and-behaviour disagreement the nullable `onTap` exists to make
+      // impossible. `_confirmLogout` raises a dialog titled `Log out?`; its
+      // absence is the proof no callback fired.
+      expect(find.text('Log out?'), findsNothing);
+    });
+
+    testWidgets('⭐ a SIGNED-IN user gets no Sign in row, and both rows LIVE',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.allowed;
+      await pumpSettings(tester);
+
+      // ⭐ THE CONTROL, AND IT IS WHAT MAKES THE THREE ABOVE MEAN ANYTHING.
+      // Without it they would also pass against a section that had lost its
+      // account rows entirely, or that greyed them for everybody.
+      expect(find.text('Sign in'), findsNothing);
+      expect(rowColour(tester, 'Log out'), const Color(0xFFD32F2F));
+      expect(rowColour(tester, 'Delete Account'), const Color(0xFFD32F2F));
+    });
+
+    testWidgets('⭐ an UNVERIFIED user is SIGNED IN — rows stay live',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.unverified;
+      await pumpSettings(tester);
+
+      // ⛔ THE STATE MOST LIKELY TO BE GATED BY MISTAKE. `unverified` is a real
+      // account: a player who cannot delete it is worse off than one who can,
+      // and the gate is `currentUser == null` — NOT "is fully verified", which
+      // is the signal the wallpaper and statistics gates use for a different
+      // question.
+      expect(find.text('Sign in'), findsNothing);
+      expect(rowColour(tester, 'Log out'), const Color(0xFFD32F2F));
+      expect(rowColour(tester, 'Delete Account'), const Color(0xFFD32F2F));
+    });
+
+    testWidgets('⭐ tapping Sign in reaches the login screen', (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      // ⭐ THE ONE SIGN-IN ROUTE. This row goes through `pushSignIn`, the same
+      // push with the same `onSignedIn` wiring the wallpaper and statistics
+      // gates use — a second hand-rolled route here is exactly what the shared
+      // helper exists to prevent.
+      expect(find.byType(LoginScreen), findsOneWidget);
+      final pushed = tester.widget<LoginScreen>(find.byType(LoginScreen));
+      expect(pushed.onSignedIn, isNotNull,
+          reason: 'without the callback the player signs in and is stranded on '
+              'the login screen — no AuthGate swaps under it any more');
     });
   });
 }
