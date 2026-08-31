@@ -45,6 +45,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:killer_app/auth/feature_gate.dart';
 import 'package:killer_app/persistence/saved_game.dart';
 import 'package:killer_app/persistence/saved_game_store.dart';
 import 'package:killer_app/pool/asset_pack_source.dart';
@@ -343,6 +344,21 @@ void main() {
   // The idiom — a file-level `setUp` seeding the mock — is `widget_test.dart`'s.
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // ⛔ THE STATISTICS VIEW IS GATED, SO THE DEFAULT FOR THIS FILE IS THE STATE
+    // IN WHICH IT OPENS AT ALL. Under `flutter_test` the real resolver answers
+    // `guest` for every test — `FirebaseAuth.instance` is unreachable — which
+    // would replace T15's push with a prompt and fail it on the GATE rather
+    // than on the navigation it is about.
+    //
+    // ⚠️ THE GATE'S OWN BEHAVIOUR IS ASSERTED IN T16 BELOW, which overrides
+    // this per test. Pinning it open here leaves nothing uncovered.
+    debugFeatureAccessOverride = () => FeatureAccess.allowed;
+  });
+
+  // ⛔ MODULE-LEVEL STATE — put it back, or every later file's guest-path test
+  // silently asserts the allowed path.
+  tearDown(() {
+    debugFeatureAccessOverride = null;
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -1399,6 +1415,85 @@ void main() {
 
       expect(tester.takeException(), isNull,
           reason: 'a lifecycle event with no store must not throw');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // T16 — THE STATISTICS **VIEW** IS GATED
+  //
+  // ⛔ EVERY TEST ASSERTS BOTH SIDES: that the prompt appears AND that
+  // `StatisticsScreen` was not pushed. A prompt showing is not the property —
+  // the property is that the SCREEN IS UNREACHABLE, and a test checking only
+  // the dialog would pass against a build that showed the prompt over a
+  // statistics screen it had already pushed.
+  // ══════════════════════════════════════════════════════════════════════════
+  group('T16 — the statistics view is signed-in + verified only', () {
+    testWidgets('⛔ a GUEST gets the sign-in prompt, and NO statistics screen',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Statistics'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sign in to use statistics'), findsOneWidget);
+      expect(find.byType(StatisticsScreen), findsNothing);
+    });
+
+    testWidgets('⛔ an UNVERIFIED user gets the VERIFY prompt, not the screen',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.unverified;
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Statistics'));
+      await tester.pumpAndSettle();
+
+      // ⛔ THE RESEND PAIR IS THE POINT — verification is not force-enforced
+      // anywhere, so this dialog is one of only two places a player can
+      // re-trigger the email at all.
+      expect(find.text('Resend email'), findsOneWidget);
+      expect(find.text("I've verified"), findsOneWidget);
+      expect(find.byType(StatisticsScreen), findsNothing);
+      // ⭐ THE TWO LOCKED STATES MUST NOT BE INTERCHANGEABLE — telling a
+      // signed-in user to "sign in" is the specific bug this line catches.
+      expect(find.text('Sign in to use statistics'), findsNothing);
+    });
+
+    testWidgets('⭐ a VERIFIED user reaches the screen, with NO prompt',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.allowed;
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Statistics'));
+      await tester.pumpAndSettle();
+
+      // ⭐ THE CONTROL. Without it the two above would also pass against a
+      // Statistics button that had simply stopped working.
+      expect(find.byType(StatisticsScreen), findsOneWidget);
+      expect(find.text('Sign in to use statistics'), findsNothing);
+      expect(find.text('Resend email'), findsNothing);
+    });
+
+    testWidgets('⛔ declining the prompt returns to a WORKING selection screen',
+        (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await tester.pumpWidget(host(_loaderOver(_manifest([('medium', 3, 3)]))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Statistics'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+
+      // ⭐ THE COMPLIANCE POSTURE IN ONE ASSERTION: the gate is a PROMPT, never
+      // a wall. Declining must leave the player exactly where they were, with
+      // gameplay untouched.
+      expect(find.byType(StatisticsScreen), findsNothing);
+      expect(find.text('Sign in to use statistics'), findsNothing);
+      expect(find.text('Play'), findsOneWidget);
     });
   });
 }

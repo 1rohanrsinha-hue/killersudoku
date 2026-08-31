@@ -28,6 +28,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/ads/ad_service.dart';
 import 'package:killer_app/analytics/analytics_service.dart';
 import 'package:killer_app/app_background.dart';
+import 'package:killer_app/auth/user_scope.dart';
 import 'package:killer_app/board/grid_colors.dart';
 import 'package:killer_app/board/grid_painter.dart';
 import 'package:killer_app/board/sudoku_grid.dart';
@@ -2990,6 +2991,58 @@ void main() {
           reason: 'the gate is once per game, not once per digit');
     });
 
+    // ────────────────────────────────────────────────────────────────────────
+    // E7g — GATING THE STATISTICS **VIEW** DID NOT GATE **RECORDING**
+    //
+    // ⛔ THE ONE ASSERTION THAT PROVES COMMIT 4 GATED THE RIGHT THING. The
+    // statistics SCREEN is signed-in-and-verified only; the WRITE is not, and a
+    // guest's games must keep counting under `kGuestScope`. Gating the write
+    // instead would silently discard a guest's whole history while every
+    // navigation test in the suite stayed green — the failure would only ever
+    // surface as an empty stats screen months later.
+    // ────────────────────────────────────────────────────────────────────────
+    testWidgets('⛔ E7g — a GUEST game still records under the guest scope',
+        (tester) async {
+      final f = solvedPuzzleFor(config);
+      await tester.pumpWidget(
+        hostSolved(f, blanks: const [(4, 4)], userScope: kGuestScope),
+      );
+
+      // ⭐ THE PRECONDITION IS NON-VACUOUS AND IS NOT OPTIONAL: without it a
+      // store that never wrote anything would satisfy the "1" below only by
+      // accident of a stale key from another test.
+      expect((await StatsStore(kGuestScope).read(config.size, tier))
+          .gamesStarted, 0);
+
+      await place(tester, f, 4, 4);
+
+      expect(
+        (await StatsStore(kGuestScope).read(config.size, tier)).gamesStarted,
+        1,
+        reason: 'a signed-out player\'s game must still count — only the VIEW '
+            'is gated',
+      );
+
+      // ⛔ AND IT LANDS IN THE GUEST BUCKET SPECIFICALLY, NOT MERELY IN SOME
+      // BUCKET. Asserting the real prefs key is what distinguishes "recorded
+      // under guest" from "recorded under whatever scope the harness supplied";
+      // the key shape is the contract `StatsStore` publishes.
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getKeys(),
+        contains('killer_stats_${kGuestScope}_${config.size}_${tier.name}'),
+      );
+
+      // ⚠️ THE OTHER BUCKET IS UNTOUCHED — no migration, and none is wanted. A
+      // guest who later signs in records under their uid from then on and the
+      // guest history stays where it is.
+      expect(
+        (await StatsStore(kTestScope).read(config.size, tier)).gamesStarted,
+        0,
+        reason: 'a guest game must not leak into a signed-in bucket',
+      );
+    });
+
     testWidgets('E7 — a NOTE does not record a started', (tester) async {
       final f = solvedPuzzleFor(config);
       await tester.pumpWidget(hostSolved(f, blanks: const [(4, 4), (5, 5)]));
@@ -4458,6 +4511,11 @@ Widget hostSolved(
   bool showErrors = true,
   bool timerVisible = true,
   String? accountEmail,
+  // ⭐ DEFAULTS TO THE NORMAL TEST SCOPE, so every existing caller is unchanged.
+  // It is a parameter only so the guest-recording group can drive the REAL
+  // `kGuestScope` — the bucket a signed-out player's games actually land in —
+  // rather than asserting about it through a stand-in.
+  String userScope = kTestScope,
 }) {
   final board = f.solution.copy();
   for (final (r, c) in [?blank, ...blanks]) {
@@ -4473,7 +4531,7 @@ Widget hostSolved(
       showErrors: showErrors,
       timerVisible: timerVisible,
       // Explicit, never defaulted — see `host`.
-      userScope: kTestScope,
+      userScope: userScope,
       // ⚠️ NULL BY DEFAULT, AND THAT IS DELIBERATE: only the tests that TAP THE
       // GEAR need it, because only that path resolves an identity. Defaulting
       // it here would hide the fact that every other mount in this file reaches

@@ -58,6 +58,7 @@ import 'package:killer_engine/engine.dart';
 import '../app_background.dart';
 import '../app_identity.dart';
 import '../auth/auth_service.dart';
+import '../auth/feature_gate.dart';
 import '../auth/user_scope.dart';
 import '../difficulty_label.dart';
 import '../persistence/saved_game.dart';
@@ -561,23 +562,7 @@ class _SelectionScreenState extends State<SelectionScreen>
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               tooltip: 'Statistics',
-              onPressed: () {
-                final loader = _loader;
-                if (loader == null) return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    settings: const RouteSettings(name: 'statistics'),
-                    // ⛔ THE SCOPE IS THREADED, NOT RE-RESOLVED. A pushed screen
-                    // that called `currentUserScope()` itself would be a second
-                    // resolution site, free to disagree with this one during the
-                    // sign-out window, and unreachable from a test that injected
-                    // a scope here. Same rule as the two GameScreen pushes.
-                    builder: (_) =>
-                        StatisticsScreen(loader: loader, userScope: _scope),
-                  ),
-                );
-              },
+              onPressed: _onStatistics,
             ),
             IconButton(
               icon: const Icon(Icons.settings_rounded),
@@ -791,6 +776,65 @@ class _SelectionScreenState extends State<SelectionScreen>
   /// working as specified rather than a leak: the event being recorded is that
   /// the player SAW it, which is the only thing "does this feel like a repeat"
   /// turns on, so solved, abandoned and skipped all stamp identically.
+  /// Opens the statistics screen, or prompts for the access it needs.
+  ///
+  /// ⛔ THE **VIEW** IS GATED AND **RECORDING** IS NOT. `GameScreen` keeps
+  /// calling `StatsStore(_scope).recordGameStarted` / `recordGameCompleted`
+  /// untouched, so a guest's games are counted under `kGuestScope` exactly as
+  /// before — they simply cannot open the screen that displays them. Gating the
+  /// write instead would silently discard a guest's whole history, and there is
+  /// no migration on sign-in either: new games record under the uid from then
+  /// on, and the guest bucket stays where it is.
+  ///
+  /// ⛔ ACCESS IS RE-RESOLVED AFTER THE PROMPT RATHER THAN READ OFF ITS RETURN
+  /// VALUE. The two prompts report success differently — the verify prompt pops
+  /// true from its recheck, while the sign-in prompt can end with a signed-in
+  /// but UNVERIFIED user, which is not access. Asking the resolver again is the
+  /// one question that is correct after either path.
+  ///
+  /// ⚠️ A DIALOG, NOT AN INLINE ROW, UNLIKE THE WALLPAPER GATE — this entry
+  /// point is a single header icon with nowhere to put explanatory copy, so the
+  /// prompt has to carry it.
+  Future<void> _onStatistics() async {
+    // ⛔ THE NULL-LOADER GUARD STAYS FIRST AND IS UNCHANGED — see the tooltip
+    // site's own note: `StatisticsScreen` takes a non-null loader, so this is a
+    // type obligation, not a defensive habit.
+    final loader = _loader;
+    if (loader == null) return;
+
+    if (resolveFeatureAccess() != FeatureAccess.allowed) {
+      await promptForFeatureAccess(
+        context,
+        access: resolveFeatureAccess(),
+        featureLabel: 'statistics',
+      );
+      if (!mounted) return;
+      if (resolveFeatureAccess() != FeatureAccess.allowed) return;
+    }
+    if (!mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'statistics'),
+        // ⛔ THE SCOPE IS THREADED, NOT RE-RESOLVED. A pushed screen that
+        // called `currentUserScope()` itself would be a second resolution site,
+        // free to disagree with this one during the sign-out window, and
+        // unreachable from a test that injected a scope here. Same rule as the
+        // two GameScreen pushes.
+        //
+        // ⚠️ SO A GUEST WHO SIGNS IN THROUGH THE PROMPT SEES THE **GUEST**
+        // BUCKET FOR THE REST OF THIS SCREEN'S LIFE, because `_scope` was
+        // resolved in `initState` and is deliberately not re-evaluated. That is
+        // the correct trade rather than an oversight: a getter that re-resolved
+        // would write a live game into the wrong bucket mid-session, which is
+        // the hazard `_scope`'s own declaration exists to prevent. The next
+        // launch reads the signed-in bucket.
+        builder: (_) => StatisticsScreen(loader: loader, userScope: _scope),
+      ),
+    );
+  }
+
   Future<void> _onPlay() async {
     // ⛔ THE RE-ENTRANCY GUARD, AND IT WORKS BECAUSE OF WHERE IT SITS. Dart is
     // single-threaded, so a second tap's callback cannot begin until this one
