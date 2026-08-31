@@ -67,8 +67,14 @@ class PrefsSeenStateStore implements SeenStateStore {
   /// (`killer_seen_state` -> `killer_seen_state_{uid}`)"*. **All three of those
   /// premises are now false**, and each died to a different thing:
   ///
-  ///   "no auth yet"     auth landed (the A1 to A6 rung): `requireAuth` is true,
-  ///                     `AuthGate` is the app root, and a uid exists.
+  ///   "no auth yet"     auth landed (the A1 to A6 rung), and then became
+  ///                     OPTIONAL: `requireAuth` is FALSE (`auth/auth_gate
+  ///                     .dart`, App Store 5.1.1(v)), so `AuthGate` returns
+  ///                     `SelectionScreen` directly and a GUEST is an ordinary
+  ///                     state. A uid may therefore be `kGuestScope` rather
+  ///                     than a real one. *(This clause read "`requireAuth` is
+  ///                     true, `AuthGate` is the app root, and a uid exists" —
+  ///                     all three moved.)*
   ///   "Phase 4"         decision 6 removed cloud sync from scope PERMANENTLY.
   ///                     There is no phase in which it lands.
   ///   the key rename    was decided AGAINST. Seen-state is a serve-history
