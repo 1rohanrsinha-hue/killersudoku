@@ -1419,15 +1419,32 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // T16 — THE STATISTICS **VIEW** IS GATED
+  // T16 — THE STATISTICS **VIEW**, PER ACCESS TIER
+  //
+  // ⛔ EVERY CASE HERE FORCES ITS TIER THROUGH `debugFeatureAccessOverride`, AND
+  // THAT IS NOW LOAD-BEARING RATHER THAN INCIDENTAL. `resolveFeatureAccess`
+  // short-circuits to `allowed` while `requireAuth` is false, so in the SHIPPING
+  // configuration the Statistics button opens the screen for everyone, with no
+  // prompt and no account. These tests reach the locked states only because the
+  // override sits ABOVE that short-circuit.
+  //
+  // ⚠️ SO READ THIS GROUP AS "WHAT EACH TIER DOES", NOT "WHAT A PLAYER SEES
+  // TODAY" — and note it was previously the reverse: a guest was prompted and
+  // turned away, which is what made recording-but-never-viewing possible.
+  // Recording was never gated (`game_screen.dart` counts a guest's games under
+  // `kGuestScope`), so a guest accumulated a stats record they could not open.
+  // The short-circuit is what closes that gap.
+  //
+  // ⭐ THEY ARE KEPT, NOT DELETED, BECAUSE THE TIERS ARE STILL REAL — flipping
+  // `requireAuth` back to true makes every one of these the live path again.
   //
   // ⛔ EVERY TEST ASSERTS BOTH SIDES: that the prompt appears AND that
   // `StatisticsScreen` was not pushed. A prompt showing is not the property —
-  // the property is that the SCREEN IS UNREACHABLE, and a test checking only
-  // the dialog would pass against a build that showed the prompt over a
-  // statistics screen it had already pushed.
+  // the property is that the SCREEN IS UNREACHABLE for that tier, and a test
+  // checking only the dialog would pass against a build that showed the prompt
+  // over a statistics screen it had already pushed.
   // ══════════════════════════════════════════════════════════════════════════
-  group('T16 — the statistics view is signed-in + verified only', () {
+  group('T16 — the statistics view, per access tier', () {
     testWidgets('⛔ a GUEST gets the sign-in prompt, and NO statistics screen',
         (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.guest;

@@ -6,6 +6,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../app_background.dart';
+// ⛔ THE LEAF, NEVER `auth_gate.dart`. That file imports
+// `../screens/selection_screen.dart`, which imports `settings_screen.dart`,
+// which imports THIS file — so reading `requireAuth` through the gate would
+// close a cycle. `auth_config.dart` imports nothing, so this costs no
+// transitive dependency at all.
+import 'auth_config.dart';
 import 'auth_service.dart';
 import 'login_screen.dart';
 
@@ -78,6 +84,26 @@ FeatureAccess Function()? debugFeatureAccessOverride;
 FeatureAccess resolveFeatureAccess() {
   final override = debugFeatureAccessOverride;
   if (override != null) return override();
+  // ⛔ THE AUTH-BYPASS SHORT-CIRCUIT, AND WITHOUT IT THE GATED FEATURES ARE
+  // DEAD. While `requireAuth` is false nothing on the boot path signs anyone
+  // in, so EVERY user resolves to `guest` — and `guest` is not `allowed`, so
+  // the wallpaper picker and the statistics view become unreachable for the
+  // entire user population. It mirrors `AuthGate.build`'s own
+  // `if (!requireAuth)` short-circuit: one flag, one meaning, both readers.
+  //
+  // ⛔ IT WIDENS WHAT `allowed` MEANS, AND THE NEXT GATE AUTHOR MUST KNOW IT:
+  // `allowed` now reads "verified, **OR** auth is switched off" — it is no
+  // longer a claim that a signed-in, verified `User` exists. So a future gate
+  // on something genuinely ACCOUNT-BOUND — a profile edit, a deletion,
+  // anything that dereferences `currentUser` — MUST NOT gate on `allowed`
+  // alone; it needs its own not-guest check, the way the settings ACCOUNT
+  // section already does. `allowed` is a FEATURE-ACCESS answer, not proof of
+  // identity.
+  //
+  // ⚠️ IT SITS BELOW THE TEST OVERRIDE DELIBERATELY, so every existing test
+  // that drives a specific tier keeps driving it. Above the override, the
+  // three-tier behaviour would be untestable while the flag is false.
+  if (!requireAuth) return FeatureAccess.allowed;
   try {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return FeatureAccess.guest;

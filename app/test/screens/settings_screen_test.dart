@@ -1159,18 +1159,37 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // S9 — THE WALLPAPER PICKER IS GATED
+  // S9 — THE WALLPAPER PICKER, PER ACCESS TIER
   //
-  // ⛔ EVERY TEST HERE ASSERTS BOTH SIDES — that the right thing renders AND
-  // that the other thing does not. A locked row appearing is not the property;
-  // the property is that the GRID IS UNREACHABLE, and a test that only checked
-  // the row would pass against a screen showing both.
+  // ⛔ EVERY CASE HERE FORCES ITS TIER THROUGH `debugFeatureAccessOverride`, AND
+  // THAT IS NOW LOAD-BEARING RATHER THAN INCIDENTAL. `resolveFeatureAccess`
+  // short-circuits to `allowed` while `requireAuth` is false, so in the SHIPPING
+  // configuration nobody resolves to `guest` or `unverified` at all — the real
+  // resolver returns `allowed` for everyone and the picker is reachable without
+  // an account. These tests reach the locked states only because the override
+  // sits ABOVE that short-circuit.
+  //
+  // ⚠️ SO READ THIS GROUP AS "WHAT EACH TIER RENDERS", NOT "WHAT A PLAYER SEES
+  // TODAY". The production answer is the grid, always, and it is pinned by
+  // `wallpaper_gate_test.dart`'s W3 — which drives the REAL resolver with no
+  // override. Nothing here would notice if the short-circuit were deleted; only
+  // W3 would.
+  //
+  // ⭐ THEY ARE KEPT, NOT DELETED, BECAUSE THE TIERS ARE STILL REAL. Flipping
+  // `requireAuth` back to true makes every one of these the live path again,
+  // and the unverified/guest distinction still governs anything that gates on
+  // not-guest rather than on `allowed`.
+  //
+  // ⛔ EVERY TEST ASSERTS BOTH SIDES — that the right thing renders AND that the
+  // other thing does not. A locked row appearing is not the property; the
+  // property is that the GRID IS UNREACHABLE for that tier, and a test that only
+  // checked the row would pass against a screen showing both.
   //
   // ⚠️ THE SECTION HEADER STAYS IN ALL THREE STATES, DELIBERATELY. A hidden
   // `WALLPAPER` section would leave a signed-out player with no way to discover
   // that wallpapers exist; the row states the requirement instead.
   // ══════════════════════════════════════════════════════════════════════════
-  group('S9 — the wallpaper picker is signed-in + verified only', () {
+  group('S9 — the wallpaper picker, per access tier', () {
     testWidgets('⛔ a GUEST gets the locked sign-in row, and NO grid',
         (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.guest;

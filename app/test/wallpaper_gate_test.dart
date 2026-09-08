@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
+import 'package:killer_app/auth/auth_config.dart';
 import 'package:killer_app/auth/auth_state.dart';
 import 'package:killer_app/auth/feature_gate.dart';
 import 'package:killer_app/main.dart';
@@ -214,15 +215,44 @@ void main() {
   // W3 — the resolver itself
   // ══════════════════════════════════════════════════════════════════════════
   group('W3 — resolveFeatureAccess', () {
-    test('⛔ with no Firebase app it is GUEST, and it does not throw', () {
-      // ⭐ THE SAME TOTALITY CONTRACT AS `currentUserScope()`, AND FOR THE SAME
-      // REASON: this runs inside `restoreAppearance`, before the first frame,
-      // on a launch where `Firebase.initializeApp` may have failed. A throw
-      // here would be a red screen at launch.
+    test('⭐ while auth is BYPASSED the real resolver answers ALLOWED', () {
+      // ⛔ THIS ASSERTION IS INVERTED, AND THE INVERSION IS THE FEATURE. It read
+      // *"⛔ with no Firebase app it is GUEST, and it does not throw"* and
+      // asserted `FeatureAccess.guest`, on the reasoning that guest is the
+      // FAIL-CLOSED direction — it withholds a gated feature rather than
+      // granting it.
       //
-      // ⚠️ GUEST IS THE FAIL-CLOSED DIRECTION — it withholds the feature rather
-      // than granting it.
-      expect(resolveFeatureAccess(), FeatureAccess.guest);
+      // ⛔ THAT REASONING WAS RIGHT AND ITS CONCLUSION BECAME WRONG, because
+      // `requireAuth` is false: nothing on the boot path signs anyone in, so
+      // "fail closed" stopped meaning "withhold from the rare signed-out user"
+      // and started meaning "withhold from EVERYONE, permanently". Wallpapers
+      // and the statistics view were unreachable for the whole user
+      // population. `resolveFeatureAccess` now short-circuits to `allowed`
+      // while the flag is false.
+      //
+      // ⚠️ THE TOTALITY HALF OF THE OLD TEST IS NOT LOST — it moved into the
+      // case below, which is the one that still exercises the Firebase path.
+      expect(requireAuth, isFalse,
+          reason: 'this test describes the bypassed configuration; if the flag '
+              'is flipped back, the expectation below flips with it');
+      expect(resolveFeatureAccess(), FeatureAccess.allowed);
+    });
+
+    test('⛔ and it still does not THROW with no Firebase app', () {
+      // ⭐ THE TOTALITY CONTRACT, KEPT AS ITS OWN CASE. Same reason as
+      // `currentUserScope()`: this runs inside `restoreAppearance`, before the
+      // first frame, on a launch where `Firebase.initializeApp` may have
+      // failed. A throw here is a red screen at launch.
+      //
+      // ⚠️ WHAT THIS CAN AND CANNOT SHOW TODAY, STATED PLAINLY: with
+      // `requireAuth` false the short-circuit returns before the try/catch is
+      // reached, so this currently proves the function is total WITHOUT
+      // reaching the Firebase block that the catch protects. It is a live
+      // regression guard for the flag being flipped back, not evidence that
+      // the catch works right now — `W3`'s original coverage of that path is
+      // dormant while auth is bypassed, and no test can reach it, because
+      // `FirebaseAuth.instance` is unavailable under `flutter_test` regardless.
+      expect(resolveFeatureAccess, returnsNormally);
     });
 
     test('⭐ displayableWallpaper reads the key only when ALLOWED', () {
