@@ -245,12 +245,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// put a second one on top of the gate's.
   /// Whether there is no signed-in account at all.
   ///
-  /// ⚠️ READ PER BUILD, DELIBERATELY, UNLIKE [_accountEmail]. It has to be: the
+  /// ⚠️ READ PER BUILD, DELIBERATELY, UNLIKE [_accountEmail]. It is cheap and
+  /// total — no Firebase round trip, no throw — which is exactly why the gate
+  /// was built as a plain synchronous resolver.
+  ///
+  /// ⛔ ITS STATED REASON IS NOW WRONG IN SCOPE, AND THE CORRECTION MATTERS
+  /// BECAUSE THE PROPERTY SURVIVED THE REASON. This read: *"It HAS to be: the
   /// `Sign in` row can CHANGE this while the screen is mounted, so a value
   /// resolved once at mount would leave a freshly signed-in player still
-  /// looking at a disabled `Log out`. It is cheap and total — no Firebase round
-  /// trip, no throw — which is exactly why the gate was built as a plain
-  /// synchronous resolver.
+  /// looking at a disabled `Log out`."* That justification is dead — the whole
+  /// ACCOUNT section is now hidden while this is true, so there is no `Sign in`
+  /// row to tap and no disabled `Log out` to be stranded at.
+  ///
+  /// ⭐ PER-BUILD IS STILL RIGHT, FOR A DIFFERENT AND WEAKER REASON: this getter
+  /// decides whether a whole section renders, so it must be read wherever
+  /// `build` runs rather than captured once. The mid-session transition it used
+  /// to guard against now happens on the WALLPAPER and STATISTICS gates, which
+  /// call `resolveFeatureAccess` themselves and re-resolve after their prompts.
+  ///
+  /// ⚠️ AND IN THE SHIPPING CONFIGURATION THIS IS ALWAYS FALSE: the
+  /// `!requireAuth` short-circuit in `resolveFeatureAccess` returns `allowed`
+  /// for everyone, so the ACCOUNT section renders for every player. It becomes
+  /// live again the moment `requireAuth` (auth/auth_config.dart) is flipped.
   bool get _isGuest => resolveFeatureAccess() == FeatureAccess.guest;
 
   /// Sends a guest to the login screen and re-reads the identity on the way
@@ -892,31 +908,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _Divider(),
             _ActionTile(label: 'Restore Purchases', onTap: _restorePurchases),
             _Divider(),
-            // ⛔ GATED ON THE SIGNED-IN STATE, AND THE COMMENT THAT USED TO
-            // STAND HERE WAS FALSIFIED BY THE COMPLIANCE FLIP. It read: *"⛔
-            // UNGATED, MATCHING THE `Log out` ROW DIRECTLY ABOVE IT ...
-            // introducing one would put an identity read back into `build` to
-            // hide a row that is unreachable while signed out anyway."* Under
-            // `requireAuth = false` a GUEST reaches this screen, so
-            // "unreachable while signed out" is simply no longer true — the
-            // rows were offering a signed-out player a log out and an account
-            // deletion with no account.
+            // ⛔ THIS ROW IS UNREACHABLE, AND IT IS KEPT DELIBERATELY RATHER
+            // THAN DELETED. Its condition is `guest`, and it sits INSIDE the
+            // enclosing `if (!_isGuest)` — the same predicate required to be
+            // both true and false — so it renders for nobody, in any auth
+            // state. Hiding the whole section superseded it: a guest with no
+            // account now sees no ACCOUNT section at all, so there is nothing
+            // for a `Sign in` row to sit beneath.
             //
-            // ⛔ AND THE OBJECTION IT RAISED IS ANSWERED, NOT WAIVED. The read
-            // is NOT an identity read: `resolveFeatureAccess()` is the same
-            // total, synchronous, Firebase-safe signal the wallpaper and
-            // statistics gates use, so nothing about A6's round-3 lesson is
-            // reopened — no `User` is resolved in `build`, and this screen
-            // still holds none.
+            // ⚠️ KEPT BECAUSE DELETING IT IS A SEPARATE DECISION FROM HIDING
+            // THE SECTION, and because it is the shortest path back if the
+            // section is ever shown to guests again. `_signIn` and `pushSignIn`
+            // are both still live and still used by the wallpaper and
+            // statistics gates. Removing this row and its handler is its own
+            // reviewed change, not a tidy-up.
             //
-            // ⚠️ GUEST IS `currentUser == null`, WHICH IS `FeatureAccess.guest`
-            // AND NOTHING ELSE. `unverified` is a SIGNED-IN state and must keep
-            // both rows live: an unverified account is a real account, and a
-            // player who cannot delete it is worse off than one who can.
+            // ⛔ ITS ORIGINAL RATIONALE IS PRESERVED BELOW BECAUSE IT RECORDS
+            // WHY THE ROW EXISTED AT ALL, and that reasoning is what a future
+            // un-hiding would have to answer again. It read: *"⛔ GATED ON THE
+            // SIGNED-IN STATE, AND THE COMMENT THAT USED TO STAND HERE WAS
+            // FALSIFIED BY THE COMPLIANCE FLIP … Under `requireAuth = false` a
+            // GUEST reaches this screen, so 'unreachable while signed out' is
+            // simply no longer true — the rows were offering a signed-out
+            // player a log out and an account deletion with no account. ⛔ AND
+            // THE OBJECTION IT RAISED IS ANSWERED, NOT WAIVED. The read is NOT
+            // an identity read: `resolveFeatureAccess()` is the same total,
+            // synchronous, Firebase-safe signal the wallpaper and statistics
+            // gates use … ⚠️ GUEST IS `currentUser == null`, WHICH IS
+            // `FeatureAccess.guest` AND NOTHING ELSE. `unverified` is a
+            // SIGNED-IN state and must keep both rows live … ⛔ NOT GATED ON
+            // `_accountEmail` — a signed-in user with no email string would
+            // read as a guest and lose their own account controls."*
             //
-            // ⛔ NOT GATED ON `_accountEmail` — a signed-in user with no email
-            // string would read as a guest and lose their own account controls.
-            // The gates already settled the correct signal.
+            // ⭐ THE ONE CLAUSE FROM IT THAT IS STILL LOAD-BEARING: the section
+            // gate is `guest` vs NOT-GUEST, never `allowed`. An `unverified`
+            // account is a real account and must keep `Delete Account`.
             if (resolveFeatureAccess() == FeatureAccess.guest) ...[
               _ActionTile(label: 'Sign in', onTap: _signIn),
               _Divider(),
@@ -924,8 +950,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _ActionTile(
               label: 'Log out',
               labelColor: const Color(0xFFD32F2F),
-              // ⛔ NULL ⇒ DISABLED. Greyed and inert, never hidden: a guest who
-              // opens ACCOUNT should still see what an account is for.
+              // ⛔ NULL ⇒ DISABLED, AND THE NULL BRANCH IS NOW UNREACHABLE.
+              // This read: *"Greyed and inert, never hidden: a guest who opens
+              // ACCOUNT should still see what an account is for."* Both halves
+              // are false now — the section is HIDDEN from a guest rather than
+              // greyed, so a guest never opens ACCOUNT at all. Inside
+              // `if (!_isGuest)` this ternary can only take the `_logout`
+              // branch.
+              //
+              // ⚠️ THE TERNARY IS LEFT IN PLACE, NOT SIMPLIFIED TO `_logout`,
+              // for the same reason the `Sign in` row above is kept: it is the
+              // shortest path back if the section is ever shown to guests
+              // again, and collapsing it would silently drop the not-guest
+              // requirement from a destructive row. ⛔ The consequence to know
+              // is that `_ActionTile`'s DISABLED rendering now has no reachable
+              // call site anywhere in the app, and therefore no test coverage —
+              // recorded in `settings_screen_test.dart`'s S10 header.
               onTap: _isGuest ? null : _logout,
             ),
             _Divider(),
