@@ -77,7 +77,8 @@ void main() {
     // as happily against a store that stomped every existing player's choice on
     // the next launch. The pair is what makes the change reviewable.
     // ══════════════════════════════════════════════════════════════════════
-    test('⭐ a FRESH install opens DARK with NO wallpaper', () async {
+    test('⭐ a FRESH install opens DARK on the MOUNTAIN LAKE wallpaper',
+        () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
 
       final settings = await GameSettingsStore().load();
@@ -90,18 +91,33 @@ void main() {
       // `defaultDarkMode` still said light. Turning the wallpaper off without
       // the theme flip would have opened every new install LIGHT — so the pair
       // is the bar, and pinning either alone would let that regression through.
+      //
+      // ⚠️ THE WALLPAPER HALF READ `'none'` AND NOW READS `'mountain_lake'`.
+      // The `'none'` default existed because wallpapers were gated on
+      // sign-in-and-verification, so a defaulted-on wallpaper would have been
+      // stripped at launch for most first-run users. That gate is gone —
+      // `resolveFeatureAccess` short-circuits to `allowed` while `requireAuth`
+      // is false — so a defaulted wallpaper is now actually displayed. ⛔ THE
+      // THEME HALF IS UNCHANGED AND MUST STAY PINNED: the pair is still the
+      // bar, and the P6 regression it guards against is unrelated to which
+      // wallpaper is chosen.
       expect(settings.darkMode, isTrue);
-      expect(settings.wallpaper, 'none');
+      expect(settings.wallpaper, 'mountain_lake');
 
       // ⛔ THE KEY MUST RESOLVE TO A REAL ENUM VALUE, NOT MERELY MATCH A STRING.
       // `fromStorageKey` is TOTAL — an unrecognised key silently becomes
-      // `none`. ⚠️ THAT GUARD IS WEAKER HERE THAN IT WAS FOR CHARCOAL, AND
-      // SAYING SO KEEPS IT HONEST: `none` is exactly what a typo also produces,
-      // so this line can no longer catch one. It is kept because the round trip
-      // through the enum is still the thing the app performs, and the literal
-      // assertion above is what actually pins the constant.
+      // `none`.
+      //
+      // ⭐ AND THIS GUARD IS STRONG AGAIN, WHICH IS THE INVERSE OF WHAT IT SAID
+      // A MOMENT AGO. Under the `'none'` default the clause here read *"THAT
+      // GUARD IS WEAKER HERE THAN IT WAS FOR CHARCOAL … `none` is exactly what
+      // a typo also produces, so this line can no longer catch one."* True then,
+      // false now: a typo in `defaultWallpaper` resolves to `none`, which is no
+      // longer the expected value, so this line catches a misspelt constant
+      // that the literal assertion above would also catch — but independently,
+      // through the enum round trip the app actually performs.
       expect(AppWallpaper.fromStorageKey(settings.wallpaper),
-          AppWallpaper.none);
+          AppWallpaper.mountainLake);
       expect(settings.wallpaper, GameSettings.defaultWallpaper);
       expect(settings.darkMode, GameSettings.defaultDarkMode);
     });

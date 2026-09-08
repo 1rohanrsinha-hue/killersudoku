@@ -96,10 +96,31 @@ class GameSettings {
   static const bool defaultTelemetryConsent = false;
   static const bool defaultRemoveAds = false;
 
-  /// ⭐ `'none'` — A FRESH INSTALL OPENS PLAIN, ON THE DARK THEME.
+  /// ⭐ `'mountain_lake'` — A FRESH INSTALL OPENS ON THE MOUNTAIN LAKE PHOTO.
   ///
-  /// ⚠️ THIS READ `'charcoal_ribbon'` (P6), AND THE REASON IT IS BACK TO
-  /// `'none'` IS NOT A REVERSAL OF P6's CONTRAST ARGUMENT — that argument still
+  /// ⛔ THIS READ `'none'`, AND THE CLAUSE THAT SET IT IS SUPERSEDED BY ITS OWN
+  /// STATED CONDITION RATHER THAN OVERRULED. That clause is preserved in full
+  /// below; its argument was *"defaulting to a wallpaper the app then strips at
+  /// launch would ship a default that the majority of first-run users can never
+  /// see"* — which was exactly right while wallpapers were gated on
+  /// sign-in-and-verification. **They are no longer gated in the shipping
+  /// configuration:** `resolveFeatureAccess` short-circuits to `allowed` while
+  /// `requireAuth` is false, so `displayableWallpaper` now honours the stored
+  /// key for every player and there is nothing left to strip. The condition the
+  /// old clause named has lapsed, so the default it forced lapses with it.
+  ///
+  /// ⚠️ AND ITS SECOND ARGUMENT DID **NOT** LAPSE — P6's CONTRAST MEASUREMENT
+  /// STILL STANDS AND NOW CUTS AGAINST THIS VALUE. The clause below records
+  /// that if a wallpaper is ever defaulted ON again, `charcoal_ribbon` is the
+  /// right one: Splendid measured worst-cell entered-digit contrast at 4.12 for
+  /// charcoal against **1.98-2.72 for the five photos**, and Mountain Lake is
+  /// one of those five. This default is therefore a PRODUCT choice taken over a
+  /// measured legibility objection, not one that answers it. ⛔ It has NOT been
+  /// looked at on a device, and the two ink classes Splendid never measured —
+  /// cage OUTLINES and cage-sum LABELS — are unmeasured here too.
+  ///
+  /// ⚠️ THIS READ `'charcoal_ribbon'` (P6), AND THE REASON IT WENT BACK TO
+  /// `'none'` WAS NOT A REVERSAL OF P6's CONTRAST ARGUMENT — that argument still
   /// holds, and if a wallpaper is ever defaulted ON again, charcoal is still
   /// the right one. What changed is that WALLPAPERS BECAME A GATED FEATURE: a
   /// signed-out or unverified player is not shown one at all. Defaulting to a
@@ -127,8 +148,17 @@ class GameSettings {
   /// gap: this change is invisible on any device that has already run the app,
   /// so seeing it needs a fresh install or cleared app data.
   ///
+  /// ⛔ READ THAT CLAUSE PRECISELY: IT SAYS "OPENED THE SETTINGS PICKER", NOT
+  /// "OPENED THE APP", AND THE DIFFERENCE IS A REAL COHORT. Nothing writes
+  /// settings at boot — `main.dart` only ever calls `load()`, and the only two
+  /// `save()` callers are `SettingsScreen._update` and `IapService`. So a player
+  /// who installed, played, and never changed a setting has **no stored
+  /// wallpaper key**, and a default change reaches them on their next launch.
+  /// An explicit `'none'` chosen in the picker is stored and is safe; a `'none'`
+  /// that was merely never overridden is not stored and is not.
+  ///
   /// ⚠️ A STORAGE KEY, NOT AN `AppWallpaper`. See [GameSettings.wallpaper].
-  static const String defaultWallpaper = 'none';
+  static const String defaultWallpaper = 'mountain_lake';
 
   /// The range a stored budget is clamped into, inclusive.
   ///

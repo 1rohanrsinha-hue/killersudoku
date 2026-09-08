@@ -96,16 +96,24 @@ void main() {
 
       // ⛔ BOTH ASSERTIONS DIFFER FROM WHAT setUp PUT THERE, AND THAT IS THE
       // ONLY REASON EITHER MEANS ANYTHING. The seed is light and the default is
-      // dark; the seed is starry lake and the default is none. So each line
-      // proves the restore actually READ THE STORE and assigned, rather than
-      // coincidentally agreeing with a value already in place. See the setUp
-      // block for why the seeds were moved off the declaration values.
+      // dark; the seed is starry lake and the default is mountain lake. So each
+      // line proves the restore actually READ THE STORE and assigned, rather
+      // than coincidentally agreeing with a value already in place. See the
+      // setUp block for why the seeds were moved off the declaration values.
+      //
+      // ⚠️ THE WALLPAPER EXPECTATION READ `AppWallpaper.none` AND THE DEFAULT
+      // IS NOW `mountainLake`. ⭐ THE NON-COINCIDENCE PROPERTY SURVIVES THE
+      // CHANGE, AND IT IS WORTH CHECKING RATHER THAN ASSUMING: the seed is
+      // `starryLake`, the new default is `mountainLake`, and those are two
+      // DIFFERENT photo wallpapers — so this line still fails if `restore`
+      // never runs. Had the default been changed to `starryLake` this test
+      // would have gone vacuous while staying green.
       expect(themeModeNotifier.value, ThemeMode.dark,
           reason: 'seed is light and defaultDarkMode is now true, so dark here '
               'proves restore executed rather than leaving the seed alone');
-      expect(appWallpaperNotifier.value, AppWallpaper.none,
-          reason: 'seed is starryLake and defaultWallpaper is now none, so '
-              'none here proves restore executed');
+      expect(appWallpaperNotifier.value, AppWallpaper.mountainLake,
+          reason: 'seed is starryLake and defaultWallpaper is now '
+              'mountain_lake, so mountainLake here proves restore executed');
 
       // ⛔ THIS IS THE ONLY END-TO-END PROOF THAT THE FRESH-INSTALL APPEARANCE
       // REACHES THE LIVE APP. `game_settings_store_test` pins the two
