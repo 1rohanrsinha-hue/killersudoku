@@ -18,7 +18,6 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:killer_app/app_background.dart';
 import 'package:killer_app/app_theme.dart';
 import 'package:killer_app/auth/feature_gate.dart';
-import 'package:killer_app/auth/login_screen.dart';
 import 'package:killer_app/iap/iap_service.dart';
 import 'package:killer_app/screens/rules_screen.dart';
 import 'package:killer_app/screens/settings_screen.dart';
@@ -1261,93 +1260,123 @@ void main() {
   });
 
   // ══════════════════════════════════════════════════════════════════════════
-  // S10 — THE ACCOUNT SECTION GATES ON THE SIGNED-IN STATE
+  // S10 — THE ACCOUNT SECTION IS ABSENT FOR A GUEST
   //
-  // ⛔ THE BUG THIS GROUP EXISTS FOR WAS FOUND ON A DEVICE, NOT BY THE SUITE,
-  // and it is worth naming: a GUEST was shown `Log out` and `Delete Account`
-  // with no account and no way to sign in. The rows were left ungated under
-  // mandatory auth on the reasoning that they were "unreachable while signed
-  // out anyway" — true then, false the moment `requireAuth` became false.
+  // ⛔ THE CONTRACT IS ABSENCE, NOT DISABLEMENT, AND THAT IS A REVERSAL OF WHAT
+  // THIS GROUP USED TO PIN. It previously asserted the greyed-but-present shape
+  // `f3db1a3` shipped: a guest saw `Log out` and `Delete Account` rendered inert
+  // under an `ACCOUNT` header, plus a live `Sign in` row. That was the fix to a
+  // device-found bug — a guest offered a log out and an account deletion with no
+  // account — and it was the right fix for the shape it was made in.
   //
-  // ⚠️ THESE ARE ALSO THE `_ActionTile` DISABLED-STATE TESTS. That widget is
-  // private to the screen, so it cannot be pumped directly; the ACCOUNT rows
-  // are its real call sites and are asserted here instead. What is pinned is
-  // the two properties the nullable `onTap` was introduced for: the row GREYS,
-  // and the row is INERT.
+  // ⭐ THE SHAPE CHANGED: the whole section, header and spacer included, is now
+  // hidden from a guest. A header over a row of dead controls advertises a
+  // feature rather than withholding one, and sign-in is optional (`requireAuth`
+  // is false), so a player who never signs in has no account for the section to
+  // be about. Greying was the narrower answer to the same complaint.
+  //
+  // ⚠️ THE GATE IS `_isGuest` — `resolveFeatureAccess() == FeatureAccess.guest`
+  // and nothing else. `unverified` is a SIGNED-IN state and keeps the section:
+  // an unverified account is a real account and must stay deletable. The two
+  // signed-in cases below are what stop this group passing against a screen that
+  // simply lost its ACCOUNT section for everybody.
+  //
+  // ⛔ AND THIS GROUP NO LONGER DOUBLES AS THE `_ActionTile` DISABLED-STATE
+  // TEST. IT CANNOT, AND THE GAP IS RECORDED HERE RATHER THAN PAPERED OVER.
+  // Its header used to read: *"THESE ARE ALSO THE `_ActionTile` DISABLED-STATE
+  // TESTS. That widget is private to the screen, so it cannot be pumped
+  // directly; the ACCOUNT rows are its real call sites."* Both halves are still
+  // true — and the call sites are gone:
+  //
+  //   • `_ActionTile` is library-private (`class _ActionTile`, settings_screen
+  //     .dart) and this file is a separate library, so it cannot be pumped in
+  //     isolation. Widening it to `@visibleForTesting` purely to test it was
+  //     considered and REJECTED — that changes production API to suit a test.
+  //   • The only two sites that ever passed a nullable `onTap` are `Log out` and
+  //     `Delete Account` (`_isGuest ? null : …`), and both now sit INSIDE the
+  //     `if (!_isGuest)` block — so `_isGuest` is provably false wherever those
+  //     ternaries are evaluated and the null branch is UNREACHABLE. Every other
+  //     `_ActionTile` in the screen passes a non-null callback.
+  //
+  // ⏸ SO THE DISABLED PATH OF `_ActionTile` IS NOW UNCOVERED, AND ALSO
+  // UNREACHABLE IN PRODUCTION. No test was invented against a site that does not
+  // render — a green assertion on a fabricated host would claim coverage of a
+  // path the app cannot enter. Whether the nullable `onTap` and its two
+  // ternaries should be REMOVED as dead code is its own decision, deliberately
+  // not taken here.
   // ══════════════════════════════════════════════════════════════════════════
-  group('S10 — the ACCOUNT section gates on the signed-in state', () {
+  group('S10 — the ACCOUNT section is absent for a guest', () {
     /// The rendered colour of the row labelled [label].
     ///
-    /// ⚠️ READ OFF THE `Text`, NOT ASSUMED FROM THE CALL SITE — the whole point
-    /// of the disabled path is that it OVERRIDES the red `labelColor` those two
-    /// rows pass, so only the painted colour can tell the states apart.
+    /// ⚠️ READ OFF THE `Text`, NOT ASSUMED FROM THE CALL SITE — it is what
+    /// distinguishes a live destructive row from a dead one, and the signed-in
+    /// cases below are the only ones with a row to read.
     Color? rowColour(WidgetTester tester, String label) =>
         tester.widget<Text>(find.text(label)).style?.color;
 
-    Color outlineOf(WidgetTester tester, String label) =>
-        Theme.of(tester.element(find.text(label))).colorScheme.outline;
-
-    testWidgets('⛔ a GUEST gets an enabled Sign in row', (tester) async {
-      debugFeatureAccessOverride = () => FeatureAccess.guest;
-      await pumpSettings(tester);
-
-      expect(find.text('Sign in'), findsOneWidget);
-      // ⭐ ENABLED, AND ASSERTED THE SAME WAY THE DISABLED ROWS ARE — an
-      // ordinary row paints `onSurface`, never the outline grey. A `Sign in`
-      // row that rendered disabled would be the cruellest version of this bug.
-      expect(rowColour(tester, 'Sign in'),
-          isNot(outlineOf(tester, 'Sign in')));
-    });
-
-    testWidgets('⛔ and a GUEST\'s Log out + Delete Account are DISABLED',
+    testWidgets('⭐ a GUEST sees no ACCOUNT header and none of its rows',
         (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.guest;
       await pumpSettings(tester);
 
-      // ⛔ PRESENT, NOT HIDDEN — the decision was to grey them, so absence
-      // would be a different bug rather than a stricter fix.
-      expect(find.text('Log out'), findsOneWidget);
-      expect(find.text('Delete Account'), findsOneWidget);
-
-      // ⛔ THE DISABLED COLOUR WINS OVER THE DESTRUCTIVE RED. This is the whole
-      // reason `_ActionTile` derives its colour from the null callback: both
-      // rows pass `0xFFD32F2F`, so a build that honoured `labelColor` here
-      // would paint a dead row in the colour that most strongly says "live".
-      final grey = outlineOf(tester, 'Log out');
-      expect(rowColour(tester, 'Log out'), grey);
-      expect(rowColour(tester, 'Delete Account'), grey);
-      expect(rowColour(tester, 'Log out'), isNot(const Color(0xFFD32F2F)));
+      // ⛔ THE HEADER IS ASSERTED ALONGSIDE THE ROWS, NOT INSTEAD OF THEM. A
+      // build that hid the rows and left the header standing would be the
+      // empty-section bug this shape exists to avoid, and a rows-only
+      // assertion would pass against it.
+      expect(find.text('ACCOUNT'), findsNothing);
+      expect(find.text('Sign in'), findsNothing);
+      expect(find.text('Log out'), findsNothing);
+      expect(find.text('Delete Account'), findsNothing);
     });
 
-    testWidgets('⛔ and tapping a GUEST\'s Log out does NOTHING', (tester) async {
+    testWidgets('⛔ and the section goes WHOLE — its non-account rows too',
+        (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.guest;
       await pumpSettings(tester);
 
-      await tester.tap(find.text('Log out'));
-      await tester.pumpAndSettle();
-
-      // ⭐ INERT, NOT MERELY GREY. The colour test above would pass against a
-      // row painted grey with a live callback — which is exactly the
-      // look-and-behaviour disagreement the nullable `onTap` exists to make
-      // impossible. `_confirmLogout` raises a dialog titled `Log out?`; its
-      // absence is the proof no callback fired.
-      expect(find.text('Log out?'), findsNothing);
+      // ⚠️ THESE THREE ARE NOT ACCOUNT CONTROLS, AND THEY GO ANYWAY, BECAUSE
+      // WHAT IS GATED IS THE SECTION RATHER THAN THE IDENTITY ROWS INSIDE IT.
+      // Asserted explicitly so the blast radius is recorded by a test rather
+      // than discovered later: the email row (`host()` supplies
+      // `kTestAccountEmail`, so it renders whenever the section does), and the
+      // two IAP rows.
+      expect(find.text(kTestAccountEmail), findsNothing);
+      expect(find.text('Remove Ads'), findsNothing);
+      expect(find.text('Restore Purchases'), findsNothing);
     });
 
-    testWidgets('⭐ a SIGNED-IN user gets no Sign in row, and both rows LIVE',
+    testWidgets('⭐ and the sections AROUND it still render', (tester) async {
+      debugFeatureAccessOverride = () => FeatureAccess.guest;
+      await pumpSettings(tester);
+
+      // ⛔ THE NON-VACUITY CONTROL, AND IT IS NOT DECORATION. Every assertion
+      // above is a `findsNothing`, so all four would pass just as well against
+      // a screen that threw before it built anything, or one pumped at a size
+      // that rendered no list at all. This pins that the screen really is
+      // there and that exactly one section was removed from it.
+      expect(find.text('GAMEPLAY'), findsOneWidget);
+      expect(find.text('PRIVACY'), findsOneWidget);
+      expect(find.text('Share usage data'), findsOneWidget);
+    });
+
+    testWidgets('⭐ a SIGNED-IN user gets the section, with both rows LIVE',
         (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.allowed;
       await pumpSettings(tester);
 
-      // ⭐ THE CONTROL, AND IT IS WHAT MAKES THE THREE ABOVE MEAN ANYTHING.
-      // Without it they would also pass against a section that had lost its
-      // account rows entirely, or that greyed them for everybody.
-      expect(find.text('Sign in'), findsNothing);
+      // ⭐ THE CONTROL THAT MAKES THE ABSENCES ABOVE MEAN SOMETHING. Without
+      // it they would all pass against a screen that had lost its ACCOUNT
+      // section outright, which is a different bug wearing the same green.
+      expect(find.text('ACCOUNT'), findsOneWidget);
+      expect(find.text('Log out'), findsOneWidget);
+      expect(find.text('Delete Account'), findsOneWidget);
+      // LIVE, not merely present — the destructive red is what a disabled row
+      // would have overridden.
       expect(rowColour(tester, 'Log out'), const Color(0xFFD32F2F));
       expect(rowColour(tester, 'Delete Account'), const Color(0xFFD32F2F));
     });
 
-    testWidgets('⭐ an UNVERIFIED user is SIGNED IN — rows stay live',
+    testWidgets('⭐ an UNVERIFIED user is SIGNED IN — the section renders',
         (tester) async {
       debugFeatureAccessOverride = () => FeatureAccess.unverified;
       await pumpSettings(tester);
@@ -1357,27 +1386,26 @@ void main() {
       // and the gate is `currentUser == null` — NOT "is fully verified", which
       // is the signal the wallpaper and statistics gates use for a different
       // question.
-      expect(find.text('Sign in'), findsNothing);
+      expect(find.text('ACCOUNT'), findsOneWidget);
       expect(rowColour(tester, 'Log out'), const Color(0xFFD32F2F));
       expect(rowColour(tester, 'Delete Account'), const Color(0xFFD32F2F));
     });
 
-    testWidgets('⭐ tapping Sign in reaches the login screen', (tester) async {
-      debugFeatureAccessOverride = () => FeatureAccess.guest;
-      await pumpSettings(tester);
-
-      await tester.tap(find.text('Sign in'));
-      await tester.pumpAndSettle();
-
-      // ⭐ THE ONE SIGN-IN ROUTE. This row goes through `pushSignIn`, the same
-      // push with the same `onSignedIn` wiring the wallpaper and statistics
-      // gates use — a second hand-rolled route here is exactly what the shared
-      // helper exists to prevent.
-      expect(find.byType(LoginScreen), findsOneWidget);
-      final pushed = tester.widget<LoginScreen>(find.byType(LoginScreen));
-      expect(pushed.onSignedIn, isNotNull,
-          reason: 'without the callback the player signs in and is stranded on '
-              'the login screen — no AuthGate swaps under it any more');
-    });
+    // ⏸ DROPPED WITH THE GUEST-VISIBLE ROW: *"⭐ tapping Sign in reaches the
+    // login screen"*, which tapped the guest `Sign in` row and asserted the
+    // pushed `LoginScreen` carried a non-null `onSignedIn`.
+    //
+    // ⛔ IT IS NOT EXERCISABLE IN ANY STATE, WHICH IS WHY IT WAS DROPPED RATHER
+    // THAN RE-HOSTED. The row is guarded by `if (resolveFeatureAccess() ==
+    // FeatureAccess.guest)` nested inside `if (!_isGuest)` — the same predicate
+    // required to be both true and false — so it renders for nobody. There is
+    // no non-guest state that produces it and no harness trick that would.
+    //
+    // ⭐ AND ITS ASSERTION SURVIVES AT A MORE GENERAL HOME, so this costs no
+    // coverage: `test/auth/login_exit_test.dart` group L2 drives
+    // `promptForFeatureAccess` → `pushSignIn` and makes the identical
+    // `onSignedIn, isNotNull` claim against the same shared helper this row
+    // called. That is the assertion that mattered; the settings row was one
+    // caller of it.
   });
 }

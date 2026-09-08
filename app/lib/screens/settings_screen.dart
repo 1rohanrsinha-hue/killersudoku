@@ -811,105 +811,130 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: _confirmReset,
             ),
           ],
-          const SizedBox(height: 24),
-          // ── ACCOUNT (A6) ──────────────────────────────────────────────────
+          // ⛔ THE WHOLE SECTION IS HIDDEN FROM A GUEST, HEADER AND SPACER
+          // INCLUDED — not merely its rows disabled. Sign-in is optional
+          // (`requireAuth` is false), so a player who never signs in has no
+          // account for this section to be about, and a header over a row of
+          // greyed controls advertises a feature rather than withholding one.
           //
-          // ⭐ NO LONGER NARROWER THAN THE PORT SOURCE'S — THIS CLAUSE IS
-          // INVERTED RATHER THAN DELETED. It read "⛔ NARROWER THAN THE PORT
-          // SOURCE'S, AND EVERY OMISSION IS A LATER CHUNK RATHER THAN AN
-          // OVERSIGHT. Splendid's ACCOUNT section also carries `Remove Ads` and
-          // `Restore Purchases` (both stub dialogs); both are monetisation and
-          // land with that chunk." ⚠️ AND THE COMPARISON INVERTS WITH IT —
-          // Splendid's pair are `_stubDialog` placeholders; Killer's route
-          // through the real `IapService`, and the entitlement they produce is
-          // written by the single `_applyEntitlement`.
+          // ⚠️ THE SIGNAL IS [_isGuest], WHICH IS `resolveFeatureAccess() ==
+          // FeatureAccess.guest` AND NOTHING ELSE — the same total, synchronous,
+          // Firebase-safe resolver the rows inside already read, and the same
+          // one the wallpaper and statistics gates use. No new flag, no
+          // `requireAuth` read: this file does not import `auth_gate.dart` and
+          // must not start, because `auth_gate` → `selection_screen` →
+          // `settings_screen` would close an import cycle.
           //
-          // ⚠️ THIS CLAUSE ALSO ASSIGNED THE WHOLE PRIVACY SECTION TO THAT
-          // CHUNK, AND H3 TOOK PART OF THE SLOT. It read: *"and a PRIVACY
-          // section holding `Manage consent`. All three are monetisation and
-          // land with that chunk."* ⭐ A PRIVACY section now exists below,
-          // holding the telemetry-consent row AND, as of commit 6 (`488d95a`),
-          // the UMP `Manage consent` row — which calls
-          // `ConsentForm.showPrivacyOptionsForm`, so the "nothing here for it
-          // to open yet" this clause used to end on is FALSE: it has a caller.
-          // ⭐ `Remove Ads` AND `Restore Purchases` LANDED AT IAP COMMIT 2, AND
-          // THIS CLAUSE IS INVERTED RATHER THAN DELETED. It read "⛔ What is
-          // still monetisation-absent here is `Remove Ads` and `Restore
-          // Purchases` — the IAP, unbuilt." The seam landed at commit 1 and the
-          // rows at commit 2, so nothing in this section is monetisation-absent
-          // any longer.
+          // ⚠️ `unverified` IS A SIGNED-IN STATE AND STILL SEES THE SECTION.
+          // An unverified account is a real account and must stay deletable.
           //
-          // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
-          // INAPPLICABLE HERE, not merely skipped: that row is gated on
-          // `onResetGame != null`, i.e. settings opened DURING a game. ⭐ THIS
-          // CLAUSE IS INVERTED, NOT DELETED. It read "Killer's settings is
-          // reachable only from `SelectionScreen`, because `GameScreen`
-          // deliberately has no gear." The in-game gear landed at P4b
-          // (`_openSettings`, `SettingsScreen(inGame: true)`), so settings is
-          // now reachable from both. The construction-time read that clause
-          // cited is stated at [SettingsScreen.inGame], where it is live.
-          //
-          // ⭐ `Delete Account` LANDED AT D1, AND THIS CLAUSE IS INVERTED
-          // RATHER THAN DELETED. It read "⏸ `Delete Account` IS DELIBERATELY
-          // ABSENT AND IS NOT FORGOTTEN. It is held pending a product decision:
-          // Killer shares one Sarus account with Splendid, so deleting it
-          // removes access to BOTH apps, and the confirmation copy has to say
-          // so." The decision was made and the copy says so — the condition
-          // this clause set is the condition [_TypedDeleteDialog] now meets.
-          const _SectionHeader('ACCOUNT'),
-          // Hidden rather than shown as a placeholder when there is no email.
-          // Unreachable today (email/password is the only provider), and a row
-          // reading "Email: -" is worse than no row.
-          ...?_emailRows(),
-          ValueListenableBuilder<bool>(
-            valueListenable: removeAdsEntitledListenable,
-            builder: (context, entitled, _) => entitled
-                ? const _InfoTile(label: 'Remove Ads', value: 'Purchased')
-                : _ActionTile(label: 'Remove Ads', onTap: _removeAds),
-          ),
-          _Divider(),
-          _ActionTile(label: 'Restore Purchases', onTap: _restorePurchases),
-          _Divider(),
-          // ⛔ GATED ON THE SIGNED-IN STATE, AND THE COMMENT THAT USED TO STAND
-          // HERE WAS FALSIFIED BY THE COMPLIANCE FLIP. It read: *"⛔ UNGATED,
-          // MATCHING THE `Log out` ROW DIRECTLY ABOVE IT ... introducing one
-          // would put an identity read back into `build` to hide a row that is
-          // unreachable while signed out anyway."* Under `requireAuth = false`
-          // a GUEST reaches this screen, so "unreachable while signed out" is
-          // simply no longer true — the rows were offering a signed-out player
-          // a log out and an account deletion with no account.
-          //
-          // ⛔ AND THE OBJECTION IT RAISED IS ANSWERED, NOT WAIVED. The read is
-          // NOT an identity read: `resolveFeatureAccess()` is the same total,
-          // synchronous, Firebase-safe signal the wallpaper and statistics
-          // gates use, so nothing about A6's round-3 lesson is reopened — no
-          // `User` is resolved in `build`, and this screen still holds none.
-          //
-          // ⚠️ GUEST IS `currentUser == null`, WHICH IS `FeatureAccess.guest`
-          // AND NOTHING ELSE. `unverified` is a SIGNED-IN state and must keep
-          // both rows live: an unverified account is a real account, and a
-          // player who cannot delete it is worse off than one who can.
-          //
-          // ⛔ NOT GATED ON `_accountEmail` — a signed-in user with no email
-          // string would read as a guest and lose their own account controls.
-          // The gates already settled the correct signal.
-          if (resolveFeatureAccess() == FeatureAccess.guest) ...[
-            _ActionTile(label: 'Sign in', onTap: _signIn),
+          // ⚠️ THE TRAILING SPACER IS DELIBERATELY OUTSIDE THIS BLOCK, so the
+          // gap above PRIVACY survives when the section does not — the leading
+          // one is inside, and exactly one of the two renders either way.
+          if (!_isGuest) ...[
+            const SizedBox(height: 24),
+            // ── ACCOUNT (A6) ────────────────────────────────────────────────
+            //
+            // ⭐ NO LONGER NARROWER THAN THE PORT SOURCE'S — THIS CLAUSE IS
+            // INVERTED RATHER THAN DELETED. It read "⛔ NARROWER THAN THE PORT
+            // SOURCE'S, AND EVERY OMISSION IS A LATER CHUNK RATHER THAN AN
+            // OVERSIGHT. Splendid's ACCOUNT section also carries `Remove Ads`
+            // and `Restore Purchases` (both stub dialogs); both are
+            // monetisation and land with that chunk." ⚠️ AND THE COMPARISON
+            // INVERTS WITH IT — Splendid's pair are `_stubDialog` placeholders;
+            // Killer's route through the real `IapService`, and the entitlement
+            // they produce is written by the single `_applyEntitlement`.
+            //
+            // ⚠️ THIS CLAUSE ALSO ASSIGNED THE WHOLE PRIVACY SECTION TO THAT
+            // CHUNK, AND H3 TOOK PART OF THE SLOT. It read: *"and a PRIVACY
+            // section holding `Manage consent`. All three are monetisation and
+            // land with that chunk."* ⭐ A PRIVACY section now exists below,
+            // holding the telemetry-consent row AND, as of commit 6
+            // (`488d95a`), the UMP `Manage consent` row — which calls
+            // `ConsentForm.showPrivacyOptionsForm`, so the "nothing here for it
+            // to open yet" this clause used to end on is FALSE: it has a caller.
+            // ⭐ `Remove Ads` AND `Restore Purchases` LANDED AT IAP COMMIT 2,
+            // AND THIS CLAUSE IS INVERTED RATHER THAN DELETED. It read "⛔ What
+            // is still monetisation-absent here is `Remove Ads` and `Restore
+            // Purchases` — the IAP, unbuilt." The seam landed at commit 1 and
+            // the rows at commit 2, so nothing in this section is
+            // monetisation-absent any longer.
+            //
+            // ⚠️ ITS `CURRENT GAME > Reset current game` ROW IS STRUCTURALLY
+            // INAPPLICABLE HERE, not merely skipped: that row is gated on
+            // `onResetGame != null`, i.e. settings opened DURING a game. ⭐ THIS
+            // CLAUSE IS INVERTED, NOT DELETED. It read "Killer's settings is
+            // reachable only from `SelectionScreen`, because `GameScreen`
+            // deliberately has no gear." The in-game gear landed at P4b
+            // (`_openSettings`, `SettingsScreen(inGame: true)`), so settings is
+            // now reachable from both. The construction-time read that clause
+            // cited is stated at [SettingsScreen.inGame], where it is live.
+            //
+            // ⭐ `Delete Account` LANDED AT D1, AND THIS CLAUSE IS INVERTED
+            // RATHER THAN DELETED. It read "⏸ `Delete Account` IS DELIBERATELY
+            // ABSENT AND IS NOT FORGOTTEN. It is held pending a product
+            // decision: Killer shares one Sarus account with Splendid, so
+            // deleting it removes access to BOTH apps, and the confirmation
+            // copy has to say so." The decision was made and the copy says so —
+            // the condition this clause set is the condition
+            // [_TypedDeleteDialog] now meets.
+            const _SectionHeader('ACCOUNT'),
+            // Hidden rather than shown as a placeholder when there is no email.
+            // Unreachable today (email/password is the only provider), and a
+            // row reading "Email: -" is worse than no row.
+            ...?_emailRows(),
+            ValueListenableBuilder<bool>(
+              valueListenable: removeAdsEntitledListenable,
+              builder: (context, entitled, _) => entitled
+                  ? const _InfoTile(label: 'Remove Ads', value: 'Purchased')
+                  : _ActionTile(label: 'Remove Ads', onTap: _removeAds),
+            ),
             _Divider(),
+            _ActionTile(label: 'Restore Purchases', onTap: _restorePurchases),
+            _Divider(),
+            // ⛔ GATED ON THE SIGNED-IN STATE, AND THE COMMENT THAT USED TO
+            // STAND HERE WAS FALSIFIED BY THE COMPLIANCE FLIP. It read: *"⛔
+            // UNGATED, MATCHING THE `Log out` ROW DIRECTLY ABOVE IT ...
+            // introducing one would put an identity read back into `build` to
+            // hide a row that is unreachable while signed out anyway."* Under
+            // `requireAuth = false` a GUEST reaches this screen, so
+            // "unreachable while signed out" is simply no longer true — the
+            // rows were offering a signed-out player a log out and an account
+            // deletion with no account.
+            //
+            // ⛔ AND THE OBJECTION IT RAISED IS ANSWERED, NOT WAIVED. The read
+            // is NOT an identity read: `resolveFeatureAccess()` is the same
+            // total, synchronous, Firebase-safe signal the wallpaper and
+            // statistics gates use, so nothing about A6's round-3 lesson is
+            // reopened — no `User` is resolved in `build`, and this screen
+            // still holds none.
+            //
+            // ⚠️ GUEST IS `currentUser == null`, WHICH IS `FeatureAccess.guest`
+            // AND NOTHING ELSE. `unverified` is a SIGNED-IN state and must keep
+            // both rows live: an unverified account is a real account, and a
+            // player who cannot delete it is worse off than one who can.
+            //
+            // ⛔ NOT GATED ON `_accountEmail` — a signed-in user with no email
+            // string would read as a guest and lose their own account controls.
+            // The gates already settled the correct signal.
+            if (resolveFeatureAccess() == FeatureAccess.guest) ...[
+              _ActionTile(label: 'Sign in', onTap: _signIn),
+              _Divider(),
+            ],
+            _ActionTile(
+              label: 'Log out',
+              labelColor: const Color(0xFFD32F2F),
+              // ⛔ NULL ⇒ DISABLED. Greyed and inert, never hidden: a guest who
+              // opens ACCOUNT should still see what an account is for.
+              onTap: _isGuest ? null : _logout,
+            ),
+            _Divider(),
+            _ActionTile(
+              label: 'Delete Account',
+              labelColor: const Color(0xFFD32F2F),
+              onTap: _isGuest ? null : _deleteAccount,
+            ),
           ],
-          _ActionTile(
-            label: 'Log out',
-            labelColor: const Color(0xFFD32F2F),
-            // ⛔ NULL ⇒ DISABLED. Greyed and inert, never hidden: a guest who
-            // opens ACCOUNT should still see what an account is for.
-            onTap: _isGuest ? null : _logout,
-          ),
-          _Divider(),
-          _ActionTile(
-            label: 'Delete Account',
-            labelColor: const Color(0xFFD32F2F),
-            onTap: _isGuest ? null : _deleteAccount,
-          ),
           const SizedBox(height: 24),
           // ── PRIVACY (H3) ──────────────────────────────────────────────────
           //
